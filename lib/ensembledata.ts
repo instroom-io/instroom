@@ -684,6 +684,52 @@ export async function fetchTaggedPosts(
   return { ok: true, data: collected, apiCalls }
 }
 
+/**
+ * Collab posts on one Instagram account's own grid, newest first.
+ *
+ * A collab post (the influencer invites the brand as co-author) shows on both
+ * accounts' grids but NOT in the brand's Tagged tab, so the tagged feed never
+ * sees it. Reading the brand's own posts catches them: any post there whose
+ * owner is someone else is a collab with the brand. One billed call.
+ */
+export async function fetchCollabPosts(
+  userId: string,
+  brandHandle: string,
+  options?: { stopAt?: Set<string>; chunkSize?: number }
+): Promise<EnsembleResult<TaggedPostRef[]>> {
+  const stopAt = options?.stopAt ?? new Set<string>()
+  const brand = normaliseHandle(brandHandle)
+  const context = `collab posts on Instagram user ${userId}`
+
+  const res = await request<unknown>(
+    "/instagram/user/posts",
+    { user_id: userId, depth: "1", chunk_size: String(Math.max(1, options?.chunkSize ?? 12)) },
+    { timeoutMs: 60_000, maxAttempts: 2 }
+  )
+  if (!res.ok) {
+    console.error(`${LOG} ${context}: request failed — ${res.error}`)
+    return res
+  }
+
+  const data = obj(obj(res.data).data)
+  const items = Array.isArray(data.posts) ? data.posts : []
+  const collected: TaggedPostRef[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    const node = obj(obj(item).node ?? item)
+    const shortcode = str(node.shortcode) ?? str(node.code)
+    if (!shortcode || seen.has(shortcode)) continue
+    seen.add(shortcode)
+    if (stopAt.has(shortcode)) break // newest first: everything past here was seen before
+    const author = str(obj(node.owner).username)
+    // The brand's own posts aren't influencer content.
+    if (!author || normaliseHandle(author) === brand) continue
+    collected.push({ shortcode, postUrl: instagramPostUrl(shortcode), author })
+  }
+  console.log(`${LOG} ${context}: ${items.length} post(s), ${collected.length} by other accounts`)
+  return { ok: true, data: collected, apiCalls: res.apiCalls }
+}
+
 /** Canonical link for an Instagram post. /p/ resolves for reels and carousels too. */
 export function instagramPostUrl(shortcode: string): string {
   return `https://www.instagram.com/p/${shortcode}/`

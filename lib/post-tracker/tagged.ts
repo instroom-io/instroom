@@ -4,7 +4,8 @@ import "server-only"
 // Finds influencer posts by asking "which posts TAG the brand's Instagram
 // account?" instead of reading every influencer's feed for a caption match.
 //
-//   1. ONE call per brand: the brand account's tagged-posts feed (newest first).
+//   1. TWO calls per brand: the brand account's tagged-posts feed, and its own
+//      grid for collab posts (co-authored posts show there, not under Tagged).
 //   2. Each post's author is matched to the brand's own influencers — only those
 //      whose card is Delivered, or Posted and not yet Completed. A stranger who
 //      tags the brand matches nobody and costs nothing further.
@@ -24,11 +25,13 @@ import "server-only"
 
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import {
+  fetchCollabPosts,
   fetchTaggedPosts,
   fetchInstagramPostDetails,
   resolveInstagramUserId,
   normaliseHandle,
   parsePostUrl,
+  type TaggedPostRef,
 } from "@/lib/ensembledata"
 import type { AddonStatus } from "./addon"
 import { consumeApiQuota, consumePostQuota, getQuota, remainingApiRequests, remainingPostImports } from "./quota"
@@ -43,6 +46,9 @@ const LOG = "[post-detection:tagged]"
  * call, so a re-run only spends on genuinely new matches.
  */
 const TAGGED_POSTS_PER_PASS = 8
+
+/** Newest posts read from the brand's own grid per pass, for collab posts. */
+const COLLAB_POSTS_PER_PASS = 12
 
 /** How far back already-recorded posts are loaded to recognise "seen before". */
 const KNOWN_POSTS_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000
@@ -119,13 +125,36 @@ export async function runTaggedPass(
     if (remainingApiRequests(await getQuota(brandId)) <= 0 || !(await consumeApiQuota(brandId, 1))) {
       throw new Error("Daily API quota reached")
     }
-    const feed = await fetchTaggedPosts(userId, {
+    const tagged = await fetchTaggedPosts(userId, {
       maxPages: 1,
       chunkSize: TAGGED_POSTS_PER_PASS,
       stopAt: knownCodes,
     })
-    await charge(feed.apiCalls, 1)
-    if (!feed.ok) throw new Error(`Tagged posts request failed: ${feed.error}`)
+    await charge(tagged.apiCalls, 1)
+
+    // Collab posts live on the brand's own grid, not under Tagged.
+    let collab: Awaited<ReturnType<typeof fetchCollabPosts>> | null = null
+    if (await consumeApiQuota(brandId, 1)) {
+      collab = await fetchCollabPosts(userId, brandHandle, { stopAt: knownCodes, chunkSize: COLLAB_POSTS_PER_PASS })
+      await charge(collab.apiCalls, 1)
+    } else {
+      result.errors.push("Daily API quota reached before checking collab posts")
+    }
+
+    // One feed failing is not fatal while the other answered.
+    if (!tagged.ok && !collab?.ok) {
+      throw new Error(`Tagged posts request failed: ${tagged.ok ? "" : tagged.error}${collab && !collab.ok ? `; collab posts: ${collab.error}` : ""}`)
+    }
+    if (!tagged.ok) result.errors.push(`Tagged posts request failed: ${tagged.error}`)
+    if (collab && !collab.ok) result.errors.push(`Collab posts request failed: ${collab.error}`)
+
+    const feed = { data: [] as TaggedPostRef[] }
+    const seenCodes = new Set<string>()
+    for (const ref of [...(tagged.ok ? tagged.data : []), ...(collab?.ok ? collab.data : [])]) {
+      if (seenCodes.has(ref.shortcode)) continue
+      seenCodes.add(ref.shortcode)
+      feed.data.push(ref)
+    }
 
     // ── 3. Match authors to this brand's influencers ─────────────────────────
     const byHandle = new Map(targets.map((t) => [t.handle, t]))
@@ -242,7 +271,7 @@ export async function runTaggedPass(
     }
 
     console.log(
-      `${LOG} brand ${brandId}: ${feed.data.length} new tagged post(s), ${unmatched} by non-tracked accounts, ` +
+      `${LOG} brand ${brandId}: ${feed.data.length} new tagged/collab post(s), ${unmatched} by non-tracked accounts, ` +
         `${outOfWindow} before shipping, ${result.imported} imported, ${result.apiCalls} api call(s)`
     )
   } catch (err) {
