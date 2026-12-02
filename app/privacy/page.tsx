@@ -127,11 +127,34 @@ export default function InstroomPrivacyPolicy() {
                 <strong className="text-[#1E1E1E] font-semibold">GoAffPro</strong> — discount codes, affiliate
                 links, and sales data when you use affiliate tracking
               </>,
-              "OAuth tokens for Google (Gmail, Outlook, Google Drive), Shopify, and other connected services",
+              "OAuth tokens for Google (Gmail, Google Drive), Microsoft (Outlook), Shopify, and other connected services",
               "Data returned from Instagram and TikTok (via the Chrome Extension, and via Discovery upon its release)",
             ]}
           />
           <DocTable headers={["Data Type", "Source", "Purpose"]} rows={dataTableRows} />
+
+          <LegalH3>Google User Data</LegalH3>
+          <LegalP>
+            When you connect a Google account, Instroom reads, sends and organizes Gmail messages only to show your
+            influencer conversations in the Instroom inbox, send the outreach and replies you write or schedule, and
+            match emails to the right creator and campaign. We do not use Gmail data for advertising, do not sell it,
+            do not use it to train AI or machine-learning models, and do not let people read it except with your
+            permission, for security, or where the law requires. You can disconnect Google at any time in Instroom or
+            at myaccount.google.com/permissions.
+          </LegalP>
+          <LegalP>
+            Instroom&apos;s use and transfer to any other app of information received from Google APIs will adhere to
+            the{" "}
+            <a
+              href="https://developers.google.com/terms/api-services-user-data-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+            >
+              Google API Services User Data Policy
+            </a>
+            , including the Limited Use requirements.
+          </LegalP>
         </LegalSection>
 
         <LegalSection id="s3" number="Section 03" heading="How We Use Your Data">
