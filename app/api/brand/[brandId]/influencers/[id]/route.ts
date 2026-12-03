@@ -647,9 +647,20 @@ export async function DELETE(
     }
 
     const { brandId, id } = await params
-    const brand = await prisma.brand.findUnique({ where: { id: brandId } })
-    if (!brand || brand.owner_id !== session.user.id) {
+    const brand = await prisma.brand.findUnique({ where: { id: brandId }, select: { id: true } })
+    if (!brand) {
       return NextResponse.json({ error: "Not found" }, { status: 404 })
+    }
+    // Same capability the sheet uses to allow editing (readOnly otherwise).
+    // This was owner-only and answered everyone else with 404, which the
+    // client reads as "already deleted": the row vanished on screen, nothing
+    // was deleted, and it came back on reload.
+    const canManage = await hasBrandCapability(brandId, session.user.id, "manageInfluencers")
+    if (!canManage) {
+      return NextResponse.json(
+        { error: "You don't have permission to remove influencers from this list." },
+        { status: 403 }
+      )
     }
 
     // ── Delete for real, not just the link ──────────────────────────────────
@@ -677,7 +688,9 @@ export async function DELETE(
       select: { id: true },
     })
     if (!link) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 })
+      // Already off this brand's list: the delete's outcome holds, so it is a
+      // success, not an error the client has to guess about.
+      return NextResponse.json({ success: true, id, alreadyGone: true })
     }
 
     const otherBrandLinks = await prisma.brandInfluencer.count({
@@ -737,7 +750,9 @@ export async function DELETE(
     })
   } catch (err: any) {
     if (err.code === "P2025") {
-      return NextResponse.json({ error: "Not found" }, { status: 404 })
+      // A concurrent delete removed it first; the row is gone either way.
+      const { id } = await params
+      return NextResponse.json({ success: true, id, alreadyGone: true })
     }
 
     // Same split as the PUT above: log the driver text, show the user a
