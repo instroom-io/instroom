@@ -7,6 +7,7 @@
 
 import { useCallback, useMemo } from "react"
 import type { InfluencerRow, CustomColumn } from "@/components/table-sheet"
+import { getProfileUrl } from "@/components/table-sheet/utils"
 import { useCachedFetch, setCachedData, getCachedData, getConfirmedRow } from "@/lib/data-cache"
 
 type InfluencerPayload = { rows: InfluencerRow[]; customColumns: CustomColumn[] }
@@ -150,6 +151,17 @@ export async function fetchInfluencerPayload(brandId: string): Promise<Influence
         description: cf.description,
       })
     )
+
+    // Values a column fills in by itself are not stored (see buildCustomPayload
+    // on the Influencer List page), so they are filled back in here.
+    for (const row of apiRows) {
+      for (const c of apiCustomCols) {
+        if (row.custom[c.field_key]) continue
+        if (c.field_type === "boolean") row.custom[c.field_key] = "No"
+        else if (c.field_type === "url") row.custom[c.field_key] = getProfileUrl(row.platform, row.handle)
+        else row.custom[c.field_key] = ""
+      }
+    }
 
     return { rows: apiRows, customColumns: apiCustomCols }
 }
