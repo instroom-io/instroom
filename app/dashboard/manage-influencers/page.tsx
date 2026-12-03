@@ -20,7 +20,7 @@ import { LimitExceededDialog } from "@/components/limit-exceeded-dialog"
 import { WorkspaceUnavailableModal } from "@/components/workspace-unavailable-modal"
 import { TableSkeleton } from "@/components/shared/skeletons"
 import { STATUS_LABEL } from "@/components/table-sheet/constants"
-import { isUsableEmail, normalizeContactInfo } from "@/components/table-sheet/utils"
+import { isUsableEmail, normalizeContactInfo, getProfileUrl } from "@/components/table-sheet/utils"
 import { SaveStatusPill } from "@/components/save-status-pill"
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -129,7 +129,28 @@ function buildCreatePayload(row: InfluencerRow, brandId: string) {
   }
 }
 
-function buildUpdatePayload(row: InfluencerRow) {
+/**
+ * The row's custom column values, as the PUT route stores them.
+ *
+ * Values a new column fills in by itself (blank, "No" for Yes/No, the profile
+ * link for a URL column) are left out. They are not stored, and the list GET
+ * fills them back in, so adding a column does not make every row look edited
+ * and send one save per row. Keys follow column order, so the JSON compares
+ * stably.
+ */
+function buildCustomPayload(row: InfluencerRow, cols: CustomColumn[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const c of cols) {
+    const v = String(row.custom?.[c.field_key] ?? "")
+    if (!v.trim()) continue
+    if (c.field_type === "boolean" && v === "No") continue
+    if (c.field_type === "url" && v === getProfileUrl(row.platform, row.handle)) continue
+    out[c.field_key] = v
+  }
+  return out
+}
+
+function buildUpdatePayload(row: InfluencerRow, customCols: CustomColumn[]) {
   const existingLastName = row.full_name
     ? row.full_name.split(" ").slice(1).join(" ")
     : ""
@@ -169,6 +190,7 @@ function buildUpdatePayload(row: InfluencerRow) {
     approval_notes: row.approval_notes || null,
     decline_notes: row.decline_notes || null,
     transferred_date: row.transferred_date || null,
+    custom: buildCustomPayload(row, customCols),
   }
 }
 
@@ -218,6 +240,11 @@ function withoutUnchangedGlobalFields(
     // Only when the previous payload actually carried the field, so a field
     // trimmed from an earlier request is never treated as "unchanged".
     if (field in previous && previous[field] === trimmed[field]) delete trimmed[field]
+  }
+  // Custom values are sent only when one of them changed, so an ordinary edit
+  // does not also rewrite every custom value on the row.
+  if ("custom" in previous && JSON.stringify(previous.custom) === JSON.stringify(trimmed.custom)) {
+    delete trimmed.custom
   }
   return trimmed
 }
@@ -431,6 +458,11 @@ function InfluencersContent() {
     useInfluencerData(brandId)
   const { canManageInfluencers, canApproveInfluencers } = useBrandCapabilities(brandId)
 
+  // The brand's custom columns as of now, read by the save path (which runs
+  // from callbacks and timers) to build each row's custom values.
+  const customColsRef = useRef<CustomColumn[]>(customColumns)
+  customColsRef.current = customColumns
+
   // ── Auto-select owned brand if no brandId provided ──────────────────────────
   useEffect(() => {
     if (brandId) return
@@ -505,7 +537,7 @@ function InfluencersContent() {
       // Server payload = the current database state for this row. Only set it
       // when absent so a pending local edit is still detected as a change.
       if (!lastSentPayloads.current.has(r.id)) {
-        lastSentPayloads.current.set(r.id, JSON.stringify(buildUpdatePayload(r)))
+        lastSentPayloads.current.set(r.id, JSON.stringify(buildUpdatePayload(r, customColsRef.current)))
       }
     })
   }, [rows, brandId])
@@ -899,7 +931,7 @@ function InfluencersContent() {
       // flight are all covered by it — no per-call-site guarding needed.
       if (contactHeldRows.current.has(row.id)) return
 
-      const payload = JSON.stringify(buildUpdatePayload(row))
+      const payload = JSON.stringify(buildUpdatePayload(row, customColsRef.current))
       const lastSent = lastSentPayloads.current.get(row.id)
       if (lastSent === payload) return // nothing changed on this row
 
@@ -1062,7 +1094,7 @@ function InfluencersContent() {
             // any other change (same debounce, same queue, same dedup).
             const current = latestRows.current.find((r) => r.id === row.id)
             if (!current) return
-            if (JSON.stringify(buildUpdatePayload(current)) === payload) return
+            if (JSON.stringify(buildUpdatePayload(current, customColsRef.current)) === payload) return
             scheduleUpdateRef.current(current)
           },
           onError(status) {
@@ -1361,7 +1393,7 @@ function InfluencersContent() {
         const existing = updateTimers.current.get(row.id)
         if (existing) { clearTimeout(existing); updateTimers.current.delete(row.id) }
         pendingFlush.current.delete(row.id)
-        lastSentPayloads.current.set(row.id, JSON.stringify(buildUpdatePayload(row)))
+        lastSentPayloads.current.set(row.id, JSON.stringify(buildUpdatePayload(row, customColsRef.current)))
 
         // Write the confirmed row into the SHARED cache entry.
         //
@@ -1416,7 +1448,7 @@ function InfluencersContent() {
       if (realId) {
         putQueue.current.enqueue({
           url: `/api/brand/${brandId}/influencers/${realId}`,
-          payload: JSON.stringify(buildUpdatePayload({ ...row, id: realId })),
+          payload: JSON.stringify(buildUpdatePayload({ ...row, id: realId }, customColsRef.current)),
           processing: "Updating profile…",
         })
         return
@@ -1895,9 +1927,40 @@ function InfluencersContent() {
   // ── handleCustomColumnsChange ─────────────────────────────────────────────
   const handleCustomColumnsChange = useCallback(
     async (cols: CustomColumn[]) => {
+      // Only what changed goes to the server: a removed column is deleted, a new
+      // or edited one is saved. Every column used to be re-posted on any change,
+      // and a deleted column was never removed at all.
+      const previous = customColsRef.current
+      customColsRef.current = cols
       setCustomColumns(cols)
       if (!brandId) return
+
+      const nextKeys = new Set(cols.map((c) => c.field_key))
+      for (const col of previous) {
+        if (nextKeys.has(col.field_key)) continue
+        try {
+          const res = await fetch(
+            `/api/brand/${brandId}/custom-fields?field_key=${encodeURIComponent(col.field_key)}`,
+            { method: "DELETE" }
+          )
+          if (!res.ok) notify("error", `Could not delete the "${col.field_name}" column`)
+        } catch (err) {
+          console.error("[custom-fields] delete error:", err)
+          notify("error", `Could not delete the "${col.field_name}" column`)
+        }
+      }
+
+      const sameAs = (a: CustomColumn, b: CustomColumn) =>
+        a.field_name === b.field_name &&
+        a.field_type === b.field_type &&
+        a.assignedGroup === b.assignedGroup &&
+        (a.description ?? "") === (b.description ?? "") &&
+        JSON.stringify(a.field_options ?? []) === JSON.stringify(b.field_options ?? [])
+      const prevByKey = new Map(previous.map((c) => [c.field_key, c]))
+
       for (const col of cols) {
+        const prev = prevByKey.get(col.field_key)
+        if (prev && sameAs(prev, col)) continue
         try {
           const res = await fetch(`/api/brand/${brandId}/custom-fields`, {
             method: "POST",

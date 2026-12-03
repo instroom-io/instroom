@@ -10,6 +10,7 @@ import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capa
 import { publicHandle } from "@/lib/influencer-draft"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 import { derivePipelineStage } from "@/lib/pipeline-transitions"
+import { replaceCustomValues } from "@/lib/custom-fields"
 import { NextRequest, NextResponse } from "next/server"
 
 // Must cover every contact_status the app writes anywhere, because an unknown
@@ -470,6 +471,19 @@ export async function PUT(
         where: { id },
         select: { handle: true, platform: true, email: true, profile_image_url: true },
       })
+    }
+
+    // ── Custom column values ────────────────────────────────────────────────
+    // Sent only when they changed (the client trims an unchanged map), and as
+    // the row's complete set: a key left out is a value that was cleared.
+    if (data.custom && typeof data.custom === "object" && !Array.isArray(data.custom)) {
+      const link =
+        before ??
+        (await prisma.brandInfluencer.findUnique({
+          where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
+          select: { id: true },
+        }))
+      if (link) await replaceCustomValues(brandId, link.id, data.custom as Record<string, unknown>)
     }
 
     // ── Provision GoAffPro affiliate on first transition into Deal Agreed ────
