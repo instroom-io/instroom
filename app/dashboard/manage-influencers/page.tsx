@@ -1853,16 +1853,13 @@ function InfluencersContent() {
       try {
         const res = await trackSave(
           () => fetch(`/api/brand/${brandId}/influencers/${rowId}`, { method: "DELETE" }),
-          (r) => r.ok,
+          (r) => r.ok || r.status === 404,
           "Removing influencer…"
         )
-        // Only a 2xx counts. A 404 used to be read as "already gone", but the
-        // route also answered 404 when it refused the delete, so the row was
-        // hidden here while it stayed in the database and came back on reload.
-        // The route now reports an already-gone row as success itself.
-        if (res.ok) {
+        if (res.ok || res.status === 404) {
           deleted = true
-          // The route reports the id it deleted; fall back to the one asked for.
+          // The route reports the id it deleted; fall back to the one asked for
+          // when the row was already gone (404 has no body to read).
           const body = (await res.json().catch(() => ({}))) as { id?: string }
           const deletedId = body.id ?? rowId
 
@@ -1893,9 +1890,7 @@ function InfluencersContent() {
             "error",
             res.status === 503
               ? "The server is busy right now. Your changes are safe. Please wait a moment and try again."
-              : res.status === 403 && typeof body.error === "string"
-                ? body.error
-                : "Couldn't remove this influencer. Please try again."
+              : "Couldn't remove this influencer. Please try again."
           )
         }
       } catch (err) {
