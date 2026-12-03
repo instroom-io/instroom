@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { publicHandle } from "@/lib/influencer-draft"
 import { productCostFromDetails, resolveCommissionRate } from "@/lib/pipeline-transitions"
+import { serializeCustomField } from "@/lib/custom-fields"
 
 export async function GET(
   req: NextRequest,
@@ -258,6 +259,41 @@ export async function GET(
       }
     }
 
+    // Custom columns and their values. Read by field id rather than by row id:
+    // a brand has a handful of columns but may have thousands of rows.
+    // Custom columns are extra: a failure here is logged and the list still
+    // loads without them, rather than taking every influencer down with it.
+    type CustomFieldRow = import("@prisma/client").BrandCustomField
+    let customFieldRows: CustomFieldRow[] = []
+    const customValuesByRow = new Map<string, { custom_field: { field_key: string }; value: string | null }[]>()
+    try {
+      customFieldRows = await prisma.brandCustomField.findMany({
+        where: { brand_id: brandId },
+        orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
+      })
+      const customKeyById = new Map(customFieldRows.map((f) => [f.id, f.field_key]))
+      if (customFieldRows.length > 0) {
+        const values = await prisma.brandInfluencerCustomValue.findMany({
+          where: { custom_field_id: { in: customFieldRows.map((f) => f.id) } },
+          select: { brand_influencer_id: true, custom_field_id: true, value: true },
+        })
+        for (const v of values) {
+          const key = customKeyById.get(v.custom_field_id)
+          if (!key) continue
+          const list = customValuesByRow.get(v.brand_influencer_id) ?? []
+          list.push({ custom_field: { field_key: key }, value: v.value })
+          customValuesByRow.set(v.brand_influencer_id, list)
+        }
+      }
+    } catch (err) {
+      console.error(
+        `[GET /api/brand/${brandId}/influencers] custom columns not loaded:`,
+        err instanceof Error ? err.message : err
+      )
+      customFieldRows = []
+      customValuesByRow.clear()
+    }
+
     const combined = filteredBrandInfluencers
       .filter((bi) => bi.influencer !== null)
       .map((bi) => {
@@ -314,6 +350,7 @@ export async function GET(
                 added_at: addedLog!.created_at.toISOString(),
               }
             : null,
+          customValues: customValuesByRow.get(bi.id) ?? [],
           influencer: {
             id: inf.id,
             // A draft's stored handle is a generated placeholder that keeps it
@@ -341,7 +378,10 @@ export async function GET(
         }
       })
 
-    return NextResponse.json({ influencers: combined }, { status: 200 })
+    return NextResponse.json(
+      { influencers: combined, customFields: customFieldRows.map(serializeCustomField) },
+      { status: 200 }
+    )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error("GET /api/brand/[brandId]/influencers:", message)
