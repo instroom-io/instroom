@@ -253,7 +253,8 @@ const NEXT_STAGE: Record<ClosedColumn, ClosedColumn | null> = {
 // collab type modal (kanban-board.tsx COLLAB_TYPES), since this value is set
 // there and only ever displayed (read-only) here.
 const CAMPAIGN_TYPES = [
-  { value: "gifting",           label: "Gifting",             color: "bg-purple-100 text-purple-700",  implied: "Product sent, no payment, no commission" },
+  { value: "gifting",           label: "Gifting – No Obligation", color: "bg-purple-100 text-purple-700",  implied: "Product sent, no payment, no commission" },
+  { value: "gifting-content",   label: "Gifting with Content",    color: "bg-violet-100 text-violet-700",  implied: "Product sent, no payment, no commission, content expected" },
   { value: "paid",              label: "Paid",                color: "bg-blue-100 text-blue-700",      implied: "Product sent + flat fee" },
   { value: "affiliate",         label: "Affiliate",           color: "bg-green-100 text-green-700",    implied: "Product sent + commission link" },
   { value: "ugc",               label: "UGC",                 color: "bg-orange-100 text-orange-700",  implied: "Product sent, brand owns content, no post required" },
@@ -1089,7 +1090,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
 
   // ── Shopify push flow (self-contained — doesn't depend on the manual
   // Order tab fields above) ──────────────────────────────────────────────────
-  const isGifting = campaignType === "gifting"
+  const isGifting = campaignType === "gifting" || campaignType === "gifting-content"
   const savedShippingAddress = savedProductDetails?.shippingAddress || null
   const [shopifyConnected, setShopifyConnected] = useState(false)
   const [shopifyProducts, setShopifyProducts] = useState<any[]>([])
