@@ -314,6 +314,7 @@ const COLLAB_TYPES = [
   { value: "Paid + Affiliate",   implied: "Product sent + flat fee + commission" },
   { value: "UGC + Paid",         implied: "Product sent + flat fee + brand owns content" },
   { value: "TikTok Shop + Paid", implied: "TikTok Shop + flat fee on top" },
+  { value: "Ambassador",         implied: "Product sent + multiple content" },
 ]
 
 // The Pipeline board (and the persisted DB value) use short kebab-case ids
@@ -324,6 +325,7 @@ const KANBAN_ID_TO_LABEL: Record<string, string> = {
   "gifting": "Gifting – No Obligation", "gifting-content": "Gifting with Content", "paid": "Paid", "affiliate": "Affiliate – Commission Link", "affiliate-discount": "Affiliate – Discount Code", "ugc": "UGC",
   "tiktok-shop": "TikTok Shop", "paid-affiliate": "Paid + Affiliate",
   "ugc-paid": "UGC + Paid", "tiktok-shop-paid": "TikTok Shop + Paid",
+  "ambassador": "Ambassador",
 }
 const LABEL_TO_KANBAN_ID: Record<string, string> = Object.fromEntries(
   Object.entries(KANBAN_ID_TO_LABEL).map(([id, label]) => [label, id])

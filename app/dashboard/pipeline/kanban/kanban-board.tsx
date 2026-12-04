@@ -44,6 +44,7 @@ import {
   IconCoins,
   IconStar,
   IconDiscount,
+  IconCrown,
 } from "@tabler/icons-react"
 
 import InfluencerProfileSidebar, {
@@ -191,6 +192,16 @@ const COLLAB_TYPES = [
     hoverColor: "hover:border-rose-400 hover:bg-rose-100",
     selectedColor: "border-rose-500 bg-rose-100 ring-2 ring-rose-500/20",
     dotColor: "bg-rose-500",
+  },
+  {
+    id: "ambassador",
+    title: "Ambassador",
+    description: "Product sent + multiple content",
+    icon: <IconCrown size={20} />,
+    color: "bg-cyan-50 text-cyan-700 border-cyan-200",
+    hoverColor: "hover:border-cyan-400 hover:bg-cyan-100",
+    selectedColor: "border-cyan-500 bg-cyan-100 ring-2 ring-cyan-500/20",
+    dotColor: "bg-cyan-500",
   },
 ] as const
 
