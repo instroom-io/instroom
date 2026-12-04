@@ -307,7 +307,8 @@ const COLLAB_TYPES = [
   { value: "Gifting – No Obligation", implied: "Product sent, no payment, no commission" },
   { value: "Gifting with Content",    implied: "Product sent, no payment, no commission, content expected" },
   { value: "Paid",               implied: "Product sent + flat fee" },
-  { value: "Affiliate",          implied: "Product sent + commission link" },
+  { value: "Affiliate – Commission Link", implied: "Product sent + commission link" },
+  { value: "Affiliate – Discount Code",   implied: "Product sent + discount code" },
   { value: "UGC",                implied: "Product sent, brand owns content, no post required" },
   { value: "TikTok Shop",        implied: "Product sent + in-app shop tagging + commission" },
   { value: "Paid + Affiliate",   implied: "Product sent + flat fee + commission" },
@@ -320,7 +321,7 @@ const COLLAB_TYPES = [
 // Case label. Map between them at the read/write boundary so both surfaces
 // stay in sync against the same underlying value.
 const KANBAN_ID_TO_LABEL: Record<string, string> = {
-  "gifting": "Gifting – No Obligation", "gifting-content": "Gifting with Content", "paid": "Paid", "affiliate": "Affiliate", "ugc": "UGC",
+  "gifting": "Gifting – No Obligation", "gifting-content": "Gifting with Content", "paid": "Paid", "affiliate": "Affiliate – Commission Link", "affiliate-discount": "Affiliate – Discount Code", "ugc": "UGC",
   "tiktok-shop": "TikTok Shop", "paid-affiliate": "Paid + Affiliate",
   "ugc-paid": "UGC + Paid", "tiktok-shop-paid": "TikTok Shop + Paid",
 }
