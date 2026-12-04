@@ -263,6 +263,7 @@ const CAMPAIGN_TYPES = [
   { value: "paid-affiliate",    label: "Paid + Affiliate",    color: "bg-indigo-100 text-indigo-700",  implied: "Product sent + flat fee + commission" },
   { value: "ugc-paid",          label: "UGC + Paid",          color: "bg-amber-100 text-amber-700",    implied: "Product sent + flat fee + brand owns content" },
   { value: "tiktok-shop-paid",  label: "TikTok Shop + Paid",  color: "bg-rose-100 text-rose-700",      implied: "TikTok Shop + flat fee on top" },
+  { value: "ambassador",        label: "Ambassador",          color: "bg-cyan-100 text-cyan-700",      implied: "Product sent + multiple content" },
 ]
 
 // Collaboration types with a paid component — only these show the
