@@ -48,7 +48,7 @@ const MAX_NAME_LENGTH = 200
 
 /** Collaboration types whose deliverables are defined on the hand-over. */
 export const DELIVERABLE_COLLAB_TYPES = new Set([
-  "gifting", "paid", "paid-affiliate", "ugc-paid", "tiktok-shop-paid",
+  "gifting", "gifting-content", "paid", "paid-affiliate", "ugc-paid", "tiktok-shop-paid",
 ])
 
 /** Same blank shape the closed PATCH route's placeholder deliverable uses. */

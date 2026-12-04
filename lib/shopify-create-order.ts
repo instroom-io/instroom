@@ -86,7 +86,7 @@ export async function createShopifyOrderForInfluencer(params: {
     let draftId = await findOpenDraftOrderIdByTag(shopDomain, accessToken, tag)
     if (!draftId) {
       let priceOverride: string | undefined
-      if (campaignType === "gifting") {
+      if (campaignType === "gifting" || campaignType === "gifting-content") {
         priceOverride = "0.00"
       } else if (coupon) {
         const discount = await getShopifyDiscountByCode(shopDomain, accessToken, coupon)
