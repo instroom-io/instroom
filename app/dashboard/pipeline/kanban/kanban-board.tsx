@@ -43,6 +43,7 @@ import {
   IconShoppingBag,
   IconCoins,
   IconStar,
+  IconDiscount,
 } from "@tabler/icons-react"
 
 import InfluencerProfileSidebar, {
@@ -67,7 +68,7 @@ import { DELIVERABLE_COLLAB_TYPES, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { PAID_COLLAB_TYPES } from "@/components/pipeline/post-tracker-readonly-tabs"
 
 /** Commission-based types; the hand-over asks for the rate. */
-const COMMISSION_COLLAB_TYPES = new Set(["affiliate", "paid-affiliate", "tiktok-shop", "tiktok-shop-paid"])
+const COMMISSION_COLLAB_TYPES = new Set(["affiliate", "affiliate-discount", "paid-affiliate", "tiktok-shop", "tiktok-shop-paid"])
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
 import {
   allowedTransitions,
@@ -123,13 +124,23 @@ const COLLAB_TYPES = [
   },
   {
     id: "affiliate",
-    title: "Affiliate",
+    title: "Affiliate – Commission Link",
     description: "Product sent + commission link",
     icon: <IconLink size={20} />,
     color: "bg-green-50 text-green-700 border-green-200",
     hoverColor: "hover:border-green-400 hover:bg-green-100",
     selectedColor: "border-green-500 bg-green-100 ring-2 ring-green-500/20",
     dotColor: "bg-green-500",
+  },
+  {
+    id: "affiliate-discount",
+    title: "Affiliate – Discount Code",
+    description: "Product sent + discount code",
+    icon: <IconDiscount size={20} />,
+    color: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    hoverColor: "hover:border-emerald-400 hover:bg-emerald-100",
+    selectedColor: "border-emerald-500 bg-emerald-100 ring-2 ring-emerald-500/20",
+    dotColor: "bg-emerald-500",
   },
   {
     id: "ugc",
