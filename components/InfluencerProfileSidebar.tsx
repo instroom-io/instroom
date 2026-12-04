@@ -304,7 +304,8 @@ export function LastEditedBy({ brandId, biId }: { brandId?: string; biId?: strin
 
 // ─── Collaboration Types (from DTC "Final clean list") ────────────────────────
 const COLLAB_TYPES = [
-  { value: "Gifting",            implied: "Product sent, no payment, no commission" },
+  { value: "Gifting – No Obligation", implied: "Product sent, no payment, no commission" },
+  { value: "Gifting with Content",    implied: "Product sent, no payment, no commission, content expected" },
   { value: "Paid",               implied: "Product sent + flat fee" },
   { value: "Affiliate",          implied: "Product sent + commission link" },
   { value: "UGC",                implied: "Product sent, brand owns content, no post required" },
@@ -319,7 +320,7 @@ const COLLAB_TYPES = [
 // Case label. Map between them at the read/write boundary so both surfaces
 // stay in sync against the same underlying value.
 const KANBAN_ID_TO_LABEL: Record<string, string> = {
-  "gifting": "Gifting", "paid": "Paid", "affiliate": "Affiliate", "ugc": "UGC",
+  "gifting": "Gifting – No Obligation", "gifting-content": "Gifting with Content", "paid": "Paid", "affiliate": "Affiliate", "ugc": "UGC",
   "tiktok-shop": "TikTok Shop", "paid-affiliate": "Paid + Affiliate",
   "ugc-paid": "UGC + Paid", "tiktok-shop-paid": "TikTok Shop + Paid",
 }
@@ -367,7 +368,7 @@ export default function InfluencerProfileSidebar({
   // with Pipeline + Post Tracker via product_details.campaignType) instead of
   // always resetting to "Gifting" regardless of what's actually saved.
   const [collabType,     setCollabType]     = useState(
-    KANBAN_ID_TO_LABEL[partner.collabType ?? ""] ?? partner.collabType ?? "Gifting"
+    KANBAN_ID_TO_LABEL[partner.collabType ?? ""] ?? partner.collabType ?? "Gifting – No Obligation"
   )
   const [showNIModal,    setShowNIModal]    = useState(false)
   const [prevStatus,     setPrevStatus]     = useState(partner.commSt || "For Outreach")
