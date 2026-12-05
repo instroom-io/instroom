@@ -253,14 +253,17 @@ const NEXT_STAGE: Record<ClosedColumn, ClosedColumn | null> = {
 // collab type modal (kanban-board.tsx COLLAB_TYPES), since this value is set
 // there and only ever displayed (read-only) here.
 const CAMPAIGN_TYPES = [
-  { value: "gifting",           label: "Gifting",             color: "bg-purple-100 text-purple-700",  implied: "Product sent, no payment, no commission" },
+  { value: "gifting",           label: "Gifting – No Obligation", color: "bg-purple-100 text-purple-700",  implied: "Product sent, no payment, no commission" },
+  { value: "gifting-content",   label: "Gifting with Content",    color: "bg-violet-100 text-violet-700",  implied: "Product sent, no payment, no commission, content expected" },
   { value: "paid",              label: "Paid",                color: "bg-blue-100 text-blue-700",      implied: "Product sent + flat fee" },
-  { value: "affiliate",         label: "Affiliate",           color: "bg-green-100 text-green-700",    implied: "Product sent + commission link" },
+  { value: "affiliate",         label: "Affiliate – Commission Link", color: "bg-green-100 text-green-700",    implied: "Product sent + commission link" },
+  { value: "affiliate-discount", label: "Affiliate – Discount Code", color: "bg-emerald-100 text-emerald-700", implied: "Product sent + discount code" },
   { value: "ugc",               label: "UGC",                 color: "bg-orange-100 text-orange-700",  implied: "Product sent, brand owns content, no post required" },
   { value: "tiktok-shop",       label: "TikTok Shop",         color: "bg-pink-100 text-pink-700",      implied: "Product sent + in-app shop tagging + commission" },
   { value: "paid-affiliate",    label: "Paid + Affiliate",    color: "bg-indigo-100 text-indigo-700",  implied: "Product sent + flat fee + commission" },
   { value: "ugc-paid",          label: "UGC + Paid",          color: "bg-amber-100 text-amber-700",    implied: "Product sent + flat fee + brand owns content" },
   { value: "tiktok-shop-paid",  label: "TikTok Shop + Paid",  color: "bg-rose-100 text-rose-700",      implied: "TikTok Shop + flat fee on top" },
+  { value: "ambassador",        label: "Ambassador",          color: "bg-cyan-100 text-cyan-700",      implied: "Product sent + multiple content" },
 ]
 
 // Collaboration types with a paid component — only these show the
@@ -752,7 +755,15 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
               <IconLink size={10}/> {inf.postUrl ? "Content live" : "Content delivered"}
             </span>
           )}
-          {isExit && (
+          {isExit && inf.autoNoPostAt && (
+            <span
+              className="text-[10px] text-amber-700 bg-amber-50 rounded-full px-2 py-0.5 inline-block font-medium"
+              title="Moved here automatically: 10 days in Delivered with no post. Still tracked — a post moves it to Posted."
+            >
+              ⏱ No post after 10 days
+            </span>
+          )}
+          {isExit && !inf.autoNoPostAt && (
             <span className="text-[10px] text-red-500 bg-red-50 rounded-full px-2 py-0.5 inline-block font-medium">
               ✕ No content published
             </span>
@@ -985,8 +996,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
   const buildOrderData = () => ({
     products: toFormProducts(orderProductsOf(savedProductDetails)),
     trackingNumber: inf.trackingNumber || "", shippedAt: inf.shippedAt ? inf.shippedAt.slice(0,10) : "",
-    deliveredAt: inf.deliveredAt ? inf.deliveredAt.slice(0,10) : "", deadline: inf.deadline ? inf.deadline.slice(0,10) : "",
-    deliverables: inf.deliverables || "", currency: inf.currency || "USD",
+    deliveredAt: inf.deliveredAt ? inf.deliveredAt.slice(0,10) : "", currency: inf.currency || "USD",
   })
   const [orderData, setOrderData] = useState(buildOrderData)
   const [savingOrder, setSavingOrder] = useState(false)
@@ -1082,7 +1092,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
 
   // ── Shopify push flow (self-contained — doesn't depend on the manual
   // Order tab fields above) ──────────────────────────────────────────────────
-  const isGifting = campaignType === "gifting"
+  const isGifting = campaignType === "gifting" || campaignType === "gifting-content"
   const savedShippingAddress = savedProductDetails?.shippingAddress || null
   const [shopifyConnected, setShopifyConnected] = useState(false)
   const [shopifyProducts, setShopifyProducts] = useState<any[]>([])
@@ -1193,9 +1203,9 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
       // Already saved by the server.
       setOrderData(d => ({
         ...d,
-        products: [...d.products.filter(p => p.name.trim() || p.unitCost.trim()), { name: productName || "Shopify product", qty: String(shopifyQuantity), unitCost: "" }],
+        products: [...d.products.filter(p => p.name.trim() || p.unitCost.trim()), { name: productName || "Shopify product", qty: String(shopifyQuantity), unitCost: json.unitCost != null ? String(json.unitCost) : "" }],
       }))
-      showToast("Shopify order created — add its cost under Product Details")
+      showToast(json.unitCost != null ? "Shopify order created" : "Shopify order created — add its cost under Product Details")
     } catch (e: any) {
       setShopifyError(e?.message || "Failed to create order")
     } finally {
@@ -1331,9 +1341,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
       trackingNumber: orderData.trackingNumber,
       shippedAt: orderData.shippedAt,
       deliveredAt: orderData.deliveredAt,
-      deadline: orderData.deadline,
       currency: orderData.currency,
-      deliverables: orderData.deliverables,
     })
     setSavingOrder(false)
     showToast(ok ? "Order details saved" : "Failed to save order details")
@@ -1480,11 +1488,15 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
               </select>
             </DrawerControl>
           </>}
-          notice={inf.closedStatus === "No post" && (
+          notice={inf.closedStatus === "No post" && (inf.autoNoPostAt ? (
+            <div style={{ marginTop: 8, padding: "6px 12px", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, fontSize: 11, color: "#b45309", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span>⏱</span> No post after 10 days in Delivered. Still tracked: a post moves it to Posted.
+            </div>
+          ) : (
             <div style={{ marginTop: 8, padding: "6px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, fontSize: 11, color: "#dc2626", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span>✕</span> No content published
             </div>
-          )}
+          ))}
         />
 
         <DrawerTabs
@@ -1602,10 +1614,6 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                 <div className="pfg"><div className="pfl">Shipped At</div><input type="date" className="pfi" value={orderData.shippedAt} onChange={e => setOrderData(d => ({ ...d, shippedAt: e.target.value }))} /></div>
                 <div className="pfg"><div className="pfl">Delivered At</div><input type="date" className="pfi" value={orderData.deliveredAt} onChange={e => setOrderData(d => ({ ...d, deliveredAt: e.target.value }))} /></div>
               </div>
-              <div className="pfr">
-                <div className="pfg"><div className="pfl">Deadline</div><input type="date" className="pfi" value={orderData.deadline} onChange={e => setOrderData(d => ({ ...d, deadline: e.target.value }))} /></div>
-                <div className="pfg"><div className="pfl">Deliverables</div><input className="pfi" value={orderData.deliverables} onChange={e => setOrderData(d => ({ ...d, deliverables: e.target.value }))} placeholder="Deliverables" /></div>
-              </div>
 
               {/* ── Shopify order creation — self-contained, own submit path ── */}
               <div style={{ borderTop: "1px solid #eee", marginTop: 4, paddingTop: 14 }}>
@@ -1665,7 +1673,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                       <div key={o.shopifyOrderId} style={{ background: "#f0faf5", border: "1px solid #bbf7d0", borderRadius: 8, padding: "10px 12px", fontSize: 12, display: "flex", flexDirection: "column", gap: 4 }}>
                         <div style={{ fontWeight: 700, color: "#166534" }}>Order {o.orderNumber} created</div>
                         <div>
-                          Total: {o.priceBreakdown?.total ? `$${o.priceBreakdown.total}` : "—"}
+                          Total: {o.priceBreakdown?.total ? `$${Number(o.priceBreakdown.total).toFixed(2)}` : "—"}
                           {o.priceBreakdown?.discountCode ? ` (code: ${o.priceBreakdown.discountCode})` : ""}
                         </div>
                         {o.adminUrl && <a href={o.adminUrl} target="_blank" rel="noreferrer" style={{ color: "#1fae5b", fontWeight: 600 }}>View in Shopify admin →</a>}
@@ -1712,7 +1720,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
               {/* Gated on the stage, not just hidden: rendering the card is what
                   mounts it and fires its GET, so an influencer who cannot have
                   posted yet costs no request and no API allowance. */}
-              {brandId && canDetectPost(inf.closedStatus) && (
+              {brandId && (canDetectPost(inf.closedStatus) || Boolean(inf.autoNoPostAt)) && (
                 <AutoPostDetectionCard
                   brandId={brandId}
                   biId={inf.id}

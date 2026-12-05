@@ -154,6 +154,7 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
     case "influencer.added":
       return `via ${details.method ?? "manual"}${details.platform ? ` on ${details.platform}` : ""}`
     case "posttracker.stage_changed":
+    case "posttracker.auto_no_post":
     case "influencer.identity_changed":
       return `${details.from} → ${details.to}`
     case "outreach.auto_followup_sent":
@@ -303,14 +304,17 @@ export function LastEditedBy({ brandId, biId }: { brandId?: string; biId?: strin
 
 // ─── Collaboration Types (from DTC "Final clean list") ────────────────────────
 const COLLAB_TYPES = [
-  { value: "Gifting",            implied: "Product sent, no payment, no commission" },
+  { value: "Gifting – No Obligation", implied: "Product sent, no payment, no commission" },
+  { value: "Gifting with Content",    implied: "Product sent, no payment, no commission, content expected" },
   { value: "Paid",               implied: "Product sent + flat fee" },
-  { value: "Affiliate",          implied: "Product sent + commission link" },
+  { value: "Affiliate – Commission Link", implied: "Product sent + commission link" },
+  { value: "Affiliate – Discount Code",   implied: "Product sent + discount code" },
   { value: "UGC",                implied: "Product sent, brand owns content, no post required" },
   { value: "TikTok Shop",        implied: "Product sent + in-app shop tagging + commission" },
   { value: "Paid + Affiliate",   implied: "Product sent + flat fee + commission" },
   { value: "UGC + Paid",         implied: "Product sent + flat fee + brand owns content" },
   { value: "TikTok Shop + Paid", implied: "TikTok Shop + flat fee on top" },
+  { value: "Ambassador",         implied: "Product sent + multiple content" },
 ]
 
 // The Pipeline board (and the persisted DB value) use short kebab-case ids
@@ -318,9 +322,10 @@ const COLLAB_TYPES = [
 // Case label. Map between them at the read/write boundary so both surfaces
 // stay in sync against the same underlying value.
 const KANBAN_ID_TO_LABEL: Record<string, string> = {
-  "gifting": "Gifting", "paid": "Paid", "affiliate": "Affiliate", "ugc": "UGC",
+  "gifting": "Gifting – No Obligation", "gifting-content": "Gifting with Content", "paid": "Paid", "affiliate": "Affiliate – Commission Link", "affiliate-discount": "Affiliate – Discount Code", "ugc": "UGC",
   "tiktok-shop": "TikTok Shop", "paid-affiliate": "Paid + Affiliate",
   "ugc-paid": "UGC + Paid", "tiktok-shop-paid": "TikTok Shop + Paid",
+  "ambassador": "Ambassador",
 }
 const LABEL_TO_KANBAN_ID: Record<string, string> = Object.fromEntries(
   Object.entries(KANBAN_ID_TO_LABEL).map(([id, label]) => [label, id])
@@ -366,7 +371,7 @@ export default function InfluencerProfileSidebar({
   // with Pipeline + Post Tracker via product_details.campaignType) instead of
   // always resetting to "Gifting" regardless of what's actually saved.
   const [collabType,     setCollabType]     = useState(
-    KANBAN_ID_TO_LABEL[partner.collabType ?? ""] ?? partner.collabType ?? "Gifting"
+    KANBAN_ID_TO_LABEL[partner.collabType ?? ""] ?? partner.collabType ?? "Gifting – No Obligation"
   )
   const [showNIModal,    setShowNIModal]    = useState(false)
   const [prevStatus,     setPrevStatus]     = useState(partner.commSt || "For Outreach")

@@ -43,6 +43,8 @@ import {
   IconShoppingBag,
   IconCoins,
   IconStar,
+  IconDiscount,
+  IconCrown,
 } from "@tabler/icons-react"
 
 import InfluencerProfileSidebar, {
@@ -67,7 +69,7 @@ import { DELIVERABLE_COLLAB_TYPES, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { PAID_COLLAB_TYPES } from "@/components/pipeline/post-tracker-readonly-tabs"
 
 /** Commission-based types; the hand-over asks for the rate. */
-const COMMISSION_COLLAB_TYPES = new Set(["affiliate", "paid-affiliate", "tiktok-shop", "tiktok-shop-paid"])
+const COMMISSION_COLLAB_TYPES = new Set(["affiliate", "affiliate-discount", "paid-affiliate", "tiktok-shop", "tiktok-shop-paid"])
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
 import {
   allowedTransitions,
@@ -93,13 +95,23 @@ const BULK_CONCURRENCY = 2
 const COLLAB_TYPES = [
   {
     id: "gifting",
-    title: "Gifting",
+    title: "Gifting – No Obligation",
     description: "Product sent, no payment, no commission",
     icon: <IconGift size={20} />,
     color: "bg-purple-50 text-purple-700 border-purple-200",
     hoverColor: "hover:border-purple-400 hover:bg-purple-100",
     selectedColor: "border-purple-500 bg-purple-100 ring-2 ring-purple-500/20",
     dotColor: "bg-purple-500",
+  },
+  {
+    id: "gifting-content",
+    title: "Gifting with Content",
+    description: "Product sent, no payment, no commission, content expected",
+    icon: <IconGift size={20} />,
+    color: "bg-violet-50 text-violet-700 border-violet-200",
+    hoverColor: "hover:border-violet-400 hover:bg-violet-100",
+    selectedColor: "border-violet-500 bg-violet-100 ring-2 ring-violet-500/20",
+    dotColor: "bg-violet-500",
   },
   {
     id: "paid",
@@ -113,13 +125,23 @@ const COLLAB_TYPES = [
   },
   {
     id: "affiliate",
-    title: "Affiliate",
+    title: "Affiliate – Commission Link",
     description: "Product sent + commission link",
     icon: <IconLink size={20} />,
     color: "bg-green-50 text-green-700 border-green-200",
     hoverColor: "hover:border-green-400 hover:bg-green-100",
     selectedColor: "border-green-500 bg-green-100 ring-2 ring-green-500/20",
     dotColor: "bg-green-500",
+  },
+  {
+    id: "affiliate-discount",
+    title: "Affiliate – Discount Code",
+    description: "Product sent + discount code",
+    icon: <IconDiscount size={20} />,
+    color: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    hoverColor: "hover:border-emerald-400 hover:bg-emerald-100",
+    selectedColor: "border-emerald-500 bg-emerald-100 ring-2 ring-emerald-500/20",
+    dotColor: "bg-emerald-500",
   },
   {
     id: "ugc",
@@ -170,6 +192,16 @@ const COLLAB_TYPES = [
     hoverColor: "hover:border-rose-400 hover:bg-rose-100",
     selectedColor: "border-rose-500 bg-rose-100 ring-2 ring-rose-500/20",
     dotColor: "bg-rose-500",
+  },
+  {
+    id: "ambassador",
+    title: "Ambassador",
+    description: "Product sent + multiple content",
+    icon: <IconCrown size={20} />,
+    color: "bg-cyan-50 text-cyan-700 border-cyan-200",
+    hoverColor: "hover:border-cyan-400 hover:bg-cyan-100",
+    selectedColor: "border-cyan-500 bg-cyan-100 ring-2 ring-cyan-500/20",
+    dotColor: "bg-cyan-500",
   },
 ] as const
 
