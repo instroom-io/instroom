@@ -2097,6 +2097,16 @@ function PostTrackerContent() {
     [selectedInf, data]
   )
 
+  // Deep link from the Content page: ?open=<brand influencer id> opens that
+  // influencer's drawer once the board data has it (once, so closing it sticks).
+  const openId = searchParams.get("open")
+  const openedFromLink = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openId || openedFromLink.current === openId) return
+    const target = data.find(d => d.id === openId)
+    if (target) { openedFromLink.current = openId; setSelectedInf(target) }
+  }, [openId, data])
+
   const handleMove = useCallback(async (id: string, col: ClosedColumn, opts?: { resetWorkflow?: boolean; issueNote?: string }) => {
     if (!canApprove) {
       showToast("Only Owners and Managers can update post status", "error")
