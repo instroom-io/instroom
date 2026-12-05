@@ -13,7 +13,7 @@
 
 import { useMemo, useState, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
-import { IconSearch, IconX, IconCheck, IconExternalLink, IconBrandGoogleDrive, IconPhoto, IconEye, IconHeart, IconMessageCircle } from "@tabler/icons-react"
+import { IconSearch, IconX, IconExternalLink, IconBrandGoogleDrive, IconPhoto, IconEye, IconHeart, IconMessageCircle } from "@tabler/icons-react"
 import { useClosedData, type ClosedInfluencer } from "@/hooks/useClosedData"
 import { useCachedFetch } from "@/lib/data-cache"
 import { getDeliverables, deliverablePostUrl } from "@/lib/deliverables"
@@ -129,14 +129,13 @@ function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[])
 type DateRange = "7" | "30" | "90" | "all" | "custom"
 const DATE_RANGES: [DateRange, string][] = [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "All time"], ["custom", "Custom range"]]
 const RANGE_DAYS: Record<DateRange, number | null> = { "7": 7, "30": 30, "90": 90, all: null, custom: null }
-/** One selectable row: soft mint highlight and a check when on, instead of a native input. */
+/** One selectable row: a native checkbox or radio, selected in black. */
 function FilterOption({ checked, onToggle, radio, children }: { checked: boolean; onToggle: () => void; radio?: boolean; children: React.ReactNode }) {
   return (
-    <button type="button" role={radio ? "radio" : "checkbox"} aria-checked={checked} onClick={onToggle}
-      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1FAE5B] ${checked ? "bg-[#1FAE5B]/10 text-[#0F6B3E] font-medium" : "text-gray-700 hover:bg-gray-50"}`}>
+    <label className="flex items-center gap-2 py-1 cursor-pointer text-sm text-gray-700">
+      <input type={radio ? "radio" : "checkbox"} name={radio ? "content-range" : undefined} checked={checked} onChange={onToggle} className="w-4 h-4 accent-gray-900 cursor-pointer" />
       {children}
-      <IconCheck size={14} aria-hidden className={`ml-auto shrink-0 text-[#1FAE5B] ${checked ? "opacity-100" : "opacity-0"}`} />
-    </button>
+    </label>
   )
 }
 
