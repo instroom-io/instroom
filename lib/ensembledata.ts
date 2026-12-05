@@ -53,9 +53,15 @@ export interface EnsemblePost {
   shareCount: number | null
 }
 
+/**
+ * `apiCalls` counts HTTP attempts (what the daily request cap limits).
+ * `units` is what EnsembleData actually billed, from its `units_charged`
+ * response header — e.g. /instagram/user/posts bills 1 unit per post returned.
+ * Absent when no response carried the header.
+ */
 export type EnsembleResult<T> =
-  | { ok: true; data: T; apiCalls: number }
-  | { ok: false; error: string; retryable: boolean; apiCalls: number }
+  | { ok: true; data: T; apiCalls: number; units?: number }
+  | { ok: false; error: string; retryable: boolean; apiCalls: number; units?: number }
 
 /**
  * Resolve the API token.
@@ -118,6 +124,7 @@ async function request<T>(
   const safeQuery = new URLSearchParams({ ...params, token: "***" }).toString()
 
   let apiCalls = 0
+  let units: number | undefined
   let connectRetries = 0
   let lastError = "Unknown error calling EnsembleData"
 
@@ -131,7 +138,12 @@ async function request<T>(
         signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       })
-      console.log(`${LOG} ← RESPONSE ${path} HTTP ${res.status} ${res.statusText} in ${Date.now() - startedAt}ms`)
+      const charged = Number(res.headers.get("units_charged") ?? res.headers.get("units-charged"))
+      if (Number.isFinite(charged) && charged >= 0) units = (units ?? 0) + charged
+      console.log(
+        `${LOG} ← RESPONSE ${path} HTTP ${res.status} ${res.statusText} in ${Date.now() - startedAt}ms` +
+          `${Number.isFinite(charged) ? `, ${charged} unit(s) charged` : ""}`
+      )
 
       if (res.status === 429 || res.status >= 500) {
         // Retryable. Respect Retry-After when the provider sends one.
@@ -142,7 +154,7 @@ async function request<T>(
           await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : RETRY_BASE_MS * 2 ** (attempt - 1))
           continue
         }
-        return { ok: false, error: lastError, retryable: true, apiCalls }
+        return { ok: false, error: lastError, retryable: true, apiCalls, units }
       }
 
       if (!res.ok) {
@@ -150,7 +162,7 @@ async function request<T>(
         // requests against the daily cap.
         const body = (await res.text()).slice(0, 300)
         console.error(`${LOG} ${path} HTTP ${res.status} ${res.statusText}: ${body}`)
-        return { ok: false, error: `HTTP ${res.status}: ${body || res.statusText}`, retryable: false, apiCalls }
+        return { ok: false, error: `HTTP ${res.status}: ${body || res.statusText}`, retryable: false, apiCalls, units }
       }
 
       // Read as text first so the raw body can be logged even when it isn't
@@ -159,10 +171,10 @@ async function request<T>(
       console.log(`${LOG} ← RAW BODY ${path} (${raw.length} bytes): ${raw.slice(0, 1200)}`)
 
       try {
-        return { ok: true, data: JSON.parse(raw) as T, apiCalls }
+        return { ok: true, data: JSON.parse(raw) as T, apiCalls, units }
       } catch {
         console.error(`${LOG} ${path} returned 2xx with a non-JSON body — treating as failure.`)
-        return { ok: false, error: "Provider returned a non-JSON body", retryable: false, apiCalls }
+        return { ok: false, error: "Provider returned a non-JSON body", retryable: false, apiCalls, units }
       }
     } catch (err) {
       const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")
@@ -186,7 +198,7 @@ async function request<T>(
         apiCalls--
         lastError = `Could not connect to EnsembleData (${causeCode}) — check the server's internet connection`
         console.error(`${LOG} ${path} ${lastError}`)
-        return { ok: false, error: lastError, retryable: true, apiCalls }
+        return { ok: false, error: lastError, retryable: true, apiCalls, units }
       }
 
       lastError = isTimeout
@@ -200,7 +212,7 @@ async function request<T>(
     }
   }
 
-  return { ok: false, error: lastError, retryable: true, apiCalls }
+  return { ok: false, error: lastError, retryable: true, apiCalls, units }
 }
 
 /* ── Payload normalisation ────────────────────────────────────────────────── */
@@ -576,14 +588,23 @@ export function normaliseHandle(handle: string | null | undefined): string {
 }
 
 /**
- * Numeric Instagram user id for a handle — the form /instagram/user/posts and
- * /instagram/user/tagged-posts require. One billed call.
+ * Numeric Instagram ids already resolved by this server process, by handle.
+ * Handles map to the same id for life (a rename gives a new handle, not a new
+ * id), so a warm instance skips the /instagram/user/info call on later passes.
+ */
+const instagramIdCache = new Map<string, string>()
+
+/**
+ * Numeric Instagram user id for a handle — the form /instagram/user/posts
+ * requires. One billed call, unless this process resolved it before.
  */
 export async function resolveInstagramUserId(handle: string): Promise<EnsembleResult<string>> {
   const name = normaliseHandle(handle)
   if (!name) {
     return { ok: false, error: "No Instagram handle given", retryable: false, apiCalls: 0 }
   }
+  const cached = instagramIdCache.get(name)
+  if (cached) return { ok: true, data: cached, apiCalls: 0, units: 0 }
 
   const info = await request<unknown>("/instagram/user/info", { username: name })
   if (!info.ok) return info
@@ -595,18 +616,29 @@ export async function resolveInstagramUserId(handle: string): Promise<EnsembleRe
     // likely reason a lookup silently yields nothing.
     const error = `Instagram handle "@${name}" was not found`
     console.warn(`${LOG} ${error}. It must be a real account handle, not a display name.`)
-    return { ok: false, error, retryable: false, apiCalls: info.apiCalls }
+    return { ok: false, error, retryable: false, apiCalls: info.apiCalls, units: info.units }
   }
-  return { ok: true, data: userId, apiCalls: info.apiCalls }
+  instagramIdCache.set(name, userId)
+  return { ok: true, data: userId, apiCalls: info.apiCalls, units: info.units }
 }
 
-/* ── Instagram tagged posts ───────────────────────────────────────────────── */
+/* ── Instagram posts that involve a brand ─────────────────────────────────── */
+// EnsembleData dropped /instagram/user/tagged-posts: it is gone from the API
+// docs and answers {"data": null} for every account (checked 2026-11-09, also
+// for Nike). Brand posts are now found from /instagram/user/posts instead:
+//
+//   • the BRAND's own grid — a collab post (influencer + brand as co-authors)
+//     shows there, owned by the influencer;
+//   • an INFLUENCER's own feed — a post that only photo-tags the brand, or
+//     @mentions it, shows only there. Every feed item carries
+//     edge_media_to_tagged_user and coauthor_producers (verified live).
+//
+// Since October 2026 Instagram feeds may not be in date order (EnsembleData
+// docs), so a known post never ends a scan: every returned item is checked.
 
 /**
- * One entry of an account's tagged-posts feed — just enough to decide whether
- * the post is worth a details call. The feed carries the author and type but
- * NOT the publish time (taken_at_timestamp is null there; verified live), so
- * the date always comes from fetchInstagramPostDetails.
+ * One post worth a details call — just enough to decide that. The publish
+ * time and media always come from fetchInstagramPostDetails.
  */
 export interface TaggedPostRef {
   shortcode: string
@@ -614,74 +646,132 @@ export interface TaggedPostRef {
   author: string | null
 }
 
+/** One item of /instagram/user/posts, reduced to what brand matching needs. */
+interface InstagramFeedItem {
+  shortcode: string
+  author: string | null
+  publishedAt: Date | null
+  caption: string | null
+  /** Accounts tagged in the photo/video. */
+  taggedUsers: string[]
+  /** Collab co-authors. */
+  coauthors: string[]
+}
+
+function usernames(list: unknown, pick: (item: Record<string, unknown>) => unknown): string[] {
+  return Array.isArray(list)
+    ? list.map((x) => normaliseHandle(str(pick(obj(x))))).filter((h) => h.length > 0)
+    : []
+}
+
 /**
- * Posts that TAG one Instagram account, newest first — `chunkSize` per page.
- *
- * Pages back until `maxPages` is spent or a page contains a shortcode the
- * caller already knows (`stopAt`) — the feed is newest-first, so everything
- * past a known post was seen on an earlier run.
+ * Newest posts of one Instagram account (`chunkSize`, one billed request; the
+ * provider bills 1 unit per post returned). `data: null` is reported as a
+ * failure rather than an empty feed, so a broken endpoint can't look like
+ * "no new posts".
  */
-export async function fetchTaggedPosts(
+async function fetchInstagramFeed(
   userId: string,
-  options?: { maxPages?: number; stopAt?: Set<string>; chunkSize?: number }
+  chunkSize: number
+): Promise<EnsembleResult<InstagramFeedItem[]>> {
+  const res = await request<unknown>(
+    "/instagram/user/posts",
+    { user_id: userId, depth: "1", chunk_size: String(Math.min(20, Math.max(1, chunkSize))) },
+    { timeoutMs: 60_000, maxAttempts: 2 }
+  )
+  if (!res.ok) return res
+
+  const root = obj(res.data)
+  if (root.data === null || root.data === undefined) {
+    const error = `EnsembleData returned no data for Instagram user ${userId} (data: null)`
+    console.warn(`${LOG} ${error}`)
+    return { ok: false, error, retryable: true, apiCalls: res.apiCalls, units: res.units }
+  }
+  const posts = obj(root.data).posts
+  const items: InstagramFeedItem[] = []
+  const seen = new Set<string>()
+  for (const raw of Array.isArray(posts) ? posts : []) {
+    const node = obj(obj(raw).node ?? raw)
+    const shortcode = str(node.shortcode) ?? str(node.code)
+    if (!shortcode || seen.has(shortcode)) continue
+    seen.add(shortcode)
+    const post = normaliseInstagram(node)
+    items.push({
+      shortcode,
+      author: post?.author ?? null,
+      publishedAt: post?.publishedAt ?? null,
+      caption: post?.caption ?? null,
+      taggedUsers: [
+        ...usernames(obj(node.edge_media_to_tagged_user).edges, (e) => obj(obj(e.node).user).username),
+        ...usernames(obj(node.usertags).in, (t) => obj(t.user).username),
+      ],
+      coauthors: usernames(node.coauthor_producers, (c) => c.username),
+    })
+  }
+  return { ok: true, data: items, apiCalls: res.apiCalls, units: res.units }
+}
+
+/**
+ * Collab posts on the brand's own grid: posts there owned by another account.
+ * One billed request (`chunkSize` units).
+ */
+export async function fetchBrandCollabPosts(
+  brandUserId: string,
+  brandHandle: string,
+  options?: { skip?: Set<string>; chunkSize?: number }
 ): Promise<EnsembleResult<TaggedPostRef[]>> {
-  const maxPages = Math.max(1, options?.maxPages ?? 1)
-  const chunkSize = Math.max(1, options?.chunkSize ?? 5)
-  const stopAt = options?.stopAt ?? new Set<string>()
-  const context = `tagged posts of Instagram user ${userId}`
+  const brand = normaliseHandle(brandHandle)
+  const skip = options?.skip ?? new Set<string>()
+  const feed = await fetchInstagramFeed(brandUserId, options?.chunkSize ?? 12)
+  if (!feed.ok) return feed
 
   const collected: TaggedPostRef[] = []
-  const seen = new Set<string>()
-  let cursor: string | null = null
-  let apiCalls = 0
-
-  for (let page = 0; page < maxPages; page++) {
-    // This endpoint regularly takes longer than the default 15s (seen timing
-    // out live), and every attempt is billed — so a long timeout and a single
-    // retry, rather than three short attempts that all time out.
-    const res = await request<unknown>(
-      "/instagram/user/tagged-posts",
-      { user_id: userId, chunk_size: String(chunkSize), ...(cursor ? { cursor } : {}) },
-      { timeoutMs: 60_000, maxAttempts: 2 }
-    )
-    apiCalls += res.apiCalls
-    if (!res.ok) {
-      console.error(`${LOG} ${context}: request failed — ${res.error}`)
-      // Pages already collected are still usable.
-      if (page === 0) return { ...res, apiCalls }
-      break
-    }
-
-    const data = obj(obj(res.data).data)
-    const items = Array.isArray(data.posts) ? data.posts : []
-    let reachedKnown = false
-
-    for (const item of items) {
-      const node = obj(obj(item).node ?? item)
-      const shortcode = str(node.shortcode) ?? str(node.code)
-      if (!shortcode || seen.has(shortcode)) continue
-      seen.add(shortcode)
-      if (stopAt.has(shortcode)) {
-        reachedKnown = true
-        continue
-      }
-      collected.push({
-        shortcode,
-        postUrl: instagramPostUrl(shortcode),
-        author: str(obj(node.owner).username),
-      })
-    }
-
-    const cursorRaw = data.nextCursor ?? data.next_cursor
-    cursor = typeof cursorRaw === "string" && cursorRaw ? cursorRaw : typeof cursorRaw === "number" ? String(cursorRaw) : null
-    console.log(
-      `${LOG} ${context} page ${page + 1}: ${items.length} item(s)` +
-        `${reachedKnown ? ", reached an already-known post" : ""}${cursor ? "" : ", no further pages"}`
-    )
-    if (reachedKnown || !cursor) break
+  for (const item of feed.data) {
+    if (skip.has(item.shortcode)) continue
+    const author = normaliseHandle(item.author)
+    // The brand's own posts aren't influencer content.
+    if (!author || author === brand) continue
+    collected.push({ shortcode: item.shortcode, postUrl: instagramPostUrl(item.shortcode), author: item.author })
   }
+  console.log(`${LOG} @${brand} grid: ${feed.data.length} post(s), ${collected.length} new by other accounts`)
+  return { ok: true, data: collected, apiCalls: feed.apiCalls, units: feed.units }
+}
 
-  return { ok: true, data: collected, apiCalls }
+/**
+ * Posts on one influencer's own feed that involve the brand: the brand is
+ * tagged in the media, is a collab co-author, or is @mentioned in the caption.
+ * Posts published before `notBefore` are dropped. One billed request
+ * (`chunkSize` units) plus a handle lookup the first time.
+ */
+export async function fetchInfluencerBrandPosts(
+  influencerHandle: string,
+  brandHandle: string,
+  options: { notBefore: Date; skip?: Set<string>; chunkSize?: number }
+): Promise<EnsembleResult<TaggedPostRef[]>> {
+  const brand = normaliseHandle(brandHandle)
+  const handle = normaliseHandle(influencerHandle)
+  const skip = options.skip ?? new Set<string>()
+
+  const id = await resolveInstagramUserId(handle)
+  if (!id.ok) return id
+  const feed = await fetchInstagramFeed(id.data, options.chunkSize ?? 6)
+  const apiCalls = id.apiCalls + feed.apiCalls
+  const units = (id.units ?? 0) + (feed.units ?? 0)
+  if (!feed.ok) return { ...feed, apiCalls, units }
+
+  const collected: TaggedPostRef[] = []
+  for (const item of feed.data) {
+    if (skip.has(item.shortcode)) continue
+    if (!item.publishedAt || item.publishedAt < options.notBefore) continue
+    const involvesBrand =
+      item.taggedUsers.includes(brand) ||
+      item.coauthors.includes(brand) ||
+      extractMentions(item.caption).includes(brand)
+    if (!involvesBrand) continue
+    collected.push({ shortcode: item.shortcode, postUrl: instagramPostUrl(item.shortcode), author: item.author ?? handle })
+  }
+  console.log(`${LOG} @${handle} feed: ${feed.data.length} post(s), ${collected.length} new involving @${brand}`)
+  return { ok: true, data: collected, apiCalls, units }
 }
 
 /** Canonical link for an Instagram post. /p/ resolves for reels and carousels too. */
@@ -887,11 +977,12 @@ export async function fetchAccountPosts(
       chunk_size: String(Math.max(9, limit)),
     })
     apiCalls += res.apiCalls
+    const units = (info.units ?? 0) + (res.units ?? 0)
     if (!res.ok) {
       console.error(`${LOG} ${context}: request failed — ${res.error}`)
-      return { ...res, apiCalls }
+      return { ...res, apiCalls, units }
     }
-    return selectNewest(res.data, platform, context, limit, apiCalls, options?.notBefore ?? null)
+    return { ...selectNewest(res.data, platform, context, limit, apiCalls, options?.notBefore ?? null), units }
   }
 
   const res = await request<unknown>("/tt/user/posts", { username: name, depth: "1" })
@@ -904,7 +995,7 @@ export async function fetchAccountPosts(
     return { ...res, apiCalls }
   }
 
-  return selectNewest(res.data, platform, context, limit, apiCalls, options?.notBefore ?? null)
+  return { ...selectNewest(res.data, platform, context, limit, apiCalls, options?.notBefore ?? null), units: res.units }
 }
 
 /* ── Single post by URL ───────────────────────────────────────────────────── */
