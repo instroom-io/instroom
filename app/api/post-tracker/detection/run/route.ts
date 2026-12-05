@@ -3,9 +3,10 @@ import { randomUUID } from "crypto"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { checkBrandAccess } from "@/lib/brand-access"
+import { prisma } from "@/lib/prisma"
 import { getAddonStatus } from "@/lib/post-tracker/addon"
 import { getQuota } from "@/lib/post-tracker/quota"
-import { isEnsembleConfigured } from "@/lib/ensembledata"
+import { isScrapeCreatorsConfigured } from "@/lib/scrapecreators"
 import {
   runMonitoringPass,
   acquireMonitoringLock,
@@ -13,7 +14,8 @@ import {
 } from "@/lib/post-tracker/monitor"
 
 // POST /api/post-tracker/detection/run
-// Body: { brandId }
+// Body: { brandId, biId? } — with biId, only that influencer is checked, on its
+// own platform (Instagram or TikTok).
 //
 // Runs a detection pass for one workspace, on demand.
 //
@@ -37,7 +39,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const { brandId } = await req.json()
+    const { brandId, biId } = await req.json()
     if (!brandId) {
       return NextResponse.json({ error: "brandId is required" }, { status: 400 })
     }
@@ -45,6 +47,29 @@ export async function POST(req: NextRequest) {
     const brand = await checkBrandAccess(brandId, session.user.id)
     if (!brand) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+
+    // From an influencer's profile: check only that influencer, on their own
+    // platform. Scoped by brand so another brand's row can't be polled.
+    let scope: { platform: string; handle: string } | null = null
+    if (biId) {
+      const row = await prisma.brandInfluencer.findFirst({
+        where: { id: String(biId), brand_id: brandId },
+        select: { influencer: { select: { handle: true, platform: true } } },
+      })
+      if (!row?.influencer) {
+        return NextResponse.json({ error: "Influencer not found for this brand" }, { status: 404 })
+      }
+      scope = {
+        platform: (row.influencer.platform ?? "").trim().toLowerCase(),
+        handle: (row.influencer.handle ?? "").replace(/^@/, "").trim(),
+      }
+      if (scope.platform !== "instagram" && scope.platform !== "tiktok") {
+        return NextResponse.json(
+          { error: `Post detection supports Instagram and TikTok; this influencer is on "${scope.platform || "unknown"}".` },
+          { status: 400 }
+        )
+      }
     }
 
     const addon = await getAddonStatus(brandId)
@@ -63,11 +88,11 @@ export async function POST(req: NextRequest) {
 
     // Reported rather than silently no-op'd: this is the exact misconfiguration
     // that makes detection look broken.
-    if (!isEnsembleConfigured()) {
-      console.error(`${LOG} EnsembleData token missing — set ENSEMBLEDATA_TOKEN or ENSEMBLE_TOKEN`)
+    if (!isScrapeCreatorsConfigured()) {
+      console.error(`${LOG} Scrape Creators key missing — set SCRAPECREATORS_API_KEY`)
       return NextResponse.json(
         {
-          error: "The EnsembleData API token is not configured on the server.",
+          error: "The Scrape Creators API key is not configured on the server.",
           configurationError: true,
         },
         { status: 503 }
@@ -90,9 +115,20 @@ export async function POST(req: NextRequest) {
     try {
       // force: bypass the 5-minute poll interval — a manual "check now" that
       // silently did nothing would defeat the point of the button.
-      const summary = await runMonitoringPass({ brandId, force: true })
+      const summary = await runMonitoringPass({
+        brandId,
+        force: true,
+        ...(biId ? { brandInfluencerId: String(biId) } : {}),
+      })
       const after = await getQuota(brandId)
-      return NextResponse.json({ ok: true, summary, quota: after })
+      return NextResponse.json({
+        ok: true,
+        summary,
+        quota: after,
+        scope,
+        // Provider credits this check spent (the counter is in credits).
+        unitsUsed: Math.max(0, after.apiRequests - quota.apiRequests),
+      })
     } finally {
       await releaseMonitoringLock(holder)
     }

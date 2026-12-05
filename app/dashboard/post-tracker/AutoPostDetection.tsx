@@ -280,7 +280,8 @@ export default function AutoPostDetectionCard({
       const res = await fetch("/api/post-tracker/detection/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brandId }),
+        // biId: check only this influencer, on their own platform.
+        body: JSON.stringify({ brandId, biId }),
       })
       const data = await res.json()
 
@@ -294,11 +295,15 @@ export default function AutoPostDetectionCard({
       }
 
       const s = data.summary ?? {}
+      const where = data.scope
+        ? `@${data.scope.handle} on ${data.scope.platform === "tiktok" ? "TikTok" : "Instagram"}`
+        : "this brand"
+      const cost = typeof data.unitsUsed === "number" ? ` (${data.unitsUsed} credit${data.unitsUsed === 1 ? "" : "s"})` : ""
       setCheckMsg(
         s.postsImported > 0
-          ? `Imported ${s.postsImported} new post${s.postsImported === 1 ? "" : "s"}.`
+          ? `Imported ${s.postsImported} new post${s.postsImported === 1 ? "" : "s"} for ${where}${cost}.`
           : s.apiCalls > 0
-            ? `Checked ${s.apiCalls} source${s.apiCalls === 1 ? "" : "s"} — no new posts found.`
+            ? `Checked ${where} — no new posts found${cost}.`
             : // Never leave the user with a silent success.
               `No requests were made. ${(s.skipped ?? []).concat(s.errors ?? []).join(" ") || "Nothing was due for polling."}`
       )
@@ -319,7 +324,7 @@ export default function AutoPostDetectionCard({
     } finally {
       setChecking(false)
     }
-  }, [brandId, load])
+  }, [brandId, biId, load])
 
   const quotaReached = Boolean(quota?.exhausted)
 
@@ -331,7 +336,7 @@ export default function AutoPostDetectionCard({
    * request to guarantee no result. "Check now" is gated on this rather than
    * left clickable and silently useless.
    */
-  // Detection is Instagram tagged posts + TikTok keyword search (caption
+  // Detection is Instagram brand posts (brand grid + influencer feeds) + TikTok keyword search (caption
   // matching is switched off in lib/post-tracker/monitor.ts), so the brand's
   // Instagram account and TikTok keyword are the inputs.
   const hasMonitoringInput = Boolean(instagramUsername.trim() || tiktokKeyword.trim())
@@ -592,7 +597,8 @@ export default function AutoPostDetectionCard({
                       API usage:{" "}
                       <strong className="font-semibold text-gray-600 tabular-nums">
                         {quota.apiRequests} / {quota.apiLimit}
-                      </strong>
+                      </strong>{" "}
+                      credits
                     </span>
                     <span>
                       Posts imported:{" "}

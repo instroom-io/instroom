@@ -1,17 +1,21 @@
 import "server-only"
 
 // ─── Temporary testing quota ─────────────────────────────────────────────────
-// Per-brand, per-day caps on provider requests and imported posts while the
-// feature is in testing. Everything that spends quota goes through here.
+// Per-brand, per-day caps on Scrape Creators usage and imported posts while
+// the feature is in testing. Everything that spends quota goes through here.
+//
+// API usage is counted in provider CREDITS ("units" in the code). Since
+// 2026-11-18 the provider is Scrape Creators, which bills 1 credit per request,
+// so every estimate below is 1. Callers still reserve before each request
+// (consumeApiQuota) and settle against the `credits_charged` the response
+// reports (settleApiQuota). The stored column is still called `api_requests`.
 //
 // TO REMOVE THE TESTING LIMITS: replace the two constants below with values
-// resolved from the brand's plan/add-on entitlement. No caller changes needed —
-// consumeApiQuota()/consumePostQuota() keep the same signatures.
+// resolved from the brand's plan/add-on entitlement.
 //
-// Both can be overridden per deployment for testing, without a code change:
-//   POST_TRACKER_DAILY_API_LIMIT=100
-//   POST_TRACKER_DAILY_POST_LIMIT=100
-// Unset, or not a positive whole number → the default of 20.
+// Both can be overridden per deployment, without a code change:
+//   POST_TRACKER_DAILY_API_LIMIT=300   (credits per brand per day; default 200)
+//   POST_TRACKER_DAILY_POST_LIMIT=100  (imported posts per brand per day; default 20)
 
 import { prisma } from "@/lib/prisma"
 
@@ -20,11 +24,36 @@ function limitFromEnv(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback
 }
 
-export const DAILY_API_REQUEST_LIMIT = limitFromEnv("POST_TRACKER_DAILY_API_LIMIT", 20)
+/** Scrape Creators credits per brand per day. */
+export const DAILY_API_REQUEST_LIMIT = limitFromEnv("POST_TRACKER_DAILY_API_LIMIT", 200)
 export const DAILY_POST_IMPORT_LIMIT = limitFromEnv("POST_TRACKER_DAILY_POST_LIMIT", 20)
 
+/**
+ * Credits reserved before each request: Scrape Creators bills 1 per request
+ * (docs.scrapecreators.com, checked 2026-11-18). Kept per endpoint so a price
+ * change is a one-line edit.
+ */
+export const ESTIMATED_UNITS = {
+  /** /v1/instagram/profile (handle → user id, for tagged posts). */
+  instagramUserInfo: 1,
+  /** /v2/instagram/user/posts — 12 posts per request. */
+  instagramUserPosts: 1,
+  /** /v1/instagram/user/tagged-posts — 10 posts per request. */
+  instagramTaggedPosts: 1,
+  /** /v1/instagram/post. */
+  instagramPostDetails: 1,
+  /** /v3/tiktok/profile/videos — ~10 videos per request. */
+  tiktokUserPosts: 1,
+  /** /v1/tiktok/search/keyword — ~30 videos per request. */
+  tiktokKeywordSearch: 1,
+  /** /v2/tiktok/video. */
+  tiktokPostInfo: 1,
+} as const
+
 export type QuotaSnapshot = {
+  /** Provider credits used today (column `api_requests`). */
   apiRequests: number
+  /** Daily unit limit. */
   apiLimit: number
   postsImported: number
   postLimit: number
@@ -72,8 +101,8 @@ export async function getQuota(brandId: string): Promise<QuotaSnapshot> {
 }
 
 /**
- * Reserve `count` provider requests. Returns null when the cap is already hit,
- * which callers must treat as "stop", not "retry".
+ * Reserve `count` units before a request. Returns null when that would pass
+ * the cap, which callers must treat as "stop", not "retry".
  *
  * The increment is a single atomic upsert so two concurrent monitor passes
  * cannot both read 19 and both proceed.
@@ -88,6 +117,31 @@ export async function consumeApiQuota(brandId: string, count = 1): Promise<Quota
     update: { api_requests: { increment: count } },
   })
   return snapshot(row.api_requests, row.posts_imported)
+}
+
+/**
+ * Settle a reservation against what the provider actually billed: the
+ * difference is charged, or given back when the call cost less (a cached
+ * lookup, a short feed). This is recorded even past the cap — the units were
+ * spent. Without a reported charge the estimate stands; a call that
+ * never reached the provider (apiCalls 0) costs nothing.
+ * Returns the units the call cost.
+ */
+export async function settleApiQuota(
+  brandId: string,
+  reserved: number,
+  res: { apiCalls: number; units?: number }
+): Promise<number> {
+  const actual = res.units ?? (res.apiCalls === 0 ? 0 : reserved)
+  const delta = actual - reserved
+  if (delta !== 0) {
+    await prisma.postTrackerUsage.upsert({
+      where: { brand_id_usage_date: { brand_id: brandId, usage_date: today() } },
+      create: { brand_id: brandId, usage_date: today(), api_requests: Math.max(0, delta), posts_imported: 0 },
+      update: { api_requests: { increment: delta } },
+    })
+  }
+  return actual
 }
 
 /** Record post imports. Returns the updated snapshot. */
@@ -105,7 +159,7 @@ export function remainingPostImports(q: QuotaSnapshot): number {
   return Math.max(0, q.postLimit - q.postsImported)
 }
 
-/** How many more provider requests may be made today. */
+/** How many more provider credits may be spent today. */
 export function remainingApiRequests(q: QuotaSnapshot): number {
   return Math.max(0, q.apiLimit - q.apiRequests)
 }

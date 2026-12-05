@@ -16,7 +16,7 @@ import "server-only"
 // still moves.
 
 import { v2 as cloudinary } from "cloudinary"
-import type { InstagramPostMedia } from "@/lib/ensembledata"
+import type { InstagramPostMedia } from "@/lib/scrapecreators"
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
