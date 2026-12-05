@@ -281,7 +281,7 @@ function ContentList() {
               </span>
               <DataSyncStatus cacheKey={`/api/brand/${brandId}/closed`} />
             </div>
-            <GalleryView rows={filtered} />
+            <GalleryView rows={filtered} brandId={brandId} />
           </div>
         </div>
       </div>
@@ -291,9 +291,9 @@ function ContentList() {
 
 // ─── Shared bits ──────────────────────────────────────────────────────────────
 
-function Thumb({ row, className }: { row: ContentRow; className: string }) {
+function Thumb({ row, brandId, className }: { row: ContentRow; brandId: string; className: string }) {
   const [failed, setFailed] = useState(false)
-  const src = row.thumbnail ?? `/api/content-thumbnail?url=${encodeURIComponent(row.postUrl)}`
+  const src = row.thumbnail ?? `/api/content-thumbnail?url=${encodeURIComponent(row.postUrl)}&brandId=${encodeURIComponent(brandId)}`
   return failed
     ? <span className={`${className} bg-gray-100 flex items-center justify-center text-gray-300`}><IconPhoto size={20} /></span>
     : <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className={`${className} object-cover bg-gray-100`} />
@@ -331,14 +331,14 @@ const EMPTY = <div className="bg-white border rounded-xl px-4 py-10 text-center 
 // ─── Gallery ──────────────────────────────────────────────────────────────────
 // A wall of post cards, picture first — for scanning the content itself.
 
-function GalleryView({ rows }: { rows: ContentRow[] }) {
+function GalleryView({ rows, brandId }: { rows: ContentRow[]; brandId: string }) {
   if (rows.length === 0) return EMPTY
   return (
     <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
       {rows.map(r => (
         <div key={r.key} className="bg-white border rounded-xl overflow-hidden flex flex-col hover:shadow-md transition">
           <a href={r.postUrl} target="_blank" rel="noopener noreferrer" title={r.postUrl} className="relative block group">
-            <Thumb row={r} className="w-full aspect-[4/5]" />
+            <Thumb row={r} brandId={brandId} className="w-full aspect-[4/5]" />
             <span className="absolute top-2 left-2 rounded-full bg-white/90 p-1 shadow-sm">
               <PlatformIcon platform={r.inf.platform} size={14} />
             </span>
