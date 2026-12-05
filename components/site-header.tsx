@@ -16,6 +16,7 @@ export function SiteHeader() {
     "/dashboard/brand-partners": "Brand Partners",
     "/dashboard/community": "Community",
     "/dashboard/post-tracker": "Post Tracker",
+    "/dashboard/content": "Content",
     "/dashboard/analytics": "Analytics",
     "/dashboard/influencer-discovery": "Influencer Discovery",
     "/dashboard/influencer-discovery/search": "Discovery › Search Results",

@@ -1,0 +1,270 @@
+// app/dashboard/content/page.tsx
+// Every creator's posted content for the selected brand, in one list — so the
+// team can review posts without opening each influencer's profile.
+//
+// Read-only. Sources, merged by post URL:
+//   • deliverables (lib/deliverables.ts) from the Post Tracker's closed list —
+//     the source of truth, same cached read the Post Tracker board uses;
+//   • automatically detected posts (/api/brand/[brandId]/content), which add
+//     archived thumbnails and any post not yet on a card.
+
+"use client"
+
+import { useMemo, useState, Suspense } from "react"
+import { useSearchParams } from "next/navigation"
+import { IconSearch, IconExternalLink, IconBrandGoogleDrive, IconPhoto } from "@tabler/icons-react"
+import { useClosedData, type ClosedInfluencer } from "@/hooks/useClosedData"
+import { useCachedFetch } from "@/lib/data-cache"
+import { getDeliverables, deliverablePostUrl } from "@/lib/deliverables"
+import { PlatformIcon } from "@/components/table-sheet/ui-atoms"
+import { getPlatformLabel } from "@/components/table-sheet/utils"
+import { DataSyncStatus } from "@/components/data-sync-status"
+import { StaleDataNotice } from "@/components/stale-data-notice"
+import { BoardSkeleton } from "@/components/shared/skeletons"
+import { SubscriptionGate } from "@/components/ui/subscription-gate"
+import { useSubscriptionGate } from "@/hooks/useSubscriptionGate"
+import { CampaignBadge } from "../post-tracker/campaign-types"
+
+type DetectedContent = {
+  brandInfluencerId: string
+  platform: string
+  postUrl: string
+  publishedAt: string | null
+  likes: number | null
+  comments: number | null
+  views: number | null
+  media: { url: string; type: "video" | "image" }[] | null
+}
+
+type ContentRow = {
+  key: string
+  inf: ClosedInfluencer
+  postUrl: string
+  postedAt: string | null
+  views: number | null
+  likes: number | null
+  comments: number | null
+  driveLink: string
+  thumbnail: string | null
+}
+
+/** Same post, however the link was pasted: Instagram by shortcode, else the bare URL. */
+function postKey(url: string): string {
+  const ig = url.match(/instagram\.com\/(?:[^/]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i)
+  if (ig) return `ig:${ig[1]}`
+  return url.trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "")
+}
+
+/** First archived image, or a video's first frame (Cloudinary serves it as .jpg). */
+function thumbnailOf(media: DetectedContent["media"]): string | null {
+  if (!Array.isArray(media) || media.length === 0) return null
+  const image = media.find(m => m.type === "image")
+  if (image) return image.url
+  const video = media.find(m => m.type === "video")
+  return video?.url.includes("res.cloudinary.com") ? video.url.replace(/\.[a-z0-9]+$/i, ".jpg") : null
+}
+
+/** User-typed links: only open http(s). */
+const isHttp = (url: string) => /^https?:\/\//i.test(url)
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null)
+
+function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[]): ContentRow[] {
+  const rows = new Map<string, ContentRow>()
+  const byId = new Map(influencers.map(inf => [inf.id, inf]))
+
+  for (const inf of influencers) {
+    const list = getDeliverables(inf.paidCollabData)
+    const add = (postUrl: string, d: Partial<{ postDate: string; views: number | null; likes: number | null; comments: number | null; driveLink: string }>, first: boolean) => {
+      const key = postKey(postUrl)
+      if (!key || !isHttp(postUrl) || rows.has(key)) return
+      // A single post's numbers may only exist at row level (typed before deliverables).
+      const single = list.length <= 1
+      const drive = (d.driveLink || (first ? inf.driveLink : "") || "").trim()
+      rows.set(key, {
+        key, inf, postUrl,
+        postedAt: d.postDate || (first ? inf.postedAt : null),
+        views: num(d.views) ?? (single ? num(inf.viewsCount) : null),
+        likes: num(d.likes) ?? (single ? num(inf.likesCount) : null),
+        comments: num(d.comments) ?? (single ? num(inf.commentsCount) : null),
+        driveLink: isHttp(drive) ? drive : "",
+        thumbnail: null,
+      })
+    }
+    if (list.length === 0) {
+      if (inf.postUrl?.trim()) add(inf.postUrl.trim(), {}, true)
+    } else {
+      list.forEach((d, i) => {
+        const url = deliverablePostUrl(d, i, inf.postUrl)
+        if (url) add(url, d, i === 0)
+      })
+    }
+  }
+
+  for (const p of detected) {
+    const key = postKey(p.postUrl)
+    const existing = rows.get(key)
+    if (existing) {
+      existing.thumbnail ??= thumbnailOf(p.media)
+      existing.postedAt ||= p.publishedAt
+      existing.views ??= num(p.views)
+      existing.likes ??= num(p.likes)
+      existing.comments ??= num(p.comments)
+      continue
+    }
+    // Only influencers still on the brand's Post Tracker board.
+    const inf = byId.get(p.brandInfluencerId)
+    if (!inf || !isHttp(p.postUrl)) continue
+    rows.set(key, {
+      key, inf, postUrl: p.postUrl, postedAt: p.publishedAt,
+      views: num(p.views), likes: num(p.likes), comments: num(p.comments),
+      driveLink: "", thumbnail: thumbnailOf(p.media),
+    })
+  }
+
+  return [...rows.values()].sort((a, b) => (Date.parse(b.postedAt ?? "") || 0) - (Date.parse(a.postedAt ?? "") || 0))
+}
+
+const fmtNum = (v: number | null) => (v == null ? "—" : v.toLocaleString())
+const fmtDate = (v: string | null) => {
+  const t = v ? Date.parse(v) : NaN
+  return Number.isNaN(t) ? "—" : new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+}
+
+export default function ContentPage() {
+  return (
+    <Suspense fallback={<BoardSkeleton label="Fetching data..." />}>
+      <ContentList />
+    </Suspense>
+  )
+}
+
+function ContentList() {
+  const brandId = useSearchParams().get("brandId") ?? undefined
+  const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
+  const { data: influencers, isLoading, error, hasGivenUp, refetch } = useClosedData(brandId)
+  const detectedKey = brandId ? `/api/brand/${brandId}/content` : null
+  const { data: detected } = useCachedFetch<{ posts: DetectedContent[] }>(detectedKey, async () => {
+    const res = await fetch(detectedKey!)
+    if (!res.ok) throw new Error("Failed to load detected posts")
+    return res.json()
+  })
+
+  const [search, setSearch] = useState("")
+  const [platform, setPlatform] = useState("all")
+  const [from, setFrom] = useState("")
+  const [to, setTo] = useState("")
+
+  const rows = useMemo(() => buildRows(influencers, detected?.posts ?? []), [influencers, detected])
+  const platforms = useMemo(() => [...new Set(rows.map(r => getPlatformLabel(r.inf.platform)).filter(Boolean))].sort(), [rows])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase().replace(/^@/, "")
+    // Date inputs are local days; compare on the same local-day basis.
+    const fromT = from ? new Date(`${from}T00:00:00`).getTime() : null
+    const toT = to ? new Date(`${to}T23:59:59.999`).getTime() : null
+    return rows.filter(r => {
+      if (q && !r.inf.influencer.toLowerCase().includes(q) && !r.inf.handle.toLowerCase().includes(q)) return false
+      if (platform !== "all" && getPlatformLabel(r.inf.platform) !== platform) return false
+      if (fromT != null || toT != null) {
+        const t = Date.parse(r.postedAt ?? "")
+        if (Number.isNaN(t)) return false
+        if (fromT != null && t < fromT) return false
+        if (toT != null && t > toT) return false
+      }
+      return true
+    })
+  }, [rows, search, platform, from, to])
+
+  if (!brandId) return <div className="flex items-center justify-center h-64 text-sm text-gray-500">Select a brand to see its content.</div>
+  if (isLoading) return <BoardSkeleton label="Fetching data..." />
+  if (hasGivenUp && influencers.length === 0) return <div className="flex flex-col items-center justify-center h-64 gap-3"><p className="text-gray-600 text-sm">{error}</p><button onClick={refetch} className="text-[13px] px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 transition">Retry</button></div>
+
+  const inputClass = "h-9 px-3 border border-[#0F6B3E]/20 rounded-lg outline-none focus:ring-2 focus:ring-[#1FAE5B] text-sm bg-white"
+
+  return (
+    <SubscriptionGate isSubscribed={isSubscribed} status={subscriptionStatus} featureName="Content">
+      <div className="flex flex-col gap-3 p-3 sm:p-4">
+        {hasGivenUp && influencers.length > 0 && <StaleDataNotice message={error ?? ""} onRetry={refetch} />}
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <IconSearch size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search creator..."
+              aria-label="Search creator" className={`w-full pl-9 pr-3 ${inputClass}`} />
+          </div>
+          <select value={platform} onChange={e => setPlatform(e.target.value)} aria-label="Platform" className={`${inputClass} cursor-pointer`}>
+            <option value="all">All platforms</option>
+            {platforms.map(p => <option key={p}>{p}</option>)}
+          </select>
+          <label className="flex items-center gap-1.5 text-xs text-gray-500">From
+            <input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} className={inputClass} />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-gray-500">To
+            <input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} className={inputClass} />
+          </label>
+          <span className="text-sm text-gray-500 whitespace-nowrap ml-1">
+            {filtered.length} of {rows.length} post{rows.length !== 1 ? "s" : ""}
+          </span>
+          <DataSyncStatus cacheKey={`/api/brand/${brandId}/closed`} />
+        </div>
+
+        <div className="bg-white border rounded-xl overflow-hidden">
+          <div style={{ overflowX: "auto" }}>
+            <table className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
+              <thead className="bg-gray-50 border-b">
+                <tr>
+                  {["Post", "Creator", "Platform", "Posted", "Views", "Likes", "Comments", "Type", "Drive"].map(h =>
+                    <th key={h} className="px-4 py-3 text-left font-medium text-gray-600">{h}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.length === 0 ? (
+                  <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">No posts found</td></tr>
+                ) : filtered.map(r => (
+                  <tr key={r.key} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 64px" }} className="border-t hover:bg-gray-50 transition">
+                    <td className="px-3 py-2">
+                      <a href={r.postUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-[#0F6B3E] hover:underline" title={r.postUrl}>
+                        {r.thumbnail
+                          ? <img src={r.thumbnail} alt="" loading="lazy" className="w-12 h-12 rounded-md object-cover flex-shrink-0 bg-gray-100" />
+                          : <span className="w-12 h-12 rounded-md flex-shrink-0 bg-gray-100 flex items-center justify-center text-gray-300"><IconPhoto size={18} /></span>}
+                        <span className="inline-flex items-center gap-1 font-medium">View post <IconExternalLink size={13} /></span>
+                      </a>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-3">
+                        {r.inf.profileImageUrl
+                          ? <img src={r.inf.profileImageUrl} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
+                          : <div className="w-8 h-8 rounded-full flex-shrink-0 bg-[#1FAE5B]/15 flex items-center justify-center text-[#0F6B3E] font-semibold text-xs">{r.inf.influencer.charAt(0).toUpperCase()}</div>}
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{r.inf.influencer}</div>
+                          <div className="text-xs text-[#0F6B3E] font-medium truncate">@{r.inf.handle}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 leading-none">
+                        <PlatformIcon platform={r.inf.platform} size={14} className="shrink-0" />
+                        <span className="truncate">{getPlatformLabel(r.inf.platform) || "—"}</span>
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.postedAt)}</td>
+                    <td className="px-3 py-2">{fmtNum(r.views)}</td>
+                    <td className="px-3 py-2">{fmtNum(r.likes)}</td>
+                    <td className="px-3 py-2">{fmtNum(r.comments)}</td>
+                    <td className="px-3 py-2"><CampaignBadge type={r.inf.campaignType} /></td>
+                    <td className="px-3 py-2">
+                      {r.driveLink
+                        ? <a href={r.driveLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#0F6B3E] hover:underline"><IconBrandGoogleDrive size={15} /> Open</a>
+                        : <span className="text-gray-400">—</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </SubscriptionGate>
+  )
+}
