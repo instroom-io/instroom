@@ -13,7 +13,7 @@
 
 import { useMemo, useState, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
-import { IconSearch, IconExternalLink, IconBrandGoogleDrive, IconPhoto, IconEye, IconHeart, IconMessageCircle } from "@tabler/icons-react"
+import { IconSearch, IconX, IconExternalLink, IconBrandGoogleDrive, IconPhoto, IconEye, IconHeart, IconMessageCircle } from "@tabler/icons-react"
 import { useClosedData, type ClosedInfluencer } from "@/hooks/useClosedData"
 import { useCachedFetch } from "@/lib/data-cache"
 import { getDeliverables, deliverablePostUrl } from "@/lib/deliverables"
@@ -24,7 +24,7 @@ import { StaleDataNotice } from "@/components/stale-data-notice"
 import { BoardSkeleton } from "@/components/shared/skeletons"
 import { SubscriptionGate } from "@/components/ui/subscription-gate"
 import { useSubscriptionGate } from "@/hooks/useSubscriptionGate"
-import { CampaignBadge } from "../post-tracker/campaign-types"
+import { CAMPAIGN_TYPES, CampaignBadge } from "../post-tracker/campaign-types"
 
 type DetectedContent = {
   brandInfluencerId: string
@@ -126,6 +126,20 @@ function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[])
   return [...rows.values()].sort((a, b) => (Date.parse(b.postedAt ?? "") || 0) - (Date.parse(a.postedAt ?? "") || 0))
 }
 
+type DateRange = "7" | "30" | "90" | "all" | "custom"
+const DATE_RANGES: [DateRange, string][] = [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "All time"], ["custom", "Custom range"]]
+const RANGE_DAYS: Record<DateRange, number | null> = { "7": 7, "30": 30, "90": 90, all: null, custom: null }
+const CHECK_CLASS = "w-4 h-4 accent-[#1FAE5B] cursor-pointer"
+
+function FilterGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="flex flex-col gap-2 border-t border-gray-100 pt-3">
+      <p className="text-xs font-bold text-gray-800 uppercase tracking-wide mb-1">{title}</p>
+      {children}
+    </div>
+  )
+}
+
 const fmtNum = (v: number | null) => (v == null ? "—" : v.toLocaleString())
 const fmtDate = (v: string | null) => {
   const t = v ? Date.parse(v) : NaN
@@ -152,21 +166,29 @@ function ContentList() {
   })
 
   const [search, setSearch] = useState("")
-  const [platform, setPlatform] = useState("all")
+  const [platforms, setPlatforms] = useState<string[]>([])
+  const [types, setTypes] = useState<string[]>([])
+  const [range, setRange] = useState<DateRange>("all")
   const [from, setFrom] = useState("")
   const [to, setTo] = useState("")
 
   const rows = useMemo(() => buildRows(influencers, detected?.posts ?? []), [influencers, detected])
-  const platforms = useMemo(() => [...new Set(rows.map(r => getPlatformLabel(r.inf.platform)).filter(Boolean))].sort(), [rows])
+  const platformOptions = useMemo(() => [...new Set(rows.map(r => getPlatformLabel(r.inf.platform)).filter(Boolean))].sort(), [rows])
+  // Only collab types this brand's posts actually have; unset reads as Gifting, like CampaignBadge.
+  const typeOptions = useMemo(() => [...new Set(rows.map(r => r.inf.campaignType || "gifting"))]
+    .map(value => ({ value, label: CAMPAIGN_TYPES.find(t => t.value === value)?.label ?? value })), [rows])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase().replace(/^@/, "")
     // Date inputs are local days; compare on the same local-day basis.
-    const fromT = from ? new Date(`${from}T00:00:00`).getTime() : null
-    const toT = to ? new Date(`${to}T23:59:59.999`).getTime() : null
+    const days = RANGE_DAYS[range]
+    const fromT = range === "custom" ? (from ? new Date(`${from}T00:00:00`).getTime() : null)
+      : days ? Date.now() - days * 86_400_000 : null
+    const toT = range === "custom" && to ? new Date(`${to}T23:59:59.999`).getTime() : null
     return rows.filter(r => {
       if (q && !r.inf.influencer.toLowerCase().includes(q) && !r.inf.handle.toLowerCase().includes(q)) return false
-      if (platform !== "all" && getPlatformLabel(r.inf.platform) !== platform) return false
+      if (platforms.length && !platforms.includes(getPlatformLabel(r.inf.platform))) return false
+      if (types.length && !types.includes(r.inf.campaignType || "gifting")) return false
       if (fromT != null || toT != null) {
         const t = Date.parse(r.postedAt ?? "")
         if (Number.isNaN(t)) return false
@@ -175,42 +197,88 @@ function ContentList() {
       }
       return true
     })
-  }, [rows, search, platform, from, to])
+  }, [rows, search, platforms, types, range, from, to])
 
   if (!brandId) return <div className="flex items-center justify-center h-64 text-sm text-gray-500">Select a brand to see its content.</div>
   if (isLoading) return <BoardSkeleton label="Fetching data..." />
   if (hasGivenUp && influencers.length === 0) return <div className="flex flex-col items-center justify-center h-64 gap-3"><p className="text-gray-600 text-sm">{error}</p><button onClick={refetch} className="text-[13px] px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 transition">Retry</button></div>
 
   const inputClass = "h-9 px-3 border border-[#0F6B3E]/20 rounded-lg outline-none focus:ring-2 focus:ring-[#1FAE5B] text-sm bg-white"
+  const hasFilters = Boolean(search || platforms.length || types.length || range !== "all")
+  const toggle = (list: string[], value: string) => list.includes(value) ? list.filter(v => v !== value) : [...list, value]
+  const clearAll = () => { setSearch(""); setPlatforms([]); setTypes([]); setRange("all"); setFrom(""); setTo("") }
 
   return (
     <SubscriptionGate isSubscribed={isSubscribed} status={subscriptionStatus} featureName="Content">
       <div className="flex flex-col gap-3 p-3 sm:p-4">
         {hasGivenUp && influencers.length > 0 && <StaleDataNotice message={error ?? ""} onRetry={refetch} />}
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
-            <IconSearch size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search creator..."
-              aria-label="Search creator" className={`w-full pl-9 pr-3 ${inputClass}`} />
-          </div>
-          <select value={platform} onChange={e => setPlatform(e.target.value)} aria-label="Platform" className={`${inputClass} cursor-pointer`}>
-            <option value="all">All platforms</option>
-            {platforms.map(p => <option key={p}>{p}</option>)}
-          </select>
-          <label className="flex items-center gap-1.5 text-xs text-gray-500">From
-            <input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-gray-500">To
-            <input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} className={inputClass} />
-          </label>
-          <span className="text-sm text-gray-500 whitespace-nowrap ml-1">
-            {filtered.length} of {rows.length} post{rows.length !== 1 ? "s" : ""}
-          </span>
-          <DataSyncStatus cacheKey={`/api/brand/${brandId}/closed`} />
-        </div>
+        <div className="flex flex-col lg:flex-row gap-4 items-start">
+          <aside aria-label="Filters" className="w-full lg:w-60 flex-shrink-0 lg:sticky lg:top-4 bg-white border rounded-xl p-4 flex flex-col gap-4">
+            <div className="relative">
+              <IconSearch size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search creator..."
+                aria-label="Search creator" className={`w-full pl-9 pr-3 ${inputClass}`} />
+            </div>
 
-        <GalleryView rows={filtered} />
+            {platformOptions.length > 0 && (
+              <FilterGroup title="Platform">
+                {platformOptions.map(p => (
+                  <label key={p} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700">
+                    <input type="checkbox" checked={platforms.includes(p)} onChange={() => setPlatforms(l => toggle(l, p))} className={CHECK_CLASS} />
+                    <PlatformIcon platform={p} size={14} />{p}
+                  </label>
+                ))}
+              </FilterGroup>
+            )}
+
+            <FilterGroup title="Posted">
+              {DATE_RANGES.map(([value, label]) => (
+                <label key={value} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700">
+                  <input type="radio" name="content-range" checked={range === value} onChange={() => setRange(value)} className={CHECK_CLASS} />
+                  {label}
+                </label>
+              ))}
+              {range === "custom" && (
+                <div className="flex flex-col gap-2 pt-1">
+                  <label className="flex flex-col gap-1 text-xs text-gray-500">From
+                    <input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} className={inputClass} />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-gray-500">To
+                    <input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} className={inputClass} />
+                  </label>
+                </div>
+              )}
+            </FilterGroup>
+
+            {typeOptions.length > 1 && (
+              <FilterGroup title="Collab type">
+                {typeOptions.map(t => (
+                  <label key={t.value} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700">
+                    <input type="checkbox" checked={types.includes(t.value)} onChange={() => setTypes(l => toggle(l, t.value))} className={CHECK_CLASS} />
+                    {t.label}
+                  </label>
+                ))}
+              </FilterGroup>
+            )}
+
+            {hasFilters && (
+              <button onClick={clearAll} className="self-start text-xs text-gray-400 hover:text-red-500 transition flex items-center gap-1">
+                <IconX size={12} /> Clear all
+              </button>
+            )}
+          </aside>
+
+          <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm text-gray-500 whitespace-nowrap">
+                {filtered.length} of {rows.length} post{rows.length !== 1 ? "s" : ""}
+              </span>
+              <DataSyncStatus cacheKey={`/api/brand/${brandId}/closed`} />
+            </div>
+            <GalleryView rows={filtered} />
+          </div>
+        </div>
       </div>
     </SubscriptionGate>
   )
