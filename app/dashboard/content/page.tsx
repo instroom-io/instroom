@@ -7,12 +7,13 @@
 //     the source of truth, same cached read the Post Tracker board uses;
 //   • automatically detected posts (/api/brand/[brandId]/content), which add
 //     archived thumbnails and any post not yet on a card.
+// Posts with no archived thumbnail get one from /api/content-thumbnail.
 
 "use client"
 
 import { useMemo, useState, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
-import { IconSearch, IconExternalLink, IconBrandGoogleDrive, IconPhoto } from "@tabler/icons-react"
+import { IconSearch, IconExternalLink, IconBrandGoogleDrive, IconPhoto, IconEye, IconHeart, IconMessageCircle } from "@tabler/icons-react"
 import { useClosedData, type ClosedInfluencer } from "@/hooks/useClosedData"
 import { useCachedFetch } from "@/lib/data-cache"
 import { getDeliverables, deliverablePostUrl } from "@/lib/deliverables"
@@ -209,62 +210,88 @@ function ContentList() {
           <DataSyncStatus cacheKey={`/api/brand/${brandId}/closed`} />
         </div>
 
-        <div className="bg-white border rounded-xl overflow-hidden">
-          <div style={{ overflowX: "auto" }}>
-            <table className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
-              <thead className="bg-gray-50 border-b">
-                <tr>
-                  {["Post", "Creator", "Platform", "Posted", "Views", "Likes", "Comments", "Type", "Drive"].map(h =>
-                    <th key={h} className="px-4 py-3 text-left font-medium text-gray-600">{h}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 ? (
-                  <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">No posts found</td></tr>
-                ) : filtered.map(r => (
-                  <tr key={r.key} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 64px" }} className="border-t hover:bg-gray-50 transition">
-                    <td className="px-3 py-2">
-                      <a href={r.postUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-[#0F6B3E] hover:underline" title={r.postUrl}>
-                        {r.thumbnail
-                          ? <img src={r.thumbnail} alt="" loading="lazy" className="w-12 h-12 rounded-md object-cover flex-shrink-0 bg-gray-100" />
-                          : <span className="w-12 h-12 rounded-md flex-shrink-0 bg-gray-100 flex items-center justify-center text-gray-300"><IconPhoto size={18} /></span>}
-                        <span className="inline-flex items-center gap-1 font-medium">View post <IconExternalLink size={13} /></span>
-                      </a>
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex items-center gap-3">
-                        {r.inf.profileImageUrl
-                          ? <img src={r.inf.profileImageUrl} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
-                          : <div className="w-8 h-8 rounded-full flex-shrink-0 bg-[#1FAE5B]/15 flex items-center justify-center text-[#0F6B3E] font-semibold text-xs">{r.inf.influencer.charAt(0).toUpperCase()}</div>}
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">{r.inf.influencer}</div>
-                          <div className="text-xs text-[#0F6B3E] font-medium truncate">@{r.inf.handle}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 leading-none">
-                        <PlatformIcon platform={r.inf.platform} size={14} className="shrink-0" />
-                        <span className="truncate">{getPlatformLabel(r.inf.platform) || "—"}</span>
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.postedAt)}</td>
-                    <td className="px-3 py-2">{fmtNum(r.views)}</td>
-                    <td className="px-3 py-2">{fmtNum(r.likes)}</td>
-                    <td className="px-3 py-2">{fmtNum(r.comments)}</td>
-                    <td className="px-3 py-2"><CampaignBadge type={r.inf.campaignType} /></td>
-                    <td className="px-3 py-2">
-                      {r.driveLink
-                        ? <a href={r.driveLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#0F6B3E] hover:underline"><IconBrandGoogleDrive size={15} /> Open</a>
-                        : <span className="text-gray-400">—</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <GalleryView rows={filtered} />
       </div>
     </SubscriptionGate>
+  )
+}
+
+// ─── Shared bits ──────────────────────────────────────────────────────────────
+
+function Thumb({ row, className }: { row: ContentRow; className: string }) {
+  const [failed, setFailed] = useState(false)
+  const src = row.thumbnail ?? `/api/content-thumbnail?url=${encodeURIComponent(row.postUrl)}`
+  return failed
+    ? <span className={`${className} bg-gray-100 flex items-center justify-center text-gray-300`}><IconPhoto size={20} /></span>
+    : <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className={`${className} object-cover bg-gray-100`} />
+}
+
+function Avatar({ inf, size = 32 }: { inf: ClosedInfluencer; size?: number }) {
+  const style = { width: size, height: size }
+  return inf.profileImageUrl
+    ? <img src={inf.profileImageUrl} alt="" style={style} className="rounded-full object-cover flex-shrink-0" />
+    : <div style={style} className="rounded-full flex-shrink-0 bg-[#1FAE5B]/15 flex items-center justify-center text-[#0F6B3E] font-semibold text-xs">{inf.influencer.charAt(0).toUpperCase()}</div>
+}
+
+function DriveLink({ url, label = "Drive" }: { url: string; label?: string }) {
+  if (!url) return null
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+      className="inline-flex items-center gap-1 text-xs font-medium text-[#0F6B3E] hover:underline">
+      <IconBrandGoogleDrive size={14} /> {label}
+    </a>
+  )
+}
+
+function Metrics({ row, className = "" }: { row: ContentRow; className?: string }) {
+  return (
+    <div className={`flex items-center gap-3 text-xs text-gray-600 tabular-nums ${className}`}>
+      <span className="inline-flex items-center gap-1" title="Views"><IconEye size={14} className="text-gray-400" />{fmtNum(row.views)}</span>
+      <span className="inline-flex items-center gap-1" title="Likes"><IconHeart size={14} className="text-gray-400" />{fmtNum(row.likes)}</span>
+      <span className="inline-flex items-center gap-1" title="Comments"><IconMessageCircle size={14} className="text-gray-400" />{fmtNum(row.comments)}</span>
+    </div>
+  )
+}
+
+const EMPTY = <div className="bg-white border rounded-xl px-4 py-10 text-center text-sm text-gray-500">No posts found</div>
+
+// ─── Gallery ──────────────────────────────────────────────────────────────────
+// A wall of post cards, picture first — for scanning the content itself.
+
+function GalleryView({ rows }: { rows: ContentRow[] }) {
+  if (rows.length === 0) return EMPTY
+  return (
+    <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
+      {rows.map(r => (
+        <div key={r.key} className="bg-white border rounded-xl overflow-hidden flex flex-col hover:shadow-md transition">
+          <a href={r.postUrl} target="_blank" rel="noopener noreferrer" title={r.postUrl} className="relative block group">
+            <Thumb row={r} className="w-full aspect-[4/5]" />
+            <span className="absolute top-2 left-2 rounded-full bg-white/90 p-1 shadow-sm">
+              <PlatformIcon platform={r.inf.platform} size={14} />
+            </span>
+            <span className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/30 transition">
+              <span className="opacity-0 group-hover:opacity-100 transition inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-medium text-[#0F6B3E]">
+                View post <IconExternalLink size={12} />
+              </span>
+            </span>
+          </a>
+          <div className="p-3 flex flex-col gap-2 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <Avatar inf={r.inf} size={28} />
+              <div className="min-w-0">
+                <div className="text-sm font-medium truncate">{r.inf.influencer}</div>
+                <div className="text-xs text-[#0F6B3E] font-medium truncate">@{r.inf.handle}</div>
+              </div>
+            </div>
+            <Metrics row={r} />
+            <div className="mt-auto flex items-center justify-between gap-2 pt-2 border-t border-gray-100">
+              <span className="text-xs text-gray-500 whitespace-nowrap">{fmtDate(r.postedAt)}</span>
+              <DriveLink url={r.driveLink} />
+            </div>
+            <div><CampaignBadge type={r.inf.campaignType} /></div>
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
