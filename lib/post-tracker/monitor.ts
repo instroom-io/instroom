@@ -47,12 +47,12 @@ import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import {
   fetchAccountPosts,
   normaliseHandle,
-  isEnsembleConfigured,
-  type EnsemblePlatform,
-  type EnsemblePost,
-} from "@/lib/ensembledata"
+  isScrapeCreatorsConfigured,
+  type SocialPlatform,
+  type SocialPost,
+} from "@/lib/scrapecreators"
 import { getAddonStatus } from "./addon"
-import { consumeApiQuota, consumePostQuota, getQuota, remainingPostImports } from "./quota"
+import { ESTIMATED_UNITS, consumeApiQuota, consumePostQuota, getQuota, remainingPostImports, settleApiQuota } from "./quota"
 import { isTrackedForDetection, parseDetails, recordPostOnInfluencer } from "./apply"
 import { detectionWindowStart } from "@/lib/post-tracker-status"
 import { isScheduleDue, localNow } from "./schedule"
@@ -70,7 +70,7 @@ const LOG = "[post-detection]"
 const CAPTION_DETECTION_ENABLED = false
 
 /** Platforms queried when a setting doesn't name its own. */
-export const MONITORED_PLATFORMS: EnsemblePlatform[] = ["instagram", "tiktok"]
+export const MONITORED_PLATFORMS: SocialPlatform[] = ["instagram", "tiktok"]
 
 /** Don't re-poll an influencer more often than this. */
 export const MIN_POLL_INTERVAL_MS = 5 * 60 * 1000
@@ -111,7 +111,7 @@ function parseList(value: string | null | undefined): string[] {
   )
 }
 
-function parsePlatforms(value: string | null | undefined): EnsemblePlatform[] {
+function parsePlatforms(value: string | null | undefined): SocialPlatform[] {
   const wanted = parseList(value)
   if (wanted.length === 0) return MONITORED_PLATFORMS
   return MONITORED_PLATFORMS.filter((p) => wanted.includes(p))
@@ -119,7 +119,7 @@ function parsePlatforms(value: string | null | undefined): EnsemblePlatform[] {
 
 /** Does this post actually reference one of the monitored terms? */
 function matchPost(
-  post: EnsemblePost,
+  post: SocialPost,
   hashtags: string[],
   mentions: string[]
 ): { hashtag: string | null; mention: string | null } | null {
@@ -151,7 +151,7 @@ function matchPost(
  * omitting data rather than evidence of different authorship. Every such case is
  * logged so it stays visible.
  */
-function isAuthoredBy(post: EnsemblePost, handle: string): boolean {
+function isAuthoredBy(post: SocialPost, handle: string): boolean {
   const author = normaliseHandle(post.author)
   if (!author) {
     console.log(
@@ -172,7 +172,7 @@ function isAuthoredBy(post: EnsemblePost, handle: string): boolean {
  * influencer without one is reported, not searched.
  */
 async function resolveInfluencerAccount(brandInfluencerId: string, brandId: string): Promise<
-  | { ok: true; handle: string; platform: EnsemblePlatform | null; rawPlatform: string }
+  | { ok: true; handle: string; platform: SocialPlatform | null; rawPlatform: string }
   | { ok: false; error: string }
 > {
   // Scoped by brand as well as id — the same guard the API routes use, so a
@@ -317,15 +317,17 @@ async function pollInfluencer(
     // applied to the result rather than issued as separate global searches, so
     // the request count no longer scales with the number of terms — and no
     // request can reach another account's posts.
-    const queries: { platform: EnsemblePlatform; handle: string }[] = [
+    const queries: { platform: SocialPlatform; handle: string }[] = [
       { platform: account.platform, handle: account.handle },
     ]
 
     for (const q of queries) {
       const label = `@${q.handle} on ${q.platform}`
-      const reserved = await consumeApiQuota(setting.brand_id, 1)
+      // One feed request either way (1 credit).
+      const estimate = q.platform === "instagram" ? ESTIMATED_UNITS.instagramUserPosts : ESTIMATED_UNITS.tiktokUserPosts
+      const reserved = await consumeApiQuota(setting.brand_id, estimate)
       if (!reserved) {
-        const msg = "Daily API quota reached"
+        const msg = "Daily API unit limit reached"
         console.warn(`${LOG} ${msg} for brand ${setting.brand_id} — stopping this influencer.`)
         errors.push(msg)
         break
@@ -343,10 +345,9 @@ async function pollInfluencer(
 
       const res = await fetchAccountPosts(q.platform, q.handle, RESULTS_PER_QUERY, { notBefore })
 
-      // Reconcile: retries inside the client may have cost more than the one
-      // request reserved above, so charge the difference.
+      // Reconcile the estimate with the credits the provider actually billed.
       apiCalls += res.apiCalls
-      if (res.apiCalls > 1) await consumeApiQuota(setting.brand_id, res.apiCalls - 1)
+      await settleApiQuota(setting.brand_id, estimate, res)
 
       if (!res.ok) {
         errors.push(`${label} — ${res.error}`)
@@ -515,6 +516,11 @@ export async function runMonitoringPass(options?: {
    * brand (lib/post-tracker/schedule.ts), and is then marked done for today.
    */
   scheduled?: boolean
+  /**
+   * "Check now" from one influencer's profile: poll only this BrandInfluencer,
+   * on its own platform (Instagram or TikTok), not the whole brand.
+   */
+  brandInfluencerId?: string
 }): Promise<MonitorSummary> {
   const summary: MonitorSummary = {
     brandsConsidered: 0,
@@ -532,8 +538,8 @@ export async function runMonitoringPass(options?: {
       `brandId=${options?.brandId ?? "(all)"} force=${options?.force ? "yes" : "no"} =====`
   )
 
-  if (!isEnsembleConfigured()) {
-    const msg = "EnsembleData API token is not configured (set ENSEMBLEDATA_TOKEN or ENSEMBLE_TOKEN)"
+  if (!isScrapeCreatorsConfigured()) {
+    const msg = "Scrape Creators API key is not configured (set SCRAPECREATORS_API_KEY)"
     summary.errors.push(msg)
     console.error(`${LOG} ABORTED — ${msg}`)
     // Persist the abort so the failure is visible in the database and not only
@@ -577,6 +583,7 @@ export async function runMonitoringPass(options?: {
       stage: { gte: 6 },
       influencer: { is_draft: false },
       ...(options?.brandId ? { brand_id: options.brandId } : {}),
+      ...(options?.brandInfluencerId ? { id: options.brandInfluencerId } : {}),
     },
     select: {
       id: true,
@@ -666,7 +673,7 @@ export async function runMonitoringPass(options?: {
 
     const quota = await getQuota(brandId)
     if (quota.apiExhausted) {
-      summary.skipped.push(`${brandId}: daily API quota reached`)
+      summary.skipped.push(`${brandId}: daily API unit limit reached`)
       continue
     }
     if (quota.postsExhausted) {
@@ -674,9 +681,10 @@ export async function runMonitoringPass(options?: {
       continue
     }
 
-    // ── Instagram: posts that tag the brand ─────────────────────────────────
+    // ── Instagram: posts that involve the brand ─────────────────────────────
     // With the brand's account set, its Instagram influencers are covered by
-    // the tagged-posts feed and are NOT also polled one by one below.
+    // runTaggedPass (brand grid + influencer feeds, see tagged.ts) and are NOT
+    // also polled one by one below.
     const useTagged = Boolean(addon.instagramUsername.trim())
     if (useTagged) {
       const targets: TaggedTarget[] = brandRows
@@ -696,6 +704,11 @@ export async function runMonitoringPass(options?: {
       if (options?.scheduled && due) await markScheduledRun(brandId, "instagram", addon.scheduleTimezone)
 
       if (targets.length && due) {
+        // The brand grid is read even for a one-influencer check: influencer
+        // feeds aren't in date order (since Oct 2026), so a recent collab can
+        // sit past the posts we read there, while the brand grid shows it near
+        // the top (seen: @mollyheywoodmuir's DfPRu3Xpfg3 was 8th on her feed,
+        // 2nd on @awesomemaps).
         const result = await runTaggedPass(brandId, addon, targets)
         summary.influencersPolled += targets.length
         summary.apiCalls += result.apiCalls

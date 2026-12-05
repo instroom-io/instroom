@@ -1,48 +1,65 @@
 import "server-only"
 
-// ─── Instagram tagged-posts detection ────────────────────────────────────────
-// Finds influencer posts by asking "which posts TAG the brand's Instagram
-// account?" instead of reading every influencer's feed for a caption match.
+// ─── Instagram brand-post detection ──────────────────────────────────────────
+// Finds influencer posts that involve the brand's Instagram account. Posts are
+// recorded with source "tagged" (the name predates this rework).
 //
-//   1. ONE call per brand: the brand account's tagged-posts feed (newest first).
-//   2. Each post's author is matched to the brand's own influencers — only those
-//      whose card is Delivered, or Posted and not yet Completed. A stranger who
-//      tags the brand matches nobody and costs nothing further.
-//   3. Only a match spends a second call (post details), for the publish date,
-//      metrics and media. Posts published before the order shipped are ignored.
-//   4. The post is recorded (DetectedPost, source "tagged"), its media copied to
-//      Cloudinary, and the card updated at the end of the pass, oldest post
-//      first: a Delivered card moves to Posted, a Posted card fills its next
-//      empty deliverable — or gains a new one when every slot is taken.
+// Provider: Scrape Creators (lib/scrapecreators.ts), 1 credit per request.
 //
-// This catches posts that tag the brand (photo tag or collab) without naming it
-// in the caption, which caption matching misses, and its cost scales with the
-// number of matching posts rather than with the number of influencers.
+//   1. The BRAND's own grid — newest 12 posts. A collab post (the influencer
+//      adds the brand as co-author) shows there, owned by the influencer, and
+//      is matched to them by author.
+//      The BRAND's Tagged tab — newest 10 posts that photo-tag the brand
+//      (needs the numeric user id, looked up once and saved on the add-on).
+//   2. Each influencer's OWN feed (newest 12), as a fallback for posts that
+//      only @mention the brand in the caption (those reach neither the grid nor
+//      the Tagged tab). Influencers already matched in step 1 are skipped; the
+//      rest are read least recently checked first, for as long as the daily
+//      credit limit allows, so a big list is covered across passes.
+//   3. Every candidate is matched to the brand's tracked influencers (card
+//      Delivered, or Posted and not Completed). Only a match spends a details
+//      call, for the publish date, metrics and media. Posts published before
+//      the order shipped are ignored.
+//   4. The post is recorded (DetectedPost), its media copied to Cloudinary, and
+//      the card updated at the end of the pass, oldest post first.
 //
 // Called once per brand from runMonitoringPass, which holds the MonitoringLock
 // and has already checked the add-on and quota.
 
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import {
-  fetchTaggedPosts,
+  fetchBrandCollabPosts,
+  fetchBrandTaggedPosts,
+  fetchInfluencerBrandPosts,
   fetchInstagramPostDetails,
   resolveInstagramUserId,
   normaliseHandle,
   parsePostUrl,
-} from "@/lib/ensembledata"
+  type TaggedPostRef,
+} from "@/lib/scrapecreators"
 import type { AddonStatus } from "./addon"
-import { consumeApiQuota, consumePostQuota, getQuota, remainingApiRequests, remainingPostImports } from "./quota"
+import {
+  ESTIMATED_UNITS,
+  consumeApiQuota,
+  consumePostQuota,
+  getQuota,
+  remainingApiRequests,
+  remainingPostImports,
+  settleApiQuota,
+} from "./quota"
 import { archivePostMedia } from "./media"
 import { syncDetectedPostsToCard } from "./apply"
 
 const LOG = "[post-detection:tagged]"
 
+/** Credits reserved for one influencer feed check. */
+const INFLUENCER_CHECK_UNITS = ESTIMATED_UNITS.instagramUserPosts
+
 /**
- * The newest N posts tagging the brand are read per pass — one request, as in
- * the original n8n flow. Posts already recorded are skipped without a details
- * call, so a re-run only spends on genuinely new matches.
+ * Units left untouched by the influencer fallback, so a post it finds can
+ * still get its details call in the same pass.
  */
-const TAGGED_POSTS_PER_PASS = 8
+const FALLBACK_RESERVE_UNITS = ESTIMATED_UNITS.instagramPostDetails
 
 /** How far back already-recorded posts are loaded to recognise "seen before". */
 const KNOWN_POSTS_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000
@@ -57,6 +74,8 @@ export type TaggedTarget = {
 
 export type TaggedPassResult = {
   apiCalls: number
+  /** Provider credits spent (credits_charged, else the estimate). */
+  units: number
   found: number
   imported: number
   errors: string[]
@@ -65,19 +84,26 @@ export type TaggedPassResult = {
 export async function runTaggedPass(
   brandId: string,
   addon: AddonStatus,
-  targets: TaggedTarget[]
+  targets: TaggedTarget[],
+  /**
+   * brandGrid false (a single-influencer "Check now"): skip the brand grid and
+   * read only the influencers' own feeds, which show collabs too.
+   */
+  options?: { brandGrid?: boolean }
 ): Promise<TaggedPassResult> {
-  const result: TaggedPassResult = { apiCalls: 0, found: 0, imported: 0, errors: [] }
+  const result: TaggedPassResult = { apiCalls: 0, units: 0, found: 0, imported: 0, errors: [] }
   const brandHandle = normaliseHandle(addon.instagramUsername)
 
   const run = await prisma.monitoringRun.create({
     data: { brand_id: brandId, brand_influencer_id: null, status: "running" },
   })
 
-  /** Charge provider calls the client made beyond what was reserved. */
-  const charge = async (used: number, reserved: number) => {
-    result.apiCalls += used
-    if (used > reserved) await consumeApiQuota(brandId, used - reserved)
+  /** Reserve `units` before a request; false = the daily unit limit would be passed. */
+  const reserve = async (units: number) => Boolean(await consumeApiQuota(brandId, units))
+  /** Settle a reservation against the credits the provider actually billed. */
+  const charge = async (res: { apiCalls: number; units?: number }, reserved: number) => {
+    result.apiCalls += res.apiCalls
+    result.units += await settleApiQuota(brandId, reserved, res)
   }
 
   try {
@@ -86,48 +112,100 @@ export async function runTaggedPass(
         `[${targets.map((t) => `@${t.handle}`).join(", ")}]`
     )
 
-    // ── 1. The brand account's numeric id (cached after the first lookup) ────
-    let userId = addon.instagramUserId
-    if (!userId) {
-      if (!(await consumeApiQuota(brandId, 1))) throw new Error("Daily API quota reached")
-      const resolved = await resolveInstagramUserId(brandHandle)
-      await charge(resolved.apiCalls, 1)
-      if (!resolved.ok) throw new Error(`Could not find the brand's Instagram account @${brandHandle}: ${resolved.error}`)
-      userId = resolved.data
-      await prisma.postTrackerAddon.update({
-        where: { brand_id: brandId },
-        data: { instagram_user_id: userId },
-      })
-    }
-
-    // ── 2. Posts that tag the brand, stopping at ones already recorded ───────
+    // Posts recorded before are skipped without a details call.
     const known = await prisma.detectedPost.findMany({
       where: {
         brand_id: brandId,
         platform: "instagram",
-        source: "tagged",
         detected_at: { gte: new Date(Date.now() - KNOWN_POSTS_LOOKBACK_MS) },
       },
       select: { post_url: true },
     })
-    const knownCodes = new Set<string>()
+    const skip = new Set<string>()
     for (const k of known) {
       const parsed = parsePostUrl(k.post_url)
-      if (parsed?.platform === "instagram") knownCodes.add(parsed.code)
+      if (parsed?.platform === "instagram") skip.add(parsed.code)
     }
 
-    if (remainingApiRequests(await getQuota(brandId)) <= 0 || !(await consumeApiQuota(brandId, 1))) {
-      throw new Error("Daily API quota reached")
+    const feed = { data: [] as TaggedPostRef[] }
+    const addRefs = (refs: TaggedPostRef[]) => {
+      for (const ref of refs) {
+        if (skip.has(ref.shortcode)) continue
+        skip.add(ref.shortcode)
+        feed.data.push(ref)
+      }
     }
-    const feed = await fetchTaggedPosts(userId, {
-      maxPages: 1,
-      chunkSize: TAGGED_POSTS_PER_PASS,
-      stopAt: knownCodes,
-    })
-    await charge(feed.apiCalls, 1)
-    if (!feed.ok) throw new Error(`Tagged posts request failed: ${feed.error}`)
 
-    // ── 3. Match authors to this brand's influencers ─────────────────────────
+    // ── 1. The brand's own grid (collabs) and Tagged tab (photo tags) ────────
+    if (options?.brandGrid !== false) {
+      if (!(await reserve(ESTIMATED_UNITS.instagramUserPosts))) throw new Error("Daily API unit limit reached")
+      const grid = await fetchBrandCollabPosts(brandHandle, { skip })
+      await charge(grid, ESTIMATED_UNITS.instagramUserPosts)
+      if (grid.ok) addRefs(grid.data)
+      else result.errors.push(`Brand grid request failed: ${grid.error}`)
+
+      // The Tagged tab is addressed by numeric id, looked up once and saved.
+      let userId = addon.instagramUserId
+      if (!userId && (await reserve(ESTIMATED_UNITS.instagramUserInfo))) {
+        const resolved = await resolveInstagramUserId(brandHandle)
+        await charge(resolved, ESTIMATED_UNITS.instagramUserInfo)
+        if (resolved.ok) {
+          userId = resolved.data
+          await prisma.postTrackerAddon.update({ where: { brand_id: brandId }, data: { instagram_user_id: userId } })
+        } else {
+          result.errors.push(`Could not find the brand's Instagram account @${brandHandle}: ${resolved.error}`)
+        }
+      }
+      if (userId && (await reserve(ESTIMATED_UNITS.instagramTaggedPosts))) {
+        const tagged = await fetchBrandTaggedPosts(userId, { skip })
+        await charge(tagged, ESTIMATED_UNITS.instagramTaggedPosts)
+        if (tagged.ok) addRefs(tagged.data)
+        else result.errors.push(`Brand tagged posts request failed: ${tagged.error}`)
+      }
+    }
+
+    // ── 2. Fallback: influencers' own feeds, for caption @mentions ───────────
+    // Influencers with a new post on the brand grid or Tagged tab are covered.
+    const onGrid = new Set(feed.data.map((r) => normaliseHandle(r.author)))
+    const pending = targets.filter((t) => !onGrid.has(t.handle))
+    if (pending.length) {
+      const books = await prisma.postDetectionSetting.findMany({
+        where: { brand_influencer_id: { in: pending.map((t) => t.brandInfluencerId) } },
+        select: { brand_influencer_id: true, last_synced_at: true },
+      })
+      const lastChecked = new Map(books.map((b) => [b.brand_influencer_id, b.last_synced_at?.getTime() ?? 0]))
+      pending.sort((a, b) => (lastChecked.get(a.brandInfluencerId) ?? 0) - (lastChecked.get(b.brandInfluencerId) ?? 0))
+
+      let checked = 0
+      for (const target of pending) {
+        // Handle lookup + feed, plus room for one details call afterwards.
+        if (remainingApiRequests(await getQuota(brandId)) < INFLUENCER_CHECK_UNITS + FALLBACK_RESERVE_UNITS) break
+        if (!(await reserve(INFLUENCER_CHECK_UNITS))) break
+        const own = await fetchInfluencerBrandPosts(target.handle, brandHandle, {
+          notBefore: target.trackingSince,
+          skip,
+        })
+        await charge(own, INFLUENCER_CHECK_UNITS)
+        checked++
+        const error = own.ok ? null : `@${target.handle} feed: ${own.error}`.slice(0, 1000)
+        if (own.ok) addRefs(own.data)
+        else result.errors.push(error!)
+        await prisma.postDetectionSetting
+          .upsert({
+            where: { brand_influencer_id: target.brandInfluencerId },
+            create: { brand_influencer_id: target.brandInfluencerId, brand_id: brandId, last_synced_at: new Date(), last_error: error },
+            update: { last_synced_at: new Date(), last_error: error },
+          })
+          .catch(() => {})
+      }
+      if (checked < pending.length) {
+        console.log(
+          `${LOG} brand ${brandId}: checked ${checked} of ${pending.length} influencer feed(s) — the rest wait for the next pass (daily unit limit)`
+        )
+      }
+    }
+
+    // ── 4. Match authors to this brand's influencers ─────────────────────────
     const byHandle = new Map(targets.map((t) => [t.handle, t]))
     let unmatched = 0
     let outOfWindow = 0
@@ -150,13 +228,13 @@ export async function runTaggedPass(
         result.errors.push("Daily post import limit reached")
         break
       }
-      if (!(await consumeApiQuota(brandId, 1))) {
-        result.errors.push("Daily API quota reached")
+      if (!(await reserve(ESTIMATED_UNITS.instagramPostDetails))) {
+        result.errors.push("Daily API unit limit reached")
         break
       }
 
       const details = await fetchInstagramPostDetails(ref.shortcode)
-      await charge(details.apiCalls, 1)
+      await charge(details, ESTIMATED_UNITS.instagramPostDetails)
       if (!details.ok) {
         result.errors.push(`@${target.handle} ${ref.postUrl} — ${details.error}`)
         continue
@@ -242,11 +320,11 @@ export async function runTaggedPass(
     }
 
     console.log(
-      `${LOG} brand ${brandId}: ${feed.data.length} new tagged post(s), ${unmatched} by non-tracked accounts, ` +
-        `${outOfWindow} before shipping, ${result.imported} imported, ${result.apiCalls} api call(s)`
+      `${LOG} brand ${brandId}: ${feed.data.length} new candidate post(s), ${unmatched} by non-tracked accounts, ` +
+        `${outOfWindow} before shipping, ${result.imported} imported, ${result.apiCalls} api call(s), ${result.units} unit(s)`
     )
   } catch (err) {
-    result.errors.push(err instanceof Error ? err.message : "Unknown tagged-posts error")
+    result.errors.push(err instanceof Error ? err.message : "Unknown Instagram detection error")
     console.error(`${LOG} brand ${brandId} failed: ${result.errors[result.errors.length - 1]}`)
   }
 

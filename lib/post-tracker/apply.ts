@@ -24,7 +24,7 @@ import "server-only"
 // lands between the read and the write wins instead of being clobbered.
 
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
-import { parsePostUrl, type EnsemblePost } from "@/lib/ensembledata"
+import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
 import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, MAX_DELIVERABLES } from "@/lib/deliverables"
 
@@ -80,7 +80,7 @@ function ymd(date: Date | null): string {
 export async function recordPostOnInfluencer(
   brandInfluencerId: string,
   brandId: string,
-  post: EnsemblePost
+  post: SocialPost
 ): Promise<RecordOutcome> {
   const current = await prisma.brandInfluencer.findFirst({
     where: { id: brandInfluencerId, brand_id: brandId },
@@ -244,7 +244,7 @@ async function writeCard(
   brandId: string,
   readAt: Date,
   data: Record<string, unknown>,
-  post: EnsemblePost
+  post: SocialPost
 ): Promise<boolean> {
   const result = await withUtf8mb4((tx) =>
     tx.brandInfluencer.updateMany({
