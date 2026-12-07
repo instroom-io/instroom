@@ -51,6 +51,7 @@ import { StageDropdown, type StageOption } from "@/components/shared/stage-dropd
 import { StageActionButton } from "@/components/shared/stage-action-button"
 import { InfoTooltip } from "@/components/shared/anchored-tooltip"
 import AutoPostDetectionCard from "./AutoPostDetection"
+import { CAMPAIGN_TYPES, CampaignBadge } from "./campaign-types"
 import { readDroppedPostUrl, type DetectedPost } from "./DetectedPostsList"
 import { fetchCached } from "@/lib/data-cache"
 import { useSubscriptionGate } from "@/hooks/useSubscriptionGate"
@@ -248,23 +249,6 @@ const NEXT_STAGE: Record<ClosedColumn, ClosedColumn | null> = {
   // no quick-advance button here — the dropdown and drag are the way out.
   "Issues":             null,
 }
-
-// Canonical Collaboration Type list — same ids/labels as the Pipeline board's
-// collab type modal (kanban-board.tsx COLLAB_TYPES), since this value is set
-// there and only ever displayed (read-only) here.
-const CAMPAIGN_TYPES = [
-  { value: "gifting",           label: "Gifting – No Obligation", color: "bg-purple-100 text-purple-700",  implied: "Product sent, no payment, no commission" },
-  { value: "gifting-content",   label: "Gifting with Content",    color: "bg-violet-100 text-violet-700",  implied: "Product sent, no payment, no commission, content expected" },
-  { value: "paid",              label: "Paid",                color: "bg-blue-100 text-blue-700",      implied: "Product sent + flat fee" },
-  { value: "affiliate",         label: "Affiliate – Commission Link", color: "bg-green-100 text-green-700",    implied: "Product sent + commission link" },
-  { value: "affiliate-discount", label: "Affiliate – Discount Code", color: "bg-emerald-100 text-emerald-700", implied: "Product sent + discount code" },
-  { value: "ugc",               label: "UGC",                 color: "bg-orange-100 text-orange-700",  implied: "Product sent, brand owns content, no post required" },
-  { value: "tiktok-shop",       label: "TikTok Shop",         color: "bg-pink-100 text-pink-700",      implied: "Product sent + in-app shop tagging + commission" },
-  { value: "paid-affiliate",    label: "Paid + Affiliate",    color: "bg-indigo-100 text-indigo-700",  implied: "Product sent + flat fee + commission" },
-  { value: "ugc-paid",          label: "UGC + Paid",          color: "bg-amber-100 text-amber-700",    implied: "Product sent + flat fee + brand owns content" },
-  { value: "tiktok-shop-paid",  label: "TikTok Shop + Paid",  color: "bg-rose-100 text-rose-700",      implied: "TikTok Shop + flat fee on top" },
-  { value: "ambassador",        label: "Ambassador",          color: "bg-cyan-100 text-cyan-700",      implied: "Product sent + multiple content" },
-]
 
 // Collaboration types with a paid component — only these show the
 // "Paid collab details" tab. Gifting / Affiliate / UGC / TikTok Shop don't.
@@ -532,11 +516,6 @@ function TagSelect({ label, options, selected, onChange, colorClass = "bg-[#1FAE
       </div>
     </div>
   )
-}
-function CampaignBadge({ type }: { type: string | null }) {
-  const found = CAMPAIGN_TYPES.find(t => t.value === type)
-  if (!found) return <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Gifting</span>
-  return <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${found.color}`}>{found.label}</span>
 }
 const UGC_INPUT: React.CSSProperties = { width: "100%", fontSize: 12, padding: "8px 10px", borderRadius: 8, border: "1.5px solid #e5e7eb", background: "#f9fafb", color: "#111827", fontFamily: "inherit", boxSizing: "border-box", outline: "none" }
 const UGC_LABEL: React.CSSProperties = { fontSize: 10, fontWeight: 600, color: "#6b7280" }
@@ -2117,6 +2096,16 @@ function PostTrackerContent() {
     () => (selectedInf ? data.find(d => d.id === selectedInf.id) ?? selectedInf : null),
     [selectedInf, data]
   )
+
+  // Deep link from the Content page: ?open=<brand influencer id> opens that
+  // influencer's drawer once the board data has it (once, so closing it sticks).
+  const openId = searchParams.get("open")
+  const openedFromLink = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openId || openedFromLink.current === openId) return
+    const target = data.find(d => d.id === openId)
+    if (target) { openedFromLink.current = openId; setSelectedInf(target) }
+  }, [openId, data])
 
   const handleMove = useCallback(async (id: string, col: ClosedColumn, opts?: { resetWorkflow?: boolean; issueNote?: string }) => {
     if (!canApprove) {
