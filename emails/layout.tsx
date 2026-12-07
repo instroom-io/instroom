@@ -33,15 +33,14 @@ export function EmailLayout({ preview, children }: EmailLayoutProps) {
           {/* Top accent bar */}
           <Section style={accentBar} />
 
-          {/* Logo + wordmark */}
+          {/* Logo (the image already includes the "instroom" wordmark) */}
           <Section style={logoSection}>
             <Img
               src={LOGO_URL}
-              width={64}
+              width={180}
               alt="Instroom"
               style={logoImg}
             />
-            <Text style={logoWordmark}>INSTROOM</Text>
           </Section>
 
           {/* Main content */}
@@ -138,26 +137,16 @@ const accentBar = {
   width:           "100%",
 }
 
+// The logo PNG has built-in whitespace (~6% left, ~25% top/bottom), so the
+// padding is trimmed to keep the visible mark aligned with the 40px content.
 const logoSection = {
-  padding: "28px 40px 16px",
+  padding: "12px 29px 0",
 }
 
 const logoImg = {
-  borderRadius:  "8px",
-  display:       "inline-block",
-  verticalAlign: "middle",
-  width:         "64px",
-  height:        "auto",
-}
-
-const logoWordmark = {
-  color:         "#0F6B3E",
-  display:       "inline-block",
-  fontSize:      "13px",
-  fontWeight:    "800",
-  letterSpacing: "0.14em",
-  margin:        "0 0 0 10px",
-  verticalAlign: "middle",
+  display: "block",
+  width:   "180px",
+  height:  "auto",
 }
 
 const contentSection = {
