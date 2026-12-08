@@ -51,6 +51,7 @@ export async function GET() {
         slug: true,
         logo_url: true,
         owner_id: true,
+        members: { where: { user_id: session.user.id }, select: { role: true }, take: 1 },
       },
       orderBy: { created_at: "desc" },
     })
@@ -83,6 +84,7 @@ export async function GET() {
         slug: brand.slug,
         logo_url: brand.logo_url,
         isOwner: brand.owner_id === session.user.id,
+        role: brand.owner_id === session.user.id ? "owner" : brand.members[0]?.role ?? null,
         subscriptionActive: brand.subscriptionActive,
       })),
     })

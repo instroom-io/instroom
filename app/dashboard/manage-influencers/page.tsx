@@ -323,6 +323,8 @@ type SavedInfluencer = {
   /** What the route actually STORED for the two fields it normalises. */
   email?: string | null
   profile_image_url?: string | null
+  /** Auto-filled Sourced By / Sourced Date. */
+  custom?: Record<string, string>
 }
 
 type QueueItem = {
@@ -456,7 +458,7 @@ function InfluencersContent() {
 
   const { rows, customColumns, isLoading, error, hasGivenUp, refetch, setRows, setCustomColumns } =
     useInfluencerData(brandId)
-  const { canManageInfluencers, canApproveInfluencers } = useBrandCapabilities(brandId)
+  const { canManageInfluencers, canApproveInfluencers, canImportExport } = useBrandCapabilities(brandId)
 
   // The brand's custom columns as of now, read by the save path (which runs
   // from callbacks and timers) to build each row's custom values.
@@ -902,19 +904,19 @@ function InfluencersContent() {
   // ── Fetch subscription status for trial limit detection ────────────────────
   useEffect(() => {
     if (!session?.user?.id) return
-    // Shares the entry useSubscriptionStatus fills, so the status is fetched
-    // once per user rather than again on every visit to this page.
+    // Owner's plan, not the member's.
+    const url = brandId ? `/api/subscription/status?brandId=${brandId}` : "/api/subscription/status"
     fetchCached<{ status: string; isExpired: boolean }>(
-      `/api/subscription/status?user=${session.user.id}`,
+      brandId ? url : `/api/subscription/status?user=${session.user.id}`,
       async () => {
-        const res = await fetch("/api/subscription/status")
+        const res = await fetch(url)
         if (!res.ok) throw new Error(`Failed to load subscription status (${res.status})`)
         return res.json()
       }
     )
       .then(data => setSubscriptionStatus(data))
       .catch(() => setSubscriptionStatus({ status: "inactive", isExpired: false }))
-  }, [session?.user?.id])
+  }, [session?.user?.id, brandId])
 
   // ── scheduleUpdate: debounced PUT for already-saved rows ──────────────────
   // `handleRowsChange` receives the WHOLE table on every edit and calls this for
@@ -1029,6 +1031,9 @@ function InfluencersContent() {
               if (saved[field] === undefined) continue
               if (saved[field] !== sentPayload[field]) normalised[field] = saved[field]
             }
+            const filled = saved.custom ?? null
+            const custom = filled ? { ...(row.custom ?? {}), ...filled } : null
+            if (filled) normalised.custom = { ...((sentPayload.custom as Record<string, string>) ?? {}), ...filled }
             const wasNormalised = Object.keys(normalised).length > 0
 
             // ── 2. The baseline the next edit is diffed against ─────────────
@@ -1051,7 +1056,12 @@ function InfluencersContent() {
             // A typed save on a draft promotes it; the sheet must stop treating it as one.
             const promoted = Boolean(row.is_draft && saved.handle)
             if (promoted) idSwapCallback.current?.(row.id, row.id, false)
-            const confirmed = { ...row, ...normalisedRow(normalised), ...(promoted ? { is_draft: false } : {}) }
+            const confirmed = {
+              ...row,
+              ...normalisedRow(normalised),
+              ...(custom ? { custom } : {}),
+              ...(promoted ? { is_draft: false } : {}),
+            }
             setRows((prev) => prev.map((r) => (r.id === row.id ? confirmed : r)))
             markRowConfirmed(influencersCacheKey(brandId), row.id, confirmed)
 
@@ -2130,6 +2140,7 @@ function InfluencersContent() {
           onIdentityChange={handleIdentityChange}
           readOnly={!canManageInfluencers}
           canApproveInfluencers={canApproveInfluencers}
+          canImportExport={canImportExport}
         />
       )}
 
