@@ -520,16 +520,23 @@ function TagSelect({ label, options, selected, onChange, colorClass = "bg-[#1FAE
 const UGC_INPUT: React.CSSProperties = { width: "100%", fontSize: 12, padding: "8px 10px", borderRadius: 8, border: "1.5px solid #e5e7eb", background: "#f9fafb", color: "#111827", fontFamily: "inherit", boxSizing: "border-box", outline: "none" }
 const UGC_LABEL: React.CSSProperties = { fontSize: 10, fontWeight: 600, color: "#6b7280" }
 
-function UgcFields({ driveLink, onDriveLink, rights, onRights }: {
+// Raw Files is filled automatically once a Granted post is saved to the
+// brand's Google Drive (lib/post-tracker/raw-files.ts); it can still be typed.
+// Shown only while rights are Granted — content without rights has no raw files.
+function UgcFields({ driveLink, onDriveLink, rights, onRights, brandId, driveConnected }: {
   driveLink: string; onDriveLink: (v: string) => void; rights: string; onRights: (v: string) => void
+  brandId?: string; driveConnected: boolean | null
 }) {
   const link = driveLink.trim()
+  const granted = rights === "granted"
   return (
+    <>
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 8 }}>
+    {granted && (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <div style={UGC_LABEL}>Drive link</div>
+      <div style={UGC_LABEL}>Raw Files</div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <input value={driveLink} onChange={e => onDriveLink(e.target.value)} placeholder="Saved content link" style={UGC_INPUT} />
+        <input value={driveLink} onChange={e => onDriveLink(e.target.value)} placeholder="Link to the raw content" style={UGC_INPUT} />
         {/^https?:\/\//i.test(link) && (
           <a href={link} target="_blank" rel="noopener noreferrer" title="Open saved content" className="text-[#0F6B3E] hover:text-[#1FAE5B]">
             <IconLink size={14} />
@@ -537,6 +544,7 @@ function UgcFields({ driveLink, onDriveLink, rights, onRights }: {
         )}
       </div>
     </div>
+    )}
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={UGC_LABEL}>Usage rights</div>
       <select value={rights} onChange={e => onRights(e.target.value)} style={UGC_INPUT}>
@@ -547,6 +555,16 @@ function UgcFields({ driveLink, onDriveLink, rights, onRights }: {
       </select>
     </div>
     </div>
+    {rights === "granted" && driveConnected === false && (
+      <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 mt-1.5">
+        Connect Google Drive so granted content is saved there and Raw Files fills in automatically.{" "}
+        <a href={`/dashboard/settings/integrations${brandId ? `?brandId=${encodeURIComponent(brandId)}` : ""}`} className="font-semibold underline">Connect Drive</a>
+      </div>
+    )}
+    {rights === "granted" && driveConnected === true && !link && (
+      <div className="text-[10px] text-gray-400 mt-1">After Save Changes, the post is copied to Google Drive and Raw Files fills in automatically (reopen the card to see it).</div>
+    )}
+    </>
   )
 }
 
@@ -1086,6 +1104,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
   const [shopifySubmitting, setShopifySubmitting] = useState(false)
   const [shopifyError, setShopifyError] = useState("")
   const [shopifyOrders, setShopifyOrders] = useState<ShopifyOrderSummary[]>([])
+  // null until known — the Drive reminder only shows once it's known to be off.
+  const [driveConnected, setDriveConnected] = useState<boolean | null>(null)
   const [confirmAnotherOrder, setConfirmAnotherOrder] = useState(false)
 
   useEffect(() => {
@@ -1105,6 +1125,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
       .then(json => {
         const shopify = json?.integrations?.shopify
         setShopifyConnected(!!(shopify?.ready ?? shopify?.connected))
+        setDriveConnected(!!json?.integrations?.gdrive?.connected)
       })
       .catch(() => {})
   }, [brandId])
@@ -1799,6 +1820,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                       <UgcFields
                         driveLink={d.driveLink ?? ""} onDriveLink={v => updateDeliverable(i, { driveLink: v })}
                         rights={effectiveUsageRights(d, postData.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
+                        brandId={brandId} driveConnected={driveConnected}
                       />
                       {/* This post's own date and metrics — each deliverable is a different post. */}
                       <div className="pfr" style={{ marginTop: 8 }}>
@@ -1867,6 +1889,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                 <UgcFields
                   driveLink={postData.driveLink} onDriveLink={v => setPostData(d => ({ ...d, driveLink: v }))}
                   rights={postData.usageRights} onRights={v => setPostData(d => ({ ...d, usageRights: v }))}
+                  brandId={brandId} driveConnected={driveConnected}
                 />
               </div>
               )}

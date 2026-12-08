@@ -26,14 +26,14 @@ import "server-only"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, MAX_DELIVERABLES } from "@/lib/deliverables"
 
 const LOG = "[post-detection]"
 
 export type RecordOutcome = "moved-to-posted" | "deliverable-filled" | "deliverable-updated" | "already-recorded" | "no-open-slot" | "not-tracked" | "changed-concurrently"
 
 /** Comparable identity of a post link — the shortcode for Instagram. */
-function postKey(url: string | null | undefined): string {
+export function postKey(url: string | null | undefined): string {
   const trimmed = (url ?? "").trim()
   if (!trimmed) return ""
   const parsed = parsePostUrl(trimmed)
@@ -75,6 +75,22 @@ export function parseDetails(raw: string | null | undefined): Record<string, unk
 /** YYYY-MM-DD — what the deliverable date input stores. */
 function ymd(date: Date | null): string {
   return date ? date.toISOString().slice(0, 10) : ""
+}
+
+/**
+ * Usage rights of the deliverable a newly detected post will land in (the next
+ * one with no link, as recordPostOnInfluencer picks it), else the card's own.
+ * Decides whether the post's media may go to the brand's Google Drive.
+ */
+export async function usageRightsForNewPost(brandInfluencerId: string, brandId: string): Promise<string> {
+  const card = await prisma.brandInfluencer.findFirst({
+    where: { id: brandInfluencerId, brand_id: brandId },
+    select: { product_details: true, post_url: true },
+  })
+  const details = parseDetails(card?.product_details)
+  if (!card || !details) return ""
+  const open = getDeliverables(details.paidCollab).find((d, i) => !deliverablePostUrl(d, i, card.post_url))
+  return effectiveUsageRights(open, typeof details.usageRights === "string" ? details.usageRights : "")
 }
 
 export async function recordPostOnInfluencer(

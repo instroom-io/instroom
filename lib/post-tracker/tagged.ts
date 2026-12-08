@@ -33,6 +33,8 @@ import {
   fetchInfluencerBrandPosts,
   fetchInstagramPostDetails,
   resolveInstagramUserId,
+  searchInstagramHashtag,
+  searchInstagramReels,
   normaliseHandle,
   parsePostUrl,
   type TaggedPostRef,
@@ -48,7 +50,8 @@ import {
   settleApiQuota,
 } from "./quota"
 import { archivePostMedia } from "./media"
-import { syncDetectedPostsToCard } from "./apply"
+import { syncDetectedPostsToCard, usageRightsForNewPost } from "./apply"
+import { saveGrantedPostsToDrive } from "./raw-files"
 
 const LOG = "[post-detection:tagged]"
 
@@ -60,6 +63,9 @@ const INFLUENCER_CHECK_UNITS = ESTIMATED_UNITS.instagramUserPosts
  * still get its details call in the same pass.
  */
 const FALLBACK_RESERVE_UNITS = ESTIMATED_UNITS.instagramPostDetails
+
+/** Hashtags searched per pass — one credit each. */
+const MAX_HASHTAG_SEARCHES = 3
 
 /** How far back already-recorded posts are loaded to recognise "seen before". */
 const KNOWN_POSTS_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000
@@ -161,6 +167,28 @@ export async function runTaggedPass(
         await charge(tagged, ESTIMATED_UNITS.instagramTaggedPosts)
         if (tagged.ok) addRefs(tagged.data)
         else result.errors.push(`Brand tagged posts request failed: ${tagged.error}`)
+      }
+    }
+
+    // ── 1b. Hashtag and keyword search (one credit each) ────────────────────
+    // Finds posts that neither tag nor collab with the brand. Google-indexed,
+    // so best-effort. Hashtags are the brand's detection hashtags (max 3 a
+    // pass); the keyword is the brand keyword TikTok uses too.
+    if (options?.brandGrid !== false) {
+      const tags = [...new Set(addon.hashtags.split(/[\s,]+/).map((h) => h.replace(/^#/, "").trim().toLowerCase()).filter(Boolean))]
+      for (const tag of tags.slice(0, MAX_HASHTAG_SEARCHES)) {
+        if (!(await reserve(ESTIMATED_UNITS.instagramSearch))) break
+        const found = await searchInstagramHashtag(tag, { skip })
+        await charge(found, ESTIMATED_UNITS.instagramSearch)
+        if (found.ok) addRefs(found.data)
+        else result.errors.push(`Instagram #${tag} search failed: ${found.error}`)
+      }
+      const keyword = addon.tiktokKeyword.trim()
+      if (keyword && (await reserve(ESTIMATED_UNITS.instagramSearch))) {
+        const found = await searchInstagramReels(keyword, { skip })
+        await charge(found, ESTIMATED_UNITS.instagramSearch)
+        if (found.ok) addRefs(found.data)
+        else result.errors.push(`Instagram "${keyword}" search failed: ${found.error}`)
       }
     }
 
@@ -301,6 +329,7 @@ export async function runTaggedPass(
         handle: target.handle,
         shortcode: ref.shortcode,
         media,
+        useDrive: (await usageRightsForNewPost(target.brandInfluencerId, brandId)) === "granted",
       })
       if (archived?.stored.length) {
         await prisma.detectedPost.update({ where: { id: detectedId }, data: { media: archived.stored } })
@@ -317,6 +346,7 @@ export async function runTaggedPass(
     // while it had no free deliverable slot). Slot order = publish order.
     for (const target of targets) {
       await syncDetectedPostsToCard(target.brandInfluencerId, brandId, target.trackingSince)
+      await saveGrantedPostsToDrive(target.brandInfluencerId, brandId)
     }
 
     console.log(

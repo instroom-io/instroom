@@ -45,7 +45,8 @@ import {
   settleApiQuota,
 } from "./quota"
 import { archiveTikTokVideo } from "./media"
-import { syncDetectedPostsToCard } from "./apply"
+import { syncDetectedPostsToCard, usageRightsForNewPost } from "./apply"
+import { saveGrantedPostsToDrive } from "./raw-files"
 
 const LOG = "[post-detection:tiktok]"
 
@@ -168,6 +169,7 @@ export async function runTikTokKeywordPass(
       handle: target.handle,
       videoId: post.externalId ?? detectedId,
       urls: video.videoUrls,
+      useDrive: (await usageRightsForNewPost(target.brandInfluencerId, brandId)) === "granted",
     })
     if (archived?.stored.length) {
       await prisma.detectedPost.update({ where: { id: detectedId }, data: { media: archived.stored } })
@@ -238,6 +240,7 @@ export async function runTikTokKeywordPass(
     // while it had no free deliverable slot). Slot order = publish order.
     for (const target of targets) {
       await syncDetectedPostsToCard(target.brandInfluencerId, brandId, target.trackingSince)
+      await saveGrantedPostsToDrive(target.brandInfluencerId, brandId)
     }
 
     console.log(`${LOG} brand ${brandId}: ${result.imported} imported, ${result.apiCalls} api call(s)`)

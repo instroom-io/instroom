@@ -35,7 +35,7 @@ type DetectedContent = {
   likes: number | null
   comments: number | null
   views: number | null
-  media: { url: string; type: "video" | "image" }[] | null
+  media: { url: string; type: "video" | "image"; driveFileId?: string }[] | null
 }
 
 type ContentRow = {
@@ -60,10 +60,17 @@ function postKey(url: string): string {
 /** First archived image, or a video's first frame (Cloudinary serves it as .jpg). */
 function thumbnailOf(media: DetectedContent["media"]): string | null {
   if (!Array.isArray(media) || media.length === 0) return null
-  const image = media.find(m => m.type === "image")
-  if (image) return image.url
-  const video = media.find(m => m.type === "video")
-  return video?.url.includes("res.cloudinary.com") ? video.url.replace(/\.[a-z0-9]+$/i, ".jpg") : null
+  const item = media.find(m => m.type === "image") ?? media.find(m => m.type === "video")
+  // Saved to the brand's Drive as "anyone with the link", so Drive's own thumbnail loads without sign-in
+  // (lh3 directly: the drive.google.com/thumbnail redirect fails in a browser signed in to Google).
+  if (item?.driveFileId) return `https://lh3.googleusercontent.com/d/${item.driveFileId}=w640`
+  if (item?.type === "image") return item.url
+  return item?.url.includes("res.cloudinary.com") ? item.url.replace(/\.[a-z0-9]+$/i, ".jpg") : null
+}
+
+/** The video's copy in the brand's Google Drive, when detection saved it there. */
+function driveLinkOf(media: DetectedContent["media"]): string {
+  return (Array.isArray(media) && media.find(m => m.driveFileId)?.url) || ""
 }
 
 /** User-typed links: only open http(s). */
@@ -108,6 +115,7 @@ function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[])
     const existing = rows.get(key)
     if (existing) {
       existing.thumbnail ??= thumbnailOf(p.media)
+      existing.driveLink ||= driveLinkOf(p.media)
       existing.postedAt ||= p.publishedAt
       existing.views ??= num(p.views)
       existing.likes ??= num(p.likes)
@@ -120,7 +128,7 @@ function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[])
     rows.set(key, {
       key, inf, postUrl: p.postUrl, postedAt: p.publishedAt,
       views: num(p.views), likes: num(p.likes), comments: num(p.comments),
-      driveLink: "", thumbnail: thumbnailOf(p.media),
+      driveLink: driveLinkOf(p.media), thumbnail: thumbnailOf(p.media),
     })
   }
 
@@ -293,11 +301,12 @@ function ContentList() {
 // ─── Shared bits ──────────────────────────────────────────────────────────────
 
 function Thumb({ row, brandId, className }: { row: ContentRow; brandId: string; className: string }) {
-  const [failed, setFailed] = useState(false)
-  const src = row.thumbnail ?? `/api/content-thumbnail?url=${encodeURIComponent(row.postUrl)}&brandId=${encodeURIComponent(brandId)}`
-  return failed
+  const fallback = `/api/content-thumbnail?url=${encodeURIComponent(row.postUrl)}&brandId=${encodeURIComponent(brandId)}`
+  // Saved thumbnail first (a Drive one can lag a minute after upload), then the fallback route, then the placeholder.
+  const [src, setSrc] = useState<string | null>(row.thumbnail ?? fallback)
+  return !src
     ? <span className={`${className} bg-gray-100 flex items-center justify-center text-gray-300`}><IconPhoto size={20} /></span>
-    : <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className={`${className} object-cover bg-gray-100`} />
+    : <img src={src} alt="" loading="lazy" onError={() => setSrc(src === fallback ? null : fallback)} className={`${className} object-cover bg-gray-100`} />
 }
 
 function Avatar({ inf, size = 32 }: { inf: ClosedInfluencer; size?: number }) {
