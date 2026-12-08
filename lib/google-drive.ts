@@ -72,17 +72,24 @@ export async function getDriveConnection(brandId: string): Promise<DriveConnecti
   }
 
   try {
-    const accessToken = await refreshDriveToken(decrypt(config.refreshTokenEncrypted))
+    let refreshToken: string
+    try {
+      refreshToken = decrypt(config.refreshTokenEncrypted)
+    } catch {
+      // Saved by an environment with another ENCRYPTION_KEY (localhost vs Vercel sharing one DB).
+      throw new DriveAuthError("saved token can't be decrypted here")
+    }
+    const accessToken = await refreshDriveToken(refreshToken)
     return { accessToken, folderId: config.folderId }
   } catch (err) {
     if (err instanceof DriveAuthError) {
-      // Revoked from the Google side: show the brand as disconnected so the
-      // owner sees "Connect" again. Videos fall back to Cloudinary meanwhile.
+      // Revoked at Google or unreadable here: show the brand as disconnected so the
+      // owner sees "Connect" again. Media falls back to Cloudinary meanwhile.
       await prisma.integrationConnection.update({
         where: { brand_id_integration_key: { brand_id: brandId, integration_key: GDRIVE_KEY } },
         data: { connected: false, config: { disconnectedAt: new Date().toISOString(), error: "access_revoked" } },
       })
-      console.warn(`${LOG} brand ${brandId}: access revoked, marked disconnected`)
+      console.warn(`${LOG} brand ${brandId}: ${err.message}, marked disconnected`)
     } else {
       console.warn(`${LOG} brand ${brandId}: ${(err as Error).message}`)
     }

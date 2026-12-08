@@ -58,11 +58,17 @@ export async function POST(req: NextRequest) {
       })
       const encrypted = (row?.config as Record<string, unknown> | null)?.refreshTokenEncrypted
       if (typeof encrypted === "string") {
-        await fetch("https://oauth2.googleapis.com/revoke", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ token: decrypt(encrypted) }),
-        }).catch(() => {})
+        // decrypt throws when the token was saved under another ENCRYPTION_KEY (e.g. localhost vs a
+        // Vercel preview sharing one DB); the disconnect must still go through.
+        try {
+          await fetch("https://oauth2.googleapis.com/revoke", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ token: decrypt(encrypted) }),
+          })
+        } catch (err) {
+          console.warn("[disconnect] Google Drive token not revoked:", (err as Error).message)
+        }
       }
     }
 
