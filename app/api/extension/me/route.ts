@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { getExtensionUser, extensionUnauthorized } from "@/lib/extension-auth"
-import { roleHasCapability } from "@/lib/role-capabilities"
+import { parseAccessOverrides, roleHasCapability } from "@/lib/role-capabilities"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 
 export async function GET(req: NextRequest) {
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
         logo_url: true,
         owner_id: true,
         is_active: true,
-        members: { where: { user_id: user.id }, select: { role: true } },
+        members: { where: { user_id: user.id }, select: { role: true, permissions: true } },
       },
       orderBy: { created_at: "desc" },
     })
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
           role,
           is_owner: isOwner,
           is_active: b.is_active,
-          can_add_influencers: roleHasCapability(role, "manageInfluencers"),
+          can_add_influencers: roleHasCapability(role, "manageInfluencers", parseAccessOverrides(b.members[0]?.permissions)),
         }
       })
       // A member cannot use an inactive workspace (same rule as the app);

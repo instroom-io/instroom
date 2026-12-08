@@ -4,6 +4,7 @@ import { canAddInfluencer } from "@/lib/subscription-limits"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { logActivity } from "@/lib/activity-log"
+import { fillSourcedBy } from "@/lib/researcher-code"
 import { NextRequest, NextResponse } from "next/server"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { publicHandle } from "@/lib/influencer-draft"
@@ -490,7 +491,7 @@ export async function POST(
       include: { influencer: true },
     })
 
-    logActivity({
+    await logActivity({
       brandId,
       userId: session.user.id,
       action: "influencer.added",
@@ -502,6 +503,7 @@ export async function POST(
         platform: influencer.platform,
       },
     }).catch(console.error)
+    await fillSourcedBy(brandId, brandInfluencer.id, session.user.id)
 
     return NextResponse.json({
       influencer: {

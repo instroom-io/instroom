@@ -75,12 +75,21 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    const code = invitation.role === "researcher" ? invitation.researcher_code : null
+    const codeFree = code
+      ? !(await prisma.brandMember.findFirst({
+          where: { brand_id: invitation.brand_id, researcher_code: code },
+          select: { id: true },
+        }))
+      : false
+
     // Add user as brand member
-    const member = await prisma.brandMember.create({
+    await prisma.brandMember.create({
       data: {
         brand_id: invitation.brand_id,
         user_id: session.user.id,
         role: invitation.role as "owner" | "collaborator" | "viewer" | "manager" | "researcher",
+        researcher_code: codeFree ? code : null,
       },
     })
 

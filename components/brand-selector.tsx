@@ -21,7 +21,15 @@ interface Brand {
   slug: string
   logo_url: string | null
   isOwner: boolean
+  role?: string | null
   subscriptionActive: boolean
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  manager: "Manager",
+  collaborator: "Manager",
+  researcher: "Researcher",
+  viewer: "Viewer",
 }
 
 interface BuyBrandsModalState {
@@ -317,7 +325,8 @@ export function BrandSelector() {
           px-4 to match every row below it — this was px-6 while the rows were
           effectively px-6 too (px-3 wrapper + px-3 button), but the plan row
           had no wrapper, so the two never actually lined up. */}
-      {planInfo && (
+      {/* User's own plan; hidden in shared workspaces. */}
+      {planInfo && currentBrand?.isOwner !== false && (
         <>
           <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2.5">
             <span className="text-[13px] font-semibold text-gray-900">{planInfo.displayName} Plan</span>
@@ -499,7 +508,7 @@ export function BrandSelector() {
                       {brand.name}
                     </p>
                     <p className={`text-[11px] ${isSelected ? "text-[#0F6B3E]" : "text-gray-400"}`}>
-                      {!brand.subscriptionActive ? "⚠️ Unavailable" : "Member"}
+                      {!brand.subscriptionActive ? "⚠️ Unavailable" : ROLE_LABELS[brand.role ?? ""] ?? "Member"}
                     </p>
                   </div>
                   {isSelected && (

@@ -2,6 +2,9 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
+import { parseResearcherCode, researcherCodeTaken, RESEARCHER_CODE_TAKEN } from "@/lib/researcher-code"
+import { parseAccessOverrides } from "@/lib/role-capabilities"
+import { Prisma } from "@prisma/client"
 
 export async function PUT(
   req: Request,
@@ -14,13 +17,27 @@ export async function PUT(
     }
 
     const { brandId, userId } = await params
-    const { role } = await req.json()
+    const body = await req.json()
+    const { role } = body
 
-    if (!["manager", "researcher", "viewer"].includes(role)) {
+    if (role !== undefined && !["manager", "researcher", "viewer"].includes(role)) {
       return NextResponse.json(
         { error: "Invalid role" },
         { status: 400 }
       )
+    }
+
+    let code: string | null | undefined
+    try {
+      code = parseResearcherCode(body.researcherCode)
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 400 })
+    }
+    // null = back to role defaults
+    const permissions =
+      body.permissions === undefined ? undefined : body.permissions === null ? null : parseAccessOverrides(body.permissions)
+    if (role === undefined && code === undefined && permissions === undefined) {
+      return NextResponse.json({ error: "Nothing to update" }, { status: 400 })
     }
 
     // Verify user owns the brand
@@ -35,10 +52,31 @@ export async function PUT(
       )
     }
 
-    // Update member role
+    const existing = await prisma.brandMember.findUnique({
+      where: { brand_id_user_id: { brand_id: brandId, user_id: userId } },
+      select: { role: true },
+    })
+    if (!existing) {
+      return NextResponse.json({ error: "Member not found" }, { status: 404 })
+    }
+
+    // Only researchers carry a code.
+    const nextRole = role ?? existing.role
+    const data: { role?: string; researcher_code?: string | null; permissions?: Prisma.InputJsonValue | typeof Prisma.DbNull } = {}
+    if (role !== undefined) data.role = role
+    if (permissions !== undefined) {
+      data.permissions = permissions && Object.keys(permissions).length ? permissions : Prisma.DbNull
+    }
+    if (nextRole !== "researcher") data.researcher_code = null
+    else if (code !== undefined) data.researcher_code = code
+
+    if (data.researcher_code && (await researcherCodeTaken(brandId, data.researcher_code, { userId }))) {
+      return NextResponse.json({ error: RESEARCHER_CODE_TAKEN }, { status: 409 })
+    }
+
     const member = await prisma.brandMember.update({
       where: { brand_id_user_id: { brand_id: brandId, user_id: userId } },
-      data: { role },
+      data,
       include: {
         user: {
           select: { id: true, email: true, name: true },
@@ -53,6 +91,8 @@ export async function PUT(
         email: member.user.email,
         name: member.user.name,
         role: member.role,
+        researcherCode: member.researcher_code,
+        permissions: parseAccessOverrides(member.permissions),
       },
     })
   } catch (error) {

@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
+import { parseAccessOverrides } from "@/lib/role-capabilities"
 
 export async function GET(
   req: Request,
@@ -76,7 +77,7 @@ export async function GET(
       prisma.brandMember.findMany({
         where: { brand_id: brandId },
         orderBy: { joined_at: "desc" },
-        select: { user_id: true, role: true, joined_at: true },
+        select: { user_id: true, role: true, researcher_code: true, permissions: true, joined_at: true },
       }),
     ])
 
@@ -106,6 +107,8 @@ export async function GET(
           name: user.name,
           image: user.image,
           role: m.role,
+          researcherCode: m.researcher_code,
+          permissions: parseAccessOverrides(m.permissions),
           joinedAt: m.joined_at,
         }
       })
