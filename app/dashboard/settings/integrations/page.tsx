@@ -36,6 +36,12 @@ function LoadingScreen() {
 
 type Toast = { message: string; type: "success" | "error" }
 
+/** The tool's real icon (its site favicon), so no logo files live in the repo. */
+function BrandLogo({ domain, src }: { domain?: string; src?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src ?? `https://www.google.com/s2/favicons?domain=${domain}&sz=64`} alt="" width={20} height={20} className="h-5 w-5" />
+}
+
 function useToast() {
   const [toast, setToast] = useState<Toast | null>(null)
   const show = (message: string, type: Toast["type"]) => {
@@ -56,6 +62,7 @@ type IntegrationState = {
   connected: boolean
   connectedAs?: string
   unmatchedOrders?: number
+  folderUrl?: string
 }
 
 type IntegrationsMap = Record<IntegrationId, IntegrationState>
@@ -103,11 +110,18 @@ function IntegrationsContent() {
 
   // Set by the link page.
   useEffect(() => {
-    if (searchParams.get("shopify") !== "connected") return
-    show("Shopify connected", "success")
+    const gdrive = searchParams.get("gdrive")
+    const shopifyDone = searchParams.get("shopify") === "connected"
+    if (!gdrive && !shopifyDone) return
+    if (shopifyDone) show("Shopify connected", "success")
+    // Set by /api/drive/callback.
+    if (gdrive === "connected") show("Google Drive connected", "success")
+    else if (gdrive === "no_permission") show("Google Drive needs the Drive permission. Please connect again and tick the Drive box.", "error")
+    else if (gdrive) show("Could not connect Google Drive", "error")
 
     const cleanUrl = new URL(window.location.href)
     cleanUrl.searchParams.delete("shopify")
+    cleanUrl.searchParams.delete("gdrive")
     router.replace(cleanUrl.pathname + cleanUrl.search)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -147,6 +161,10 @@ function IntegrationsContent() {
     }
     if (id === "shopify") {
       setShopifyModalOpen(true)
+      return
+    }
+    if (id === "gdrive") {
+      if (brandId) window.location.href = `/api/drive/connect?brandId=${encodeURIComponent(brandId)}`
       return
     }
 
@@ -319,7 +337,7 @@ function IntegrationsContent() {
       >
         <div className="flex flex-col gap-2.5">
           <IntegrationRow
-            logo={<span className="text-[11px] font-bold text-[#185FA5]">GA</span>}
+            logo={<BrandLogo domain="goaffpro.com" />}
             logoBg="#f0f6fc"
             name="GoAffPro"
             desc="Affiliate program management and commission tracking"
@@ -331,7 +349,7 @@ function IntegrationsContent() {
             manageLabel={goaffproSyncing ? "Syncing…" : "Sync now"}
           />
           <IntegrationRow
-            logo={<span className="text-[13px]">🔗</span>}
+            logo={<BrandLogo domain="uppromote.com" />}
             logoBg="#e6f9ee"
             name="UpPromote"
             desc="Affiliate links & discount codes per influencer"
@@ -353,7 +371,7 @@ function IntegrationsContent() {
       >
         <div className="flex flex-col gap-2.5">
           <IntegrationRow
-            logo={<span className="text-[18px]">🛍</span>}
+            logo={<BrandLogo domain="shopify.com" />}
             logoBg="#f0faf5"
             name="Shopify"
             desc="Create orders and auto-advance Post Tracker from Shopify fulfillment"
@@ -371,7 +389,7 @@ function IntegrationsContent() {
             </div>
           )}
           <IntegrationRow
-            logo={<span className="text-[18px]">🟡</span>}
+            logo={<BrandLogo domain="woocommerce.com" />}
             logoBg="#fff8e1"
             name="WooCommerce"
             desc="Connect your WordPress store for order and revenue tracking"
@@ -392,16 +410,19 @@ function IntegrationsContent() {
         desc="Save content files and snapshots from influencer posts"
       >
         <IntegrationRow
-          logo={<span className="text-[18px]">📁</span>}
+          logo={<BrandLogo src="https://ssl.gstatic.com/images/branding/product/2x/drive_2020q4_48dp.png" />}
           logoBg="#e8f0fe"
           name="Google Drive"
-          desc="Auto-save post content and metrics snapshots to Drive"
+          desc={
+            integrations.gdrive.connected && integrations.gdrive.connectedAs
+              ? `Post Tracker videos are saved to ${integrations.gdrive.connectedAs}'s Drive`
+              : "Save detected post videos to your own Google Drive instead of Instroom storage"
+          }
           connected={integrations.gdrive.connected}
           loading={pendingId === "gdrive" || loading}
-          comingSoon
           onConnect={() => handleConnect("gdrive", "Google Drive")}
           onDisconnect={() => handleDisconnect("gdrive", "Google Drive")}
-          onManage={() => handleManage("Google Drive")}
+          onManage={() => window.open(integrations.gdrive.folderUrl ?? "https://drive.google.com", "_blank", "noopener")}
         />
       </SettingsCard>
 

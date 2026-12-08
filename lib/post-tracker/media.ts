@@ -14,9 +14,15 @@ import "server-only"
 // Archiving is best-effort. A failure is logged and reported to the caller but
 // never undoes the detection itself — the post is still recorded and the card
 // still moves.
+//
+// When the brand has connected its own Google Drive (Settings → Integrations),
+// every video and photo is saved there instead, in
+// "Instroom - <brand>/<Instagram|TikTok>/@<handle>/". Anything the Drive upload
+// fails for still goes to Cloudinary.
 
 import { v2 as cloudinary } from "cloudinary"
 import type { InstagramPostMedia } from "@/lib/scrapecreators"
+import { ensureFolder, fetchRetrying, getDriveConnection, uploadToDrive, type DriveConnection } from "@/lib/google-drive"
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -29,7 +35,8 @@ const LOG = "[post-media]"
 /** Cloudinary's remote fetch of a reel can be slow; don't hang a pass on one. */
 const UPLOAD_TIMEOUT_MS = 120_000
 
-export type ArchivedMedia = { url: string; type: "video" | "image" }[]
+/** url is a Cloudinary URL, or the Drive "view" link when driveFileId is set. */
+export type ArchivedMedia = { url: string; type: "video" | "image"; driveFileId?: string }[]
 
 export function isMediaArchiveConfigured(): boolean {
   return Boolean(
@@ -51,6 +58,36 @@ const TIKTOK_DOWNLOAD_HEADERS = {
 }
 const MAX_VIDEO_BYTES = 100_000_000
 
+/** Save one downloaded video or photo to the brand's Drive. Null when not connected or the upload failed. */
+async function toDrive(
+  drive: DriveConnection | null,
+  platform: "Instagram" | "TikTok",
+  handle: string,
+  fileName: string,
+  kind: "video" | "image",
+  body: Buffer
+): Promise<ArchivedMedia[number] | null> {
+  if (!drive) return null
+  try {
+    const platformFolder = await ensureFolder(drive.accessToken, platform, drive.folderId)
+    const folderId = await ensureFolder(drive.accessToken, `@${handle.replace(/^@/, "")}`, platformFolder)
+    const file = await uploadToDrive({ accessToken: drive.accessToken, folderId, name: fileName, mimeType: kind === "video" ? "video/mp4" : "image/jpeg", body })
+    console.log(`${LOG} ${fileName}: saved to Google Drive (${Math.round(body.length / 1024)} KB)`)
+    return { url: file.webViewLink, type: kind, driveFileId: file.id }
+  } catch (err) {
+    console.warn(`${LOG} ${fileName}: Google Drive upload failed, falling back to Cloudinary — ${(err as Error).message}`, (err as Error).cause ?? "")
+    return null
+  }
+}
+
+/** Download a file's bytes (Drive can't fetch a URL itself the way Cloudinary does). */
+async function downloadMedia(url: string, headers: Record<string, string>): Promise<Buffer | null> {
+  const res = await fetchRetrying(url, { headers, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
+  if (!res.ok) return null
+  const buffer = Buffer.from(await res.arrayBuffer())
+  return buffer.length && buffer.length <= MAX_VIDEO_BYTES ? buffer : null
+}
+
 /**
  * Archive one TikTok video.
  *
@@ -65,17 +102,21 @@ export async function archiveTikTokVideo(params: {
   videoId: string
   urls: string[]
 }): Promise<{ stored: ArchivedMedia; failed: number } | null> {
-  if (!isMediaArchiveConfigured()) {
-    console.warn(`${LOG} Cloudinary is not configured — TikTok video ${params.videoId} not archived`)
+  const drive = await getDriveConnection(params.brandId)
+  const cloudinaryOn = isMediaArchiveConfigured()
+  if (!drive && !cloudinaryOn) {
+    console.warn(`${LOG} no Drive or Cloudinary — TikTok video ${params.videoId} not archived`)
     return null
   }
 
   for (const url of params.urls) {
     try {
-      const res = await fetch(url, { headers: TIKTOK_DOWNLOAD_HEADERS, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
-      if (!res.ok) continue
-      const buffer = Buffer.from(await res.arrayBuffer())
-      if (!buffer.length || buffer.length > MAX_VIDEO_BYTES) continue
+      const buffer = await downloadMedia(url, TIKTOK_DOWNLOAD_HEADERS)
+      if (!buffer) continue
+
+      const inDrive = await toDrive(drive, "TikTok", params.handle, `tiktok_${safeSegment(params.videoId)}.mp4`, "video", buffer)
+      if (inDrive) return { stored: [inDrive], failed: 0 }
+      if (!cloudinaryOn) break
 
       const uploaded = await new Promise<{ secure_url?: string } | undefined>((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
@@ -104,7 +145,7 @@ export async function archiveTikTokVideo(params: {
 }
 
 /**
- * Copy every item of one post into Cloudinary, in slide order.
+ * Copy every item of one post into the brand's Drive (or Cloudinary), in slide order.
  *
  * Returns the stored items (possibly fewer than requested when some failed),
  * or null when archiving is not configured at all.
@@ -115,8 +156,10 @@ export async function archivePostMedia(params: {
   shortcode: string
   media: InstagramPostMedia
 }): Promise<{ stored: ArchivedMedia; failed: number } | null> {
-  if (!isMediaArchiveConfigured()) {
-    console.warn(`${LOG} Cloudinary is not configured — media for ${params.shortcode} not archived`)
+  const drive = params.media.items.length ? await getDriveConnection(params.brandId) : null
+  const cloudinaryOn = isMediaArchiveConfigured()
+  if (!drive && !cloudinaryOn) {
+    console.warn(`${LOG} no Drive or Cloudinary — media for ${params.shortcode} not archived`)
     return null
   }
 
@@ -128,6 +171,20 @@ export async function archivePostMedia(params: {
   // against one signed CDN host invite throttling.
   for (const [index, item] of params.media.items.entries()) {
     try {
+      if (drive) {
+        const buffer = await downloadMedia(item.url, { "User-Agent": TIKTOK_DOWNLOAD_HEADERS["User-Agent"] }).catch(() => null)
+        const inDrive = buffer
+          ? await toDrive(drive, "Instagram", params.handle, `instagram_${safeSegment(params.shortcode)}_${index + 1}.${item.kind === "video" ? "mp4" : "jpg"}`, item.kind, buffer)
+          : null
+        if (inDrive) {
+          stored.push(inDrive)
+          continue
+        }
+      }
+      if (!cloudinaryOn) {
+        failed++
+        continue
+      }
       const uploaded = await cloudinary.uploader.upload(item.url, {
         folder,
         public_id: `${safeSegment(params.shortcode)}_${index + 1}`,
@@ -149,6 +206,6 @@ export async function archivePostMedia(params: {
     }
   }
 
-  console.log(`${LOG} ${params.shortcode}: archived ${stored.length}/${params.media.items.length} item(s) to ${folder}`)
+  console.log(`${LOG} ${params.shortcode}: archived ${stored.length}/${params.media.items.length} item(s)`)
   return { stored, failed }
 }

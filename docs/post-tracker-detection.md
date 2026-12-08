@@ -41,7 +41,9 @@ Verified on staging with brand account `awesomemaps`: `itinerarybylil` and
   `pollInfluencer`) is disabled by `CAPTION_DETECTION_ENABLED = false` in `monitor.ts` — kept, not
   deleted. The card's hashtag/mention inputs are hidden. TikTok got its own keyword pass on
   2026-10-22 (below).
-- Media archive: **Cloudinary**, not Google Drive.
+- Media archive: **Cloudinary**, not Google Drive. (2026-12-07: brands can now connect their own Google
+  Drive in Settings → Integrations; videos and photos then go to `Instroom - <brand>/<Instagram|TikTok>/@<handle>/` in that Drive,
+  with Cloudinary as the fallback. See `lib/google-drive.ts`.)
 - Daily digest email recipients: **brand owner + members** (not built yet).
 - Schedule: superseded on 2026-10-22 by per-platform daily times + an InterServer cron (below).
 
