@@ -46,6 +46,8 @@ export const ESTIMATED_UNITS = {
   tiktokUserPosts: 1,
   /** /v1/tiktok/search/keyword — ~30 videos per request. */
   tiktokKeywordSearch: 1,
+  /** /v1/instagram/search/hashtag or /v2/instagram/reels/search. */
+  instagramSearch: 1,
   /** /v2/tiktok/video. */
   tiktokPostInfo: 1,
 } as const

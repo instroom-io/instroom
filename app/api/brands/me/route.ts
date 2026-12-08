@@ -12,6 +12,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { userHasActiveSubscription } from "@/lib/subscription-limits"
+import { parseAccessOverrides } from "@/lib/role-capabilities"
 
 export async function GET() {
   try {
@@ -70,6 +71,7 @@ export async function GET() {
           logo_url: m.brand.logo_url,
           description: m.brand.description,
           role: m.role,
+          permissions: parseAccessOverrides(m.permissions),
           subscriptionActive: ownerHasActiveSubscription,
         })
       }

@@ -1,6 +1,6 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
@@ -8,6 +8,7 @@ import { hasBrandCapability } from "@/lib/permissions"
 import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type ClosedColumn } from "@/lib/post-tracker-status"
 import { getDeliverables, getDeliverableProgress, isUgcOnly } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
+import { removeRevokedPostsFromDrive, saveGrantedPostsToDrive } from "@/lib/post-tracker/raw-files"
 
 // ✅ Safe JSON parse
 function safeParse(value: string | null) {
@@ -467,6 +468,16 @@ export async function PATCH(
     // a 500. updateMany reports a count, so the row is now correctly a 404.
     if (writeResult.count === 0) {
       return NextResponse.json({ error: "Record not found" }, { status: 404 })
+    }
+
+    // Rights or deliverables changed: a post now Not granted is taken out of the
+    // brand's Drive; a post now Granted is copied to it and its Raw Files filled — after the response, as an upload
+    // can take a while. No-op when Drive isn't connected or nothing is granted.
+    if (usageRights !== undefined || paidCollabData !== undefined || driveLink !== undefined) {
+      after(async () => {
+        await removeRevokedPostsFromDrive(brandInfluencerId, brandId)
+        await saveGrantedPostsToDrive(brandInfluencerId, brandId)
+      })
     }
 
     // Same shape as before, built from what was written rather than read back.

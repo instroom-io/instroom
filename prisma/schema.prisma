@@ -280,6 +280,8 @@ model BrandMember {
   brand_id   String   @db.VarChar(30)
   user_id    String   @db.VarChar(30)
   role       String   @default("collaborator") @db.VarChar(20)
+  researcher_code String? @db.VarChar(30)
+  permissions Json? // per-member access overrides
   joined_at  DateTime @default(now())
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
@@ -288,6 +290,7 @@ model BrandMember {
   user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@unique([brand_id, user_id])
+  @@unique([brand_id, researcher_code])
   @@index([user_id])
   @@index([brand_id])
 }
@@ -299,6 +302,7 @@ model BrandInvitation {
   invited_by_id String   @db.VarChar(30)
   token         String   @unique
   role          String   @default("collaborator") @db.VarChar(20)
+  researcher_code String? @db.VarChar(30)
   status        String   @default("pending") @db.VarChar(20)
   expires_at    DateTime
   created_at    DateTime @default(now())

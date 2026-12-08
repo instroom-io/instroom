@@ -11,6 +11,7 @@ import { publicHandle } from "@/lib/influencer-draft"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 import { derivePipelineStage } from "@/lib/pipeline-transitions"
 import { replaceCustomValues } from "@/lib/custom-fields"
+import { addedByUserId, fillSourcedBy } from "@/lib/researcher-code"
 import { NextRequest, NextResponse } from "next/server"
 
 // Must cover every contact_status the app writes anywhere, because an unknown
@@ -24,6 +25,21 @@ const VALID_CONTACT_STATUSES = new Set([
   "no_response", "paid_collab", "negotiating", "for_order_creation",
 ])
 const VALID_APPROVAL_STATUSES = new Set(["Pending", "Approved", "Declined"])
+
+/** Draft became a real influencer: log the add once, fill Sourced By. */
+async function recordAdded(brandId: string, brandInfluencerId: string, userId: string, handle: string, platform: string) {
+  if (!(await addedByUserId(brandId, brandInfluencerId))) {
+    await logActivity({
+      brandId,
+      userId,
+      action: "influencer.added",
+      entityType: "brand_influencer",
+      entityId: brandInfluencerId,
+      details: { method: "manual", handle, platform },
+    }).catch(console.error)
+  }
+  return fillSourcedBy(brandId, brandInfluencerId, userId)
+}
 
 export async function PUT(
   req: NextRequest,
@@ -192,6 +208,7 @@ export async function PUT(
     }
     const promotingHandle = current?.is_draft ? promoting.handle : ""
     const promotingPlatform = current?.is_draft ? promoting.platform : ""
+    let promotedNow = false
 
     if (promotingHandle && promotingPlatform) {
       // This is the moment an influencer is actually added to the brand, so it
@@ -268,6 +285,7 @@ export async function PUT(
           }),
           prisma.influencer.deleteMany({ where: { id, is_draft: true } }),
         ])
+        if (before) await recordAdded(brandId, before.id, session.user.id, promotingHandle, promotingPlatform)
 
         return NextResponse.json({
           success: true,
@@ -282,6 +300,7 @@ export async function PUT(
       inf.handle = promotingHandle
       inf.platform = promotingPlatform
       inf.is_draft = false
+      promotedNow = true
     }
 
     if (data.full_name !== undefined) inf.full_name = data.full_name || null
@@ -486,6 +505,25 @@ export async function PUT(
       if (link) await replaceCustomValues(brandId, link.id, data.custom as Record<string, unknown>)
     }
 
+    // Also refilled after a save that rewrote custom values without it.
+    let sourced: Record<string, string> = {}
+    const customRewritten = data.custom && typeof data.custom === "object" && !Array.isArray(data.custom)
+    if (promotedNow || customRewritten) {
+      const link =
+        before ??
+        (await prisma.brandInfluencer.findUnique({
+          where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
+          select: { id: true },
+        }))
+      if (link) {
+        if (promotedNow) {
+          sourced = await recordAdded(brandId, link.id, session.user.id, inf.handle, inf.platform)
+        } else {
+          sourced = await fillSourcedBy(brandId, link.id, await addedByUserId(brandId, link.id))
+        }
+      }
+    }
+
     // ── Provision GoAffPro affiliate on first transition into Deal Agreed ────
     if (before && bi.stage !== undefined && before.stage !== 4 && bi.stage === 4) {
       provisionGoAffProAffiliate({ brandId, brandInfluencerId: before.id }).then((result) => {
@@ -582,6 +620,7 @@ export async function PUT(
     return NextResponse.json({
       success: true,
       id,
+      ...(Object.keys(sourced).length ? { custom: sourced } : {}),
       ...(savedInf
         ? {
             // Blanked while the row is still a draft: the placeholder handle

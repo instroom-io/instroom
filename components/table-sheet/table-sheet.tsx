@@ -232,7 +232,7 @@ export default function TableSheet({
   initialRows = [], initialCustomColumns = [],
   onRowsChange, onDeleteRow, onFetchComplete, onRegisterIdSwap,
   onCustomColumnsChange, onImportRows, onBulkApprove, onBeforeApprove, readOnly = false, brandId,
-  subscriptionStatus, onShowTrialModal, canApproveInfluencers = true, onNotify, onLookupFailed, onIdentityChange,
+  subscriptionStatus, onShowTrialModal, canApproveInfluencers = true, canImportExport = true, onNotify, onLookupFailed, onIdentityChange,
   onCreateDraft, onSaveState, onEnrichmentStart, onEnrichmentFailed, onContactHoldChange,
 }: {
   initialRows?: InfluencerRow[]
@@ -291,6 +291,7 @@ export default function TableSheet({
   subscriptionStatus?: { status: string; isExpired: boolean; subscription?: { plan?: { name?: string } } | null } | null
   onShowTrialModal?: () => void
   canApproveInfluencers?: boolean
+  canImportExport?: boolean
   /**
    * Where this table's notifications should go.
    *
@@ -2632,7 +2633,7 @@ export default function TableSheet({
               <button onClick={addRow} data-tour="table-add-influencer" className="h-9 px-3 flex items-center gap-1.5 text-sm font-medium border border-[#0F6B3E]/20 rounded-lg text-gray-700 hover:bg-green-50 hover:text-green-700 hover:border-[#0F6B3E]/40 transition-colors" title="Add a new influencer"><IconPlus size={15} /> Add Influencer</button>
             )}
 
-            <div className="relative">
+            {canImportExport && <div className="relative">
               <button
                 ref={importExportBtnRef}
                 data-tour="table-import-export"
@@ -2657,7 +2658,7 @@ export default function TableSheet({
                   <button onClick={() => { downloadTemplate(customCols); setShowImportExportMenu(false) }} className="flex items-center gap-2 w-full text-left px-3 py-2 text-xs hover:bg-gray-50 transition text-gray-700"><IconDownload size={13} className="text-gray-400" /> Download template</button>
                 </div>
               )}
-            </div>
+            </div>}
 
             <div className="relative">
               <button ref={settingsBtnRef} onClick={() => setShowSettingsMenu(v => !v)} className="h-9 px-3 flex items-center border border-[#0F6B3E]/20 rounded-lg text-gray-600 hover:border-[#0F6B3E]/40 transition-colors" title="Settings" aria-label="Settings"><IconDotsVertical size={15} /></button>

@@ -16,6 +16,18 @@ function defaultIntegrations() {
   }
 }
 
+/** Only the public bits: never the encrypted token. */
+function gdriveFolder(row: { connected: boolean; connected_as: string | null; config: unknown } | null) {
+  const folderId = (row?.config as Record<string, unknown> | null)?.folderId
+  if (!row?.connected) return { connected: false }
+  return {
+    connected: true,
+    connectedAs: row.connected_as ?? undefined,
+    folderUrl: typeof folderId === "string" ? `https://drive.google.com/drive/folders/${folderId}` : undefined,
+    folderName: typeof (row.config as Record<string, unknown>)?.folderName === "string" ? ((row.config as Record<string, unknown>).folderName as string) : undefined,
+  }
+}
+
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions)
@@ -40,12 +52,16 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Brand not found" }, { status: 404 })
     }
 
-    const [goaffproSetting, shopifySetting] = await Promise.all([
+    const [goaffproSetting, shopifySetting, gdriveSetting] = await Promise.all([
       prisma.integrationConnection.findUnique({
         where: { brand_id_integration_key: { brand_id: brandId, integration_key: GOAFFPRO_KEY } },
       }),
       prisma.integrationConnection.findUnique({
         where: { brand_id_integration_key: { brand_id: brandId, integration_key: SHOPIFY_KEY } },
+      }),
+      prisma.integrationConnection.findUnique({
+        where: { brand_id_integration_key: { brand_id: brandId, integration_key: "gdrive" } },
+        select: { connected: true, connected_as: true, config: true },
       }),
     ])
 
@@ -101,6 +117,7 @@ export async function GET(req: Request) {
         ...defaultIntegrations(),
         goaffpro,
         shopify,
+        gdrive: gdriveFolder(gdriveSetting),
       },
     })
   } catch (error) {

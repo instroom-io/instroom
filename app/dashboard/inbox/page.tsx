@@ -2548,6 +2548,13 @@ function InboxContent() {
                 <IconLock size={10} />
                 Only asked once • Read &amp; send access
               </p>
+              <p className="text-[10px] text-gray-400 max-w-[220px] leading-relaxed">
+                Instroom uses your email only to show and send your influencer conversations. See our{" "}
+                <a href="/privacy#s2" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-600">
+                  Privacy Policy
+                </a>
+                .
+              </p>
             </div>
           ) : emails.length === 0 && gmailSyncState === "error" && outlookSyncState !== "connected" ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-4 p-6 text-center">

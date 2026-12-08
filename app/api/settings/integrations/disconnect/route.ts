@@ -4,10 +4,12 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { getShopifyConnection } from "@/lib/shopify-connection"
 import { deleteShopifyWebhooks } from "@/lib/shopify"
+import { GDRIVE_KEY } from "@/lib/google-drive"
+import { decrypt } from "@/lib/crypto"
 
 const GOAFFPRO_KEY = "goaffpro"
 const SHOPIFY_KEY = "shopify"
-const SUPPORTED_KEYS = [GOAFFPRO_KEY, SHOPIFY_KEY]
+const SUPPORTED_KEYS = [GOAFFPRO_KEY, SHOPIFY_KEY, GDRIVE_KEY]
 
 export async function POST(req: NextRequest) {
   try {
@@ -45,6 +47,28 @@ export async function POST(req: NextRequest) {
       if (shopify) {
         shopDomain = shopify.shopDomain
         await deleteShopifyWebhooks(shopify.shopDomain, shopify.accessToken)
+      }
+    }
+
+    // Drive: revoke our access at Google too (best-effort). Files already saved stay in their Drive.
+    if (integrationKey === GDRIVE_KEY) {
+      const row = await prisma.integrationConnection.findUnique({
+        where: { brand_id_integration_key: { brand_id: brandId, integration_key: GDRIVE_KEY } },
+        select: { config: true },
+      })
+      const encrypted = (row?.config as Record<string, unknown> | null)?.refreshTokenEncrypted
+      if (typeof encrypted === "string") {
+        // decrypt throws when the token was saved under another ENCRYPTION_KEY (e.g. localhost vs a
+        // Vercel preview sharing one DB); the disconnect must still go through.
+        try {
+          await fetch("https://oauth2.googleapis.com/revoke", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ token: decrypt(encrypted) }),
+          })
+        } catch (err) {
+          console.warn("[disconnect] Google Drive token not revoked:", (err as Error).message)
+        }
       }
     }
 

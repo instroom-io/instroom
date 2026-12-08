@@ -5,6 +5,7 @@ import { canAddCollaborator } from "@/lib/subscription-limits"
 import { sendBrandInvitationEmail } from "@/lib/email"
 import { NextResponse } from "next/server"
 import crypto from "crypto"
+import { parseResearcherCode, researcherCodeTaken, RESEARCHER_CODE_TAKEN } from "@/lib/researcher-code"
 
 export async function POST(
   req: Request,
@@ -17,13 +18,26 @@ export async function POST(
     }
 
     const { brandId } = await params
-    const { email, role = "collaborator" } = await req.json()
+    const body = await req.json()
+    const { email, role = "collaborator" } = body
 
     if (!email) {
       return NextResponse.json(
         { error: "Email is required" },
         { status: 400 }
       )
+    }
+
+    let researcherCode: string | null = null
+    if (role === "researcher") {
+      try {
+        researcherCode = parseResearcherCode(body.researcherCode) ?? null
+      } catch (e) {
+        return NextResponse.json({ error: (e as Error).message }, { status: 400 })
+      }
+      if (researcherCode && (await researcherCodeTaken(brandId, researcherCode, { email }))) {
+        return NextResponse.json({ error: RESEARCHER_CODE_TAKEN }, { status: 409 })
+      }
     }
 
     // Verify user owns the brand
@@ -74,6 +88,7 @@ export async function POST(
           brand_id: brandId,
           user_id: invitee.id,
           role,
+          researcher_code: researcherCode,
         },
       })
 
@@ -100,6 +115,7 @@ export async function POST(
         invited_by_id: session.user.id,
         token,
         role,
+        researcher_code: researcherCode,
         expires_at: expiresAt,
       },
     })

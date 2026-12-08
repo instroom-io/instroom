@@ -10,6 +10,8 @@ import { signOutEverywhere } from "@/lib/sign-out"
 import { useCachedFetch } from "@/lib/data-cache"
 import { DASHBOARD_NAV } from "@/components/sidebar/nav-config"
 import { PortalSidebar } from "@/components/sidebar/portal-sidebar"
+import { useBrandCapabilities } from "@/hooks/useBrandCapabilities"
+import { pageForPath } from "@/lib/role-capabilities"
 
 function AppSidebarInner({
   setView,
@@ -47,10 +49,24 @@ function AppSidebarInner({
     [brandId]
   )
 
+  // Hide pages the owner turned off.
+  const { canViewPage } = useBrandCapabilities(brandId)
+  const sections = React.useMemo(
+    () =>
+      DASHBOARD_NAV.map((section) => ({
+        ...section,
+        items: section.items.filter((item) => {
+          const page = pageForPath(item.href)
+          return !page || canViewPage(page)
+        }),
+      })),
+    [canViewPage]
+  )
+
   return (
     // Presentation is shared with the admin rail; only the config differs.
     <PortalSidebar
-      sections={DASHBOARD_NAV}
+      sections={sections}
       onBrandClick={() => setView?.("dashboard")}
       brandAlt="Instroom Logo"
       transformHref={transformHref}
