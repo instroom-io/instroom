@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { encrypt } from "@/lib/crypto"
-import { DRIVE_REDIRECT_PATH, GDRIVE_KEY, ensureFolder } from "@/lib/google-drive"
+import { DRIVE_REDIRECT_PATH, GDRIVE_KEY, ensureFolder, getDriveFolder } from "@/lib/google-drive"
 
 // Google sends the brand owner back here after "Connect Google Drive".
 export async function GET(req: NextRequest) {
@@ -59,7 +59,23 @@ export async function GET(req: NextRequest) {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     }).then((r) => r.json())
 
-    const folderId = await ensureFolder(tokens.access_token, `Instroom - ${brand.name}`)
+    // Reconnecting keeps a folder the owner picked (Choose folder), if this
+    // Google account can still reach it; otherwise the default folder.
+    const previous = await prisma.integrationConnection.findUnique({
+      where: { brand_id_integration_key: { brand_id: brandId, integration_key: GDRIVE_KEY } },
+      select: { config: true },
+    })
+    const prev = (previous?.config as Record<string, unknown> | null) ?? {}
+    const picked = prev.folderPicked === true && typeof prev.folderId === "string"
+      ? await getDriveFolder(tokens.access_token, prev.folderId)
+      : null
+    const folder = picked ?? { id: await ensureFolder(tokens.access_token, `Instroom - ${brand.name}`), name: `Instroom - ${brand.name}` }
+    const config = {
+      refreshTokenEncrypted: encrypt(tokens.refresh_token),
+      folderId: folder.id,
+      folderName: folder.name,
+      ...(picked ? { folderPicked: true } : {}),
+    }
 
     await prisma.integrationConnection.upsert({
       where: { brand_id_integration_key: { brand_id: brandId, integration_key: GDRIVE_KEY } },
@@ -68,12 +84,12 @@ export async function GET(req: NextRequest) {
         integration_key: GDRIVE_KEY,
         connected: true,
         connected_as: profile.email ?? null,
-        config: { refreshTokenEncrypted: encrypt(tokens.refresh_token), folderId },
+        config,
       },
       update: {
         connected: true,
         connected_as: profile.email ?? null,
-        config: { refreshTokenEncrypted: encrypt(tokens.refresh_token), folderId },
+        config,
       },
     })
   } catch (err) {

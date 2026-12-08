@@ -74,7 +74,8 @@ function extractHashtags(caption: string | null | undefined): string[] {
 
 function extractMentions(caption: string | null | undefined): string[] {
   if (!caption) return []
-  return Array.from(new Set((caption.match(/@[\p{L}\p{N}_.]+/gu) ?? []).map((t) => t.slice(1).toLowerCase())))
+  // A handle can't end in a dot — "@brand." at the end of a sentence is "brand".
+  return Array.from(new Set((caption.match(/@[\p{L}\p{N}_.]+/gu) ?? []).map((t) => t.slice(1).replace(/\.+$/, "").toLowerCase())))
 }
 
 /** Bare comparable handle: no leading '@', lowercased, no spaces. */
@@ -384,6 +385,41 @@ export async function fetchInfluencerBrandPosts(
   return { ...feed, data: refs }
 }
 
+/** Search results (hashtag / reels) as refs: shortcode + owner handle. */
+function searchRefs(list: unknown, skip?: Set<string>): TaggedPostRef[] {
+  const refs: TaggedPostRef[] = []
+  for (const raw of arr(list)) {
+    const item = obj(raw)
+    const code = str(item.shortcode)
+    const author = str(obj(item.owner).username)
+    if (!code || !author || skip?.has(code)) continue
+    refs.push({ shortcode: code, postUrl: instagramPostUrl(code), author })
+  }
+  return refs
+}
+
+/**
+ * Instagram posts with a hashtag from the last month — one credit. Google-indexed,
+ * so best-effort: recent or low-reach posts can be missing.
+ */
+export async function searchInstagramHashtag(hashtag: string, options?: { skip?: Set<string> }): Promise<ProviderResult<TaggedPostRef[]>> {
+  const tag = hashtag.replace(/^#/, "").trim()
+  const res = await request<{ posts?: unknown[] }>("/v1/instagram/search/hashtag", { hashtag: tag, date_posted: "last-month" })
+  if (!res.ok) return res
+  const refs = searchRefs(res.data.posts, options?.skip)
+  console.log(`${LOG} #${tag} search: ${arr(res.data.posts).length} post(s), ${refs.length} new`)
+  return { ...res, data: refs }
+}
+
+/** Instagram reels matching a keyword from the last month — one credit. Google-indexed, best-effort. */
+export async function searchInstagramReels(query: string, options?: { skip?: Set<string> }): Promise<ProviderResult<TaggedPostRef[]>> {
+  const res = await request<{ reels?: unknown[] }>("/v2/instagram/reels/search", { query: query.trim(), date_posted: "last-month" })
+  if (!res.ok) return res
+  const refs = searchRefs(res.data.reels, options?.skip)
+  console.log(`${LOG} "${query}" reels search: ${arr(res.data.reels).length} reel(s), ${refs.length} new`)
+  return { ...res, data: refs }
+}
+
 export type InstagramMediaType = "video" | "carousel" | "image"
 
 export interface InstagramPostMedia {
@@ -465,6 +501,14 @@ function toTikTokVideos(list: unknown[]): TikTokVideo[] {
     })
   }
   return videos.sort((a, b) => newestFirst(a.post, b.post))
+}
+
+/** One TikTok video by its link, with fresh download URLs — one credit. */
+export async function fetchTikTokVideo(url: string): Promise<ProviderResult<TikTokVideo>> {
+  const res = await request<{ aweme_detail?: unknown }>("/v2/tiktok/video", { url })
+  if (!res.ok) return res
+  const video = toTikTokVideos([res.data.aweme_detail])[0]
+  return video ? { ...res, data: video } : { ok: false, error: "TikTok post not found", retryable: false, apiCalls: res.apiCalls, units: res.units }
 }
 
 /** Scrape Creators' `date_posted` buckets, smallest that covers `days`. */

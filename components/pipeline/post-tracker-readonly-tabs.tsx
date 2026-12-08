@@ -92,7 +92,7 @@ export function ReadOnlyPostTab({ inf, brandId }: { inf: ClosedInfluencer; brand
           <div key={d.id ?? i}>
             <Field label={`${i + 1}. ${d.name || `Deliverable ${i + 1}`}`} value={deliverablePostUrl(d, i, inf.postUrl)} />
             <div className="pfr">
-              <Field label="Drive link" value={d.driveLink} />
+              <Field label="Raw Files" value={d.driveLink} />
               <Field label="Usage rights" value={rightsLabel(effectiveUsageRights(d, inf.usageRights))} />
             </div>
           </div>
@@ -101,7 +101,7 @@ export function ReadOnlyPostTab({ inf, brandId }: { inf: ClosedInfluencer; brand
         <>
           <Field label="Post URL" value={inf.postUrl} />
           <div className="pfr">
-            <Field label="Drive link" value={inf.driveLink} />
+            <Field label="Raw Files" value={inf.driveLink} />
             <Field label="Usage rights" value={rightsLabel(inf.usageRights)} />
           </div>
         </>

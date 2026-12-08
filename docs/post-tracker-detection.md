@@ -42,8 +42,20 @@ Verified on staging with brand account `awesomemaps`: `itinerarybylil` and
   deleted. The card's hashtag/mention inputs are hidden. TikTok got its own keyword pass on
   2026-10-22 (below).
 - Media archive: **Cloudinary**, not Google Drive. (2026-12-07: brands can now connect their own Google
-  Drive in Settings → Integrations; videos and photos then go to `Instroom - <brand>/<Instagram|TikTok>/@<handle>/` in that Drive,
+  Drive in Settings → Integrations; videos and photos then go to `<brand's folder>/@<handle>/` (by handle only since 2026-12-08) in that Drive,
   with Cloudinary as the fallback. See `lib/google-drive.ts`.)
+  2026-12-08: only posts whose deliverable usage rights are **Granted** go to Drive; anything else
+  stays in Cloudinary only. When rights are set to Granted later (Save Changes), the post is copied
+  to Drive then (from the Cloudinary copy, or refetched for 1 credit) and the deliverable's
+  **Raw Files** field (formerly "Drive link") is filled with the Drive link. See `lib/post-tracker/raw-files.ts`.
+- Instagram search (2026-12-08): besides the brand grid, Tagged tab and influencer feeds, each
+  Instagram pass searches the brand's hashtags (`detection_hashtags`, max 3, 1 credit each) and the
+  brand keyword (`tiktok_keyword`, shared with TikTok) via Scrape Creators' Google-indexed
+  hashtag / reel search (last month, best-effort). Results are matched to tracked influencers by handle.
+- Drive folder (2026-12-08): the brand owner can pick the save folder (Settings → Integrations → Google Drive →
+  Choose folder) in Google Picker, which grants the drive.file app access to it. Saved as `folderId`/`folderName`/`folderPicked`
+  in the `gdrive` IntegrationConnection config and kept on reconnect. Needs `GOOGLE_PICKER_API_KEY` (browser API key,
+  Picker API enabled). Route: `app/api/drive/folder/route.ts`.
 - Daily digest email recipients: **brand owner + members** (not built yet).
 - Schedule: superseded on 2026-10-22 by per-platform daily times + an InterServer cron (below).
 

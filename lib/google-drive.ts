@@ -19,6 +19,8 @@ export const DRIVE_REDIRECT_PATH = "/api/drive/callback"
 const API = "https://www.googleapis.com/drive/v3"
 const UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
 const FOLDER_MIME = "application/vnd.google-apps.folder"
+/** List params so a folder picked in a shared drive works like one in My Drive. */
+const ALL_DRIVES_LIST = { supportsAllDrives: "true", includeItemsFromAllDrives: "true" }
 const LOG = "[google-drive]"
 
 export type DriveConnection = { accessToken: string; folderId: string }
@@ -114,11 +116,11 @@ export async function ensureFolder(accessToken: string, name: string, parentId?:
     .join(" and ")
   const found = await driveJson<{ files: { id: string }[] }>(
     accessToken,
-    `${API}/files?${new URLSearchParams({ q, fields: "files(id)", pageSize: "1" })}`
+    `${API}/files?${new URLSearchParams({ q, fields: "files(id)", pageSize: "1", ...ALL_DRIVES_LIST })}`
   )
   if (found.files[0]) return found.files[0].id
 
-  const created = await driveJson<{ id: string }>(accessToken, `${API}/files?fields=id`, {
+  const created = await driveJson<{ id: string }>(accessToken, `${API}/files?fields=id&supportsAllDrives=true`, {
     method: "POST",
     body: JSON.stringify({ name, mimeType: FOLDER_MIME, ...(parentId ? { parents: [parentId] } : {}) }),
   })
@@ -143,13 +145,13 @@ export async function uploadToDrive(params: {
   const escaped = name.replace(/\\/g, "\\\\").replace(/'/g, "\\'")
   const existing = await driveJson<{ files: { id: string }[] }>(
     accessToken,
-    `${API}/files?${new URLSearchParams({ q: `name = '${escaped}' and '${folderId}' in parents and trashed = false`, fields: "files(id)" })}`
+    `${API}/files?${new URLSearchParams({ q: `name = '${escaped}' and '${folderId}' in parents and trashed = false`, fields: "files(id)", ...ALL_DRIVES_LIST })}`
   )
 
   // Existing file → PATCH new content into it; otherwise POST a new one.
   const target = existing.files[0]?.id
   const init = await fetchRetrying(
-    `${UPLOAD_API}/files${target ? `/${target}` : ""}?uploadType=resumable&fields=id,webViewLink`,
+    `${UPLOAD_API}/files${target ? `/${target}` : ""}?uploadType=resumable&fields=id,webViewLink&supportsAllDrives=true`,
     {
       method: target ? "PATCH" : "POST",
       headers: {
@@ -172,9 +174,40 @@ export async function uploadToDrive(params: {
   if (!put.ok) throw new Error(`Drive upload failed (${put.status}): ${(await put.text()).slice(0, 200)}`)
   const file = (await put.json()) as { id: string; webViewLink: string }
 
-  await driveJson(accessToken, `${API}/files/${file.id}/permissions`, {
+  await driveJson(accessToken, `${API}/files/${file.id}/permissions?supportsAllDrives=true`, {
     method: "POST",
     body: JSON.stringify({ role: "reader", type: "anyone" }),
   })
   return file
+}
+
+/** Bytes of a file this app uploaded, or null when it's gone (deleted or trashed by hand). */
+export async function downloadDriveFile(accessToken: string, fileId: string): Promise<Buffer | null> {
+  const res = await fetchRetrying(`${API}/files/${fileId}?alt=media&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${accessToken}` } })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`Drive download failed (${res.status})`)
+  return Buffer.from(await res.arrayBuffer())
+}
+
+/**
+ * Move a file to the Drive's trash (not a permanent delete: the brand can still
+ * restore it for 30 days). A file already gone counts as done.
+ */
+export async function trashDriveFile(accessToken: string, fileId: string): Promise<void> {
+  const res = await fetchRetrying(`${API}/files/${fileId}?supportsAllDrives=true`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ trashed: true }),
+  })
+  if (!res.ok && res.status !== 404) throw new Error(`Drive trash failed (${res.status}): ${(await res.text()).slice(0, 200)}`)
+}
+
+/** A folder the app can reach (created by it, or picked in Google Picker); null otherwise. */
+export async function getDriveFolder(accessToken: string, folderId: string): Promise<{ id: string; name: string } | null> {
+  const res = await fetchRetrying(`${API}/files/${encodeURIComponent(folderId)}?fields=id,name,mimeType,trashed&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!res.ok) return null
+  const file = (await res.json()) as { id: string; name: string; mimeType: string; trashed?: boolean }
+  return file.mimeType === FOLDER_MIME && !file.trashed ? { id: file.id, name: file.name } : null
 }

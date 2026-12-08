@@ -24,6 +24,7 @@ function gdriveFolder(row: { connected: boolean; connected_as: string | null; co
     connected: true,
     connectedAs: row.connected_as ?? undefined,
     folderUrl: typeof folderId === "string" ? `https://drive.google.com/drive/folders/${folderId}` : undefined,
+    folderName: typeof (row.config as Record<string, unknown>)?.folderName === "string" ? ((row.config as Record<string, unknown>).folderName as string) : undefined,
   }
 }
 

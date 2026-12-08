@@ -25,6 +25,50 @@ import { invalidateInfluencerDerivedCaches } from "@/lib/cache-invalidation"
 // App Store listing, or the install link until listed.
 const SHOPIFY_INSTALL_URL = process.env.NEXT_PUBLIC_SHOPIFY_INSTALL_URL
 
+/** Load Google's Picker library once. */
+let pickerLoad: Promise<void> | null = null
+function loadGooglePicker(): Promise<void> {
+  pickerLoad ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script")
+    script.src = "https://apis.google.com/js/api.js"
+    script.onload = () => (window as any).gapi.load("picker", { callback: () => resolve(), onerror: reject })
+    script.onerror = () => reject(new Error("Could not load Google Picker"))
+    document.head.appendChild(script)
+  }).catch((err) => {
+    pickerLoad = null
+    throw err
+  })
+  return pickerLoad
+}
+
+/**
+ * Google's folder picker. Picking a folder there is what gives Instroom (which
+ * only has the drive.file scope) access to it. Resolves the folder id, or null
+ * when cancelled.
+ */
+async function pickDriveFolder(auth: { accessToken: string; apiKey: string; appId: string }): Promise<string | null> {
+  await loadGooglePicker()
+  const picker = (window as any).google.picker
+  return new Promise((resolve) => {
+    const view = new picker.DocsView(picker.ViewId.FOLDERS)
+      .setIncludeFolders(true)
+      .setSelectFolderEnabled(true)
+      .setMimeTypes("application/vnd.google-apps.folder")
+    new picker.PickerBuilder()
+      .setTitle("Choose where Instroom saves content")
+      .addView(view)
+      .setOAuthToken(auth.accessToken)
+      .setDeveloperKey(auth.apiKey)
+      .setAppId(auth.appId)
+      .setCallback((data: any) => {
+        if (data.action === picker.Action.PICKED) resolve(data.docs?.[0]?.id ?? null)
+        else if (data.action === picker.Action.CANCEL) resolve(null)
+      })
+      .build()
+      .setVisible(true)
+  })
+}
+
 function LoadingScreen() {
   return (
     <SettingsSkeleton
@@ -63,6 +107,7 @@ type IntegrationState = {
   connectedAs?: string
   unmatchedOrders?: number
   folderUrl?: string
+  folderName?: string
 }
 
 type IntegrationsMap = Record<IntegrationId, IntegrationState>
@@ -221,6 +266,32 @@ function IntegrationsContent() {
       show("GoAffPro connected", "success")
     } catch (err: any) {
       show(err.message || "Something went wrong", "error")
+    } finally {
+      setPendingId(null)
+    }
+  }
+
+  async function handleChooseDriveFolder() {
+    if (!brandId) return
+    setPendingId("gdrive")
+    try {
+      const authRes = await fetch(`/api/drive/folder?brandId=${encodeURIComponent(brandId)}`)
+      const auth = await authRes.json().catch(() => ({}))
+      if (!authRes.ok) throw new Error(auth.error || "Could not open the folder picker")
+      const folderId = await pickDriveFolder(auth)
+      if (!folderId) return
+      const res = await fetch("/api/drive/folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brandId, folderId }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || "Could not save the folder")
+      setIntegrations((prev) => ({ ...prev, gdrive: { ...prev.gdrive, folderName: json.folderName, folderUrl: json.folderUrl } }))
+      invalidateCache(`/api/settings/integrations?brandId=${brandId}`)
+      show(`Content will be saved to "${json.folderName}"`, "success")
+    } catch (err) {
+      show((err as Error).message, "error")
     } finally {
       setPendingId(null)
     }
@@ -415,7 +486,7 @@ function IntegrationsContent() {
           name="Google Drive"
           desc={
             integrations.gdrive.connected && integrations.gdrive.connectedAs
-              ? `Post Tracker videos are saved to ${integrations.gdrive.connectedAs}'s Drive`
+              ? `Post Tracker content is saved to ${integrations.gdrive.folderName ? `"${integrations.gdrive.folderName}" in ` : ""}${integrations.gdrive.connectedAs}'s Drive`
               : "Save detected post videos to your own Google Drive instead of Instroom storage"
           }
           connected={integrations.gdrive.connected}
@@ -423,6 +494,8 @@ function IntegrationsContent() {
           onConnect={() => handleConnect("gdrive", "Google Drive")}
           onDisconnect={() => handleDisconnect("gdrive", "Google Drive")}
           onManage={() => window.open(integrations.gdrive.folderUrl ?? "https://drive.google.com", "_blank", "noopener")}
+          manageLabel="Open folder"
+          extraAction={{ label: "Choose folder", onClick: handleChooseDriveFolder }}
         />
       </SettingsCard>
 
@@ -577,6 +650,7 @@ function IntegrationRow({
   disconnectedLabel = "Not connected",
   connectLabel = "Connect",
   manageLabel = "Manage",
+  extraAction,
   loading,
   comingSoon = false,
   onConnect,
@@ -593,6 +667,8 @@ function IntegrationRow({
   disconnectedLabel?: string
   connectLabel?: string
   manageLabel?: string
+  /** One more button beside Manage while connected. */
+  extraAction?: { label: string; onClick: () => void }
   loading?: boolean
   comingSoon?: boolean
   onConnect: () => void
@@ -644,6 +720,17 @@ function IntegrationRow({
               <span className="h-1.5 w-1.5 rounded-full bg-[#1FAE5B]" />
               {connectedLabel}
             </Badge>
+            {extraAction && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-auto rounded-lg border-black/15 px-3 py-1.5 text-[11px] font-medium text-[#555] hover:bg-[#f7f9f8]"
+                onClick={extraAction.onClick}
+                disabled={loading}
+              >
+                {extraAction.label}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
