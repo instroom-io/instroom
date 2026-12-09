@@ -73,20 +73,22 @@ export async function PUT(
 
     const data = await req.json()
 
-    // Approval is a privileged decision: enforce the same capability the UI
-    // gates its approval controls on, server-side.
-    if (data.approval_status !== undefined) {
-      const canApprove = await hasBrandCapability(brandId, session.user.id, "approveInfluencers")
-      if (!canApprove) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-      }
-    }
-
     // Snapshot BEFORE state for change tracking
     const before = await prisma.brandInfluencer.findUnique({
       where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
       select: { id: true, contact_status: true, stage: true, approval_status: true },
     })
+
+    // Rows are saved whole; only a changed approval needs the permission.
+    if (
+      data.approval_status !== undefined &&
+      data.approval_status !== (before?.approval_status ?? "Pending")
+    ) {
+      const canApprove = await hasBrandCapability(brandId, session.user.id, "approveInfluencers")
+      if (!canApprove) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
+    }
 
     // Once outreach has started, declining is the Pipeline's Not Interested.
     if (
