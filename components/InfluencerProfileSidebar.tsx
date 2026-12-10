@@ -595,9 +595,8 @@ export default function InfluencerProfileSidebar({
                 <div className="frow"><div className="flbl">Platform</div><div className="fval">{partner.plat || "—"}</div></div>
                 <div className="frow"><div className="flbl">Email</div><div className="fval">{partner.email || "—"}</div></div>
                 <div className="frow"><div className="flbl">Order Status</div><div className="fval">{partner.orderStatus || "—"}</div></div>
-                <div className="frow"><div className="flbl">Stage</div><div className="fval">{closedRow?.closedStatus ?? partner.commSt}</div></div>
+                {/* No Stage / Contact Status boxes: the Stage dropdown in the header is the only stage. */}
                 <div className="frow"><div className="flbl">Campaign</div><div className="fval">{partner.campaignName || "—"}</div></div>
-                <div className="frow"><div className="flbl">Contact Status</div><div className="fval">{contactStatusLabel(partner.contactStatus)}</div></div>
                 <div className="frow"><div className="flbl">Gender</div><div className="fval">{partner.gend || "—"}</div></div>
                 <div className="frow"><div className="flbl">Tier</div><div className="fval">{tier}</div></div>
               </div>

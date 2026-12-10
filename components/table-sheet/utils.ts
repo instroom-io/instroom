@@ -600,6 +600,7 @@ export function exportToCSV(rows: InfluencerRow[], cc: CustomColumn[]): void {
     af.map(f => {
       let v = ""
       if (f.key.startsWith("custom.")) v = r.custom[f.key.slice(7)] ?? ""
+      else if (f.key === "pipeline_stage") { const s = drawerStageLabel(r); v = s === "—" ? "" : s }
       else v = String((r as Record<string, unknown>)[f.key] ?? "")
       return escapeCSV(v)
     }).join(",")
@@ -674,6 +675,10 @@ export function importFromCSV(
   fm["big rate"]                  = "engagement_rate"
   fm["average views"]             = "avg_views"
   fm["pipeline status"]           = "contact_status"
+  // Older exports still carry a "Contact Status" column. The exported "Stage"
+  // column is a derived label, not a stored field, so it is not imported.
+  fm["contact status"]            = "contact_status"
+  delete fm["stage"]
 
   cc.forEach(c => { fm[c.field_name.toLowerCase()] = `custom.${c.field_key}` })
 
