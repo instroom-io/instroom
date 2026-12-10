@@ -674,11 +674,12 @@ export default function InfluencerList() {
   // Fetch subscription status for trial detection
   useEffect(() => {
     if (!session?.user?.id) return
-    fetch("/api/subscription/status")
+    // Owner's plan, not the member's.
+    fetch(brandId ? `/api/subscription/status?brandId=${brandId}` : "/api/subscription/status")
       .then(res => res.json())
       .then(data => setSubscriptionStatus(data))
       .catch(() => setSubscriptionStatus({ status: "inactive", isExpired: false }))
-  }, [session?.user?.id])
+  }, [session?.user?.id, brandId])
 
   const fetchInfluencers = useCallback(async (): Promise<void> => {
     if (!brandId) return

@@ -15,11 +15,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { AlertCircle, Trash2, Mail, Zap } from "lucide-react"
+import { AlertCircle, Trash2, Mail, Zap, Pencil } from "lucide-react"
 import Script from "next/script"
 import { cn } from "@/lib/utils"
 import { SettingsSkeleton } from "@/components/shared/skeletons"
 import { setCachedData, hasCachedData, getCachedData, invalidateCache } from "@/lib/data-cache"
+import { ManageAccessDialog } from "@/components/settings/manage-access-dialog"
+import type { AccessOverrides } from "@/lib/role-capabilities"
 
 interface Collaborator {
   id: string
@@ -27,6 +29,8 @@ interface Collaborator {
   name: string | null
   image: string | null
   role: string
+  researcherCode?: string | null
+  permissions?: AccessOverrides | null
   joinedAt?: string
 }
 
@@ -73,8 +77,12 @@ function CollaboratorsContent() {
   const [error, setError] = useState("")
   const [inviteEmail, setInviteEmail] = useState("")
   const [inviteRole, setInviteRole] = useState("manager")
+  const [inviteCode, setInviteCode] = useState("")
   const [inviting, setInviting] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
+  const [editingCode, setEditingCode] = useState<{ userId: string; value: string } | null>(null)
+  const [savingCode, setSavingCode] = useState(false)
+  const [accessMember, setAccessMember] = useState<Collaborator | null>(null)
 
   const [buySeatsModal, setBuySeatsModal] = useState<BuySeatsModalState>({
     isOpen: false,
@@ -222,7 +230,11 @@ function CollaboratorsContent() {
       const res = await fetch(`/api/brand/${brandId}/collaborators/invite`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+        body: JSON.stringify({
+          email: inviteEmail.trim(),
+          role: inviteRole,
+          ...(inviteRole === "researcher" && inviteCode.trim() ? { researcherCode: inviteCode.trim() } : {}),
+        }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -235,10 +247,38 @@ function CollaboratorsContent() {
       setMembers(refreshed.members || [])
       setInviteEmail("")
       setInviteRole("manager")
+      setInviteCode("")
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred")
     } finally {
       setInviting(false)
+    }
+  }
+
+  const handleSaveCode = async () => {
+    if (!brandId || !editingCode) return
+    try {
+      setSavingCode(true)
+      setError("")
+      const res = await fetch(`/api/brand/${brandId}/collaborators/${editingCode.userId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ researcherCode: editingCode.value.trim() || null }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error || "Failed to save researcher code")
+        return
+      }
+      setMembers((prev) =>
+        prev.map((m) => (m.id === editingCode.userId ? { ...m, researcherCode: data.member.researcherCode } : m))
+      )
+      invalidateCache(`/api/brand/${brandId}/collaborators`)
+      setEditingCode(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "An error occurred")
+    } finally {
+      setSavingCode(false)
     }
   }
 
@@ -365,19 +405,39 @@ function CollaboratorsContent() {
                       required
                     />
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">Role</Label>
-                    <Select value={inviteRole} onValueChange={setInviteRole}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="manager">Manager</SelectItem>
-                        <SelectItem value="researcher">Researcher</SelectItem>
-                        <SelectItem value="viewer">Viewer</SelectItem>
-                      </SelectContent>
-                    </Select>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">Role</Label>
+                      <Select value={inviteRole} onValueChange={setInviteRole}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="manager">Manager</SelectItem>
+                          <SelectItem value="researcher">Researcher</SelectItem>
+                          <SelectItem value="viewer">Viewer</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {inviteRole === "researcher" && (
+                      <div className="space-y-1">
+                        <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                          Researcher code
+                        </Label>
+                        <Input
+                          placeholder="e.g. AM55 (optional)"
+                          value={inviteCode}
+                          maxLength={30}
+                          onChange={(e) => setInviteCode(e.target.value)}
+                        />
+                      </div>
+                    )}
                   </div>
+                  {inviteRole === "researcher" && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Fills the &quot;Sourced By&quot; column for influencers this researcher adds.
+                    </p>
+                  )}
                   <div className="flex justify-end border-t pt-3">
                     <Button
                       type="submit"
@@ -433,6 +493,55 @@ function CollaboratorsContent() {
                       </div>
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-2">
+                      {member.role === "researcher" &&
+                        (editingCode?.userId === member.id ? (
+                          <form
+                            className="flex items-center gap-1"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              handleSaveCode()
+                            }}
+                          >
+                            <Input
+                              autoFocus
+                              value={editingCode.value}
+                              maxLength={30}
+                              placeholder="Code"
+                              className="h-7 w-24 text-xs"
+                              onChange={(e) => setEditingCode({ userId: member.id, value: e.target.value })}
+                              onKeyDown={(e) => e.key === "Escape" && setEditingCode(null)}
+                            />
+                            <Button type="submit" size="sm" className="h-7 px-2 text-xs" disabled={savingCode}>
+                              {savingCode ? "…" : "Save"}
+                            </Button>
+                          </form>
+                        ) : isOwner ? (
+                          <button
+                            type="button"
+                            title="Edit researcher code"
+                            onClick={() => setEditingCode({ userId: member.id, value: member.researcherCode ?? "" })}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-dashed px-2.5 py-1 text-[10px] font-semibold text-muted-foreground hover:bg-muted"
+                          >
+                            {member.researcherCode || "Add code"}
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        ) : member.researcherCode ? (
+                          <span className="whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
+                            {member.researcherCode}
+                          </span>
+                        ) : null)}
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => setAccessMember(member)}
+                          className="whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-semibold text-gray-700 hover:bg-muted"
+                        >
+                          Manage access
+                          {member.permissions && Object.keys(member.permissions).length > 0 && (
+                            <span className="ml-1 text-amber-600">•</span>
+                          )}
+                        </button>
+                      )}
                       <span className="whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold capitalize text-emerald-800">
                         {member.role}
                       </span>
@@ -453,6 +562,16 @@ function CollaboratorsContent() {
           </CardContent>
         </Card>
       </div>
+
+      <ManageAccessDialog
+        brandId={brandId}
+        member={accessMember}
+        onClose={() => setAccessMember(null)}
+        onSaved={(userId, permissions) => {
+          setMembers((prev) => prev.map((m) => (m.id === userId ? { ...m, permissions } : m)))
+          invalidateCache(`/api/brand/${brandId}/collaborators`)
+        }}
+      />
 
       {/* Buy Extra Seats Modal */}
       {buySeatsModal.isOpen && (

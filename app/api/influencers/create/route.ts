@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { canAddInfluencer } from "@/lib/subscription-limits"
 import { logActivity } from "@/lib/activity-log"
+import { fillSourcedBy } from "@/lib/researcher-code"
 import { persistAvatarUrl } from "@/lib/avatar-storage"
 import { newDraftHandle } from "@/lib/influencer-draft"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
@@ -179,8 +180,8 @@ export async function POST(req: Request) {
         // Logged only for a membership that did not exist a moment ago, so
         // re-adding an existing one does not add a second "added" entry.
         if (!beforeUpsert) {
-
-          logActivity({
+          // Awaited: the next save reads this log.
+          await logActivity({
             brandId: data.brandId,
             userId: session.user.id,
             action: "influencer.added",
@@ -193,6 +194,7 @@ export async function POST(req: Request) {
               is_new_global: isNew,
             },
           }).catch(console.error)
+          await fillSourcedBy(data.brandId, brandInfluencer.id, session.user.id)
         }
       } catch (brandLinkError) {
         console.error(

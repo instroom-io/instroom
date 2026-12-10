@@ -280,7 +280,8 @@ export default function AutoPostDetectionCard({
       const res = await fetch("/api/post-tracker/detection/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brandId }),
+        // biId: check only this influencer, on their own platform.
+        body: JSON.stringify({ brandId, biId }),
       })
       const data = await res.json()
 
@@ -294,11 +295,15 @@ export default function AutoPostDetectionCard({
       }
 
       const s = data.summary ?? {}
+      const where = data.scope
+        ? `@${data.scope.handle} on ${data.scope.platform === "tiktok" ? "TikTok" : "Instagram"}`
+        : "this brand"
+      const cost = typeof data.unitsUsed === "number" ? ` (${data.unitsUsed} credit${data.unitsUsed === 1 ? "" : "s"})` : ""
       setCheckMsg(
         s.postsImported > 0
-          ? `Imported ${s.postsImported} new post${s.postsImported === 1 ? "" : "s"}.`
+          ? `Imported ${s.postsImported} new post${s.postsImported === 1 ? "" : "s"} for ${where}${cost}.`
           : s.apiCalls > 0
-            ? `Checked ${s.apiCalls} source${s.apiCalls === 1 ? "" : "s"} — no new posts found.`
+            ? `Checked ${where} — no new posts found${cost}.`
             : // Never leave the user with a silent success.
               `No requests were made. ${(s.skipped ?? []).concat(s.errors ?? []).join(" ") || "Nothing was due for polling."}`
       )
@@ -319,7 +324,7 @@ export default function AutoPostDetectionCard({
     } finally {
       setChecking(false)
     }
-  }, [brandId, load])
+  }, [brandId, biId, load])
 
   const quotaReached = Boolean(quota?.exhausted)
 
@@ -331,7 +336,7 @@ export default function AutoPostDetectionCard({
    * request to guarantee no result. "Check now" is gated on this rather than
    * left clickable and silently useless.
    */
-  // Detection is Instagram tagged posts + TikTok keyword search (caption
+  // Detection is Instagram brand posts (brand grid + influencer feeds) + TikTok keyword search (caption
   // matching is switched off in lib/post-tracker/monitor.ts), so the brand's
   // Instagram account and TikTok keyword are the inputs.
   const hasMonitoringInput = Boolean(instagramUsername.trim() || tiktokKeyword.trim())
@@ -351,7 +356,7 @@ export default function AutoPostDetectionCard({
               Add-on
             </span>
           </div>
-          <div className="text-[11px] text-gray-400">Detects Instagram posts that tag your brand and TikTok videos that mention it</div>
+          <div className="text-[11px] text-gray-400">Detects Instagram and TikTok posts that tag your brand, use its hashtags or mention it</div>
         </div>
         {/* Always rendered: flipping it on without the add-on sends the user to
             the Pricing page rather than hiding the control. */}
@@ -438,8 +443,26 @@ export default function AutoPostDetectionCard({
               </div>
               <div className="flex flex-col gap-1">
                 <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-500">
+                  <IconHash size={12} />
+                  Instagram hashtags
+                </label>
+                <input
+                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-200 bg-gray-50 text-gray-900 outline-none focus:border-[#0F6B3E]/40 focus:bg-white transition-colors"
+                  placeholder="#brandname, #campaign2026"
+                  value={hashtags}
+                  onChange={(e) => setHashtags(e.target.value)}
+                  onBlur={() => patch({ hashtags })}
+                />
+                <p className="text-[10px] text-gray-400">
+                  Instagram posts from the last month with these hashtags (up to 3, one credit each) are matched to your
+                  Instagram influencers too, even when they don&apos;t tag your account. Search is best-effort.
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-500">
                   <IconBrandTiktok size={12} />
-                  Brand TikTok keyword
+                  <IconBrandInstagram size={12} />
+                  Brand keyword
                 </label>
                 <input
                   className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-200 bg-gray-50 text-gray-900 outline-none focus:border-[#0F6B3E]/40 focus:bg-white transition-colors"
@@ -451,7 +474,7 @@ export default function AutoPostDetectionCard({
                 <p className="text-[10px] text-gray-400">
                   {keywordLastError
                     ? <span className="text-red-600">{keywordLastError}</span>
-                    : "TikTok videos that mention this keyword (usually your brand name) are matched to your TikTok influencers in Delivered or Posted — via TikTok search and each influencer's own feed."}
+                    : "TikTok videos and Instagram reels that mention this keyword (usually your brand name) are matched to your influencers in Delivered or Posted — via TikTok search, Instagram reel search and each influencer's own TikTok feed."}
                 </p>
               </div>
               {/* Daily schedule — brand-wide, like every field above. The cron
@@ -503,24 +526,11 @@ export default function AutoPostDetectionCard({
                   Applies to every influencer of this brand.
                 </p>
               </div>
-              {/* Hashtag/mention inputs belong to caption matching, which is
+              {/* The mention input belongs to caption matching, which is
                   switched off (CAPTION_DETECTION_ENABLED in
                   lib/post-tracker/monitor.ts). Kept, hidden, so turning it back
                   on is a one-line change. */}
               <div className="hidden grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-500">
-                    <IconHash size={12} />
-                    Hashtags monitored
-                  </label>
-                  <input
-                    className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-200 bg-gray-50 text-gray-900 outline-none focus:border-[#0F6B3E]/40 focus:bg-white transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                    placeholder="#brandname, #campaign2026"
-                    value={hashtags}
-                    onChange={(e) => setHashtags(e.target.value)}
-                    onBlur={() => patch({ hashtags })}
-                  />
-                </div>
                 <div className="flex flex-col gap-1">
                   <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-500">
                     <IconAt size={12} />
@@ -586,22 +596,7 @@ export default function AutoPostDetectionCard({
                       {quota.resetsAt ? ` at ${new Date(quota.resetsAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : ""}.
                     </p>
                   </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-gray-400">
-                    <span>
-                      API usage:{" "}
-                      <strong className="font-semibold text-gray-600 tabular-nums">
-                        {quota.apiRequests} / {quota.apiLimit}
-                      </strong>
-                    </span>
-                    <span>
-                      Posts imported:{" "}
-                      <strong className="font-semibold text-gray-600 tabular-nums">
-                        {quota.postsImported} / {quota.postLimit}
-                      </strong>
-                    </span>
-                  </div>
-                )
+                ) : null
               )}
 
               <div className="flex flex-col gap-1.5 pt-1">

@@ -1,5 +1,5 @@
 import { prisma } from "./prisma"
-import { type BrandCapability, roleHasCapability } from "./role-capabilities"
+import { type BrandCapability, parseAccessOverrides, roleHasCapability } from "./role-capabilities"
 
 export type { BrandCapability }
 
@@ -17,9 +17,9 @@ export async function hasBrandCapability(
 
   const member = await prisma.brandMember.findFirst({
     where: { brand_id: brandId, user_id: userId },
-    select: { role: true },
+    select: { role: true, permissions: true },
   })
   if (!member) return false
 
-  return roleHasCapability(member.role, capability)
+  return roleHasCapability(member.role, capability, parseAccessOverrides(member.permissions))
 }

@@ -13,7 +13,7 @@
 import {
   LayoutDashboard, Search, Mail, Users, GitBranch, CircleCheck,
   Store, MessageCircle, BarChart3, Star, Megaphone, Clock, ShieldCheck,
-  RotateCcw,
+  RotateCcw, Images,
   type LucideIcon,
 } from "lucide-react"
 
@@ -51,6 +51,7 @@ export const DASHBOARD_NAV: NavSection[] = [
       { href: "/dashboard/inbox", label: "Inbox", icon: Mail, tourId: "nav-inbox" },
       { href: "/dashboard/pipeline", label: "Pipeline", icon: GitBranch, tourId: "nav-pipeline" },
       { href: "/dashboard/post-tracker", label: "Post Tracker", icon: CircleCheck, tourId: "nav-post-tracker" },
+      { href: "/dashboard/content", label: "Content", icon: Images },
       { href: "/dashboard/brand-partners", label: "Brand Partners", icon: Store, tourId: "nav-brand-partners" },
       { href: "/dashboard/community", label: "Community", icon: MessageCircle, tourId: "nav-community" },
       { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3, tourId: "nav-analytics" },

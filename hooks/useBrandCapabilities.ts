@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback } from "react"
-import { roleHasCapability } from "@/lib/role-capabilities"
+import { type AccessOverrides, type BrandPage, hasAccess, roleHasCapability } from "@/lib/role-capabilities"
 import { useCachedFetch } from "@/lib/data-cache"
 
 export function useBrandCapabilities(brandId: string | null | undefined) {
@@ -18,16 +18,20 @@ export function useBrandCapabilities(brandId: string | null | undefined) {
     fetcher
   )
 
-  const role: string | null =
-    (data?.brands || []).find((b: any) => b.id === brandId)?.role ?? null
+  const brand = (data?.brands || []).find((b: any) => b.id === brandId)
+  const role: string | null = brand?.role ?? null
+  const overrides: AccessOverrides | null = brand?.permissions ?? null
   const loading = Boolean(brandId) && isLoading
 
   return {
     role,
     loading,
     isOwner: role === "owner",
-    canApproveInfluencers: !loading && roleHasCapability(role, "approveInfluencers"),
-    canManageCampaigns: !loading && roleHasCapability(role, "manageCampaigns"),
-    canManageInfluencers: !loading && roleHasCapability(role, "manageInfluencers"),
+    canApproveInfluencers: !loading && roleHasCapability(role, "approveInfluencers", overrides),
+    canManageCampaigns: !loading && roleHasCapability(role, "manageCampaigns", overrides),
+    canManageInfluencers: !loading && roleHasCapability(role, "manageInfluencers", overrides),
+    canImportExport: !loading && roleHasCapability(role, "importExport", overrides),
+    /** True while loading, to avoid a no-access flash. */
+    canViewPage: (page: BrandPage) => loading || !role || hasAccess(role, `page.${page}`, overrides),
   }
 }

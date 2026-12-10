@@ -6,12 +6,13 @@ import "server-only"
 // videos whose author is one of the brand's influencers. This runs that flow in
 // two phases, sharing one import step:
 //
-//   1. Keyword search — ONE request per brand: /tt/keyword/full-search for the
-//      keyword, last 7 days, newest first, exact match. Results already carry
-//      author, publish time, views/likes/comments and video URLs. Authors are
-//      matched to the brand's TikTok influencers; strangers cost nothing more.
+//   1. Keyword search — ONE request per brand (1 Scrape Creators credit):
+//      /v1/tiktok/search/keyword, this week, newest first, first page (~30).
+//      The search is fuzzy, but results already carry author, publish time,
+//      views/likes/comments and video URLs, and only authors who are the
+//      brand's TikTok influencers are kept; strangers cost nothing more.
 //   2. Own-feed check — for each tracked TikTok influencer, their own recent
-//      videos (/tt/user/posts), keeping those whose caption names the keyword
+//      videos (/v3/tiktok/profile/videos), keeping those whose caption names the keyword
 //      (#lotgenootje, @lotgenootje, or the word itself). Needed because the
 //      keyword index lags: a video posted 21 Oct was in the account feed but not
 //      yet searchable a day later. +1 request per tracked influencer.
@@ -32,11 +33,20 @@ import {
   fetchTikTokUserVideos,
   normaliseHandle,
   type TikTokVideo,
-} from "@/lib/ensembledata"
+} from "@/lib/scrapecreators"
 import type { AddonStatus } from "./addon"
-import { consumeApiQuota, consumePostQuota, getQuota, remainingApiRequests, remainingPostImports } from "./quota"
+import {
+  ESTIMATED_UNITS,
+  consumeApiQuota,
+  consumePostQuota,
+  getQuota,
+  remainingApiRequests,
+  remainingPostImports,
+  settleApiQuota,
+} from "./quota"
 import { archiveTikTokVideo } from "./media"
-import { syncDetectedPostsToCard } from "./apply"
+import { syncDetectedPostsToCard, usageRightsForNewPost } from "./apply"
+import { saveGrantedPostsToDrive } from "./raw-files"
 
 const LOG = "[post-detection:tiktok]"
 
@@ -86,13 +96,13 @@ export async function runTikTokKeywordPass(
     data: { brand_id: brandId, brand_influencer_id: null, status: "running" },
   })
 
-  /** Reserve one provider request; false = daily quota is spent. */
-  const reserve = async () =>
-    remainingApiRequests(await getQuota(brandId)) > 0 && Boolean(await consumeApiQuota(brandId, 1))
-  /** Charge retries beyond the reserved request. */
-  const charge = async (used: number) => {
-    result.apiCalls += used
-    if (used > 1) await consumeApiQuota(brandId, used - 1)
+  /** Reserve `units` before a request; false = the daily unit limit would be passed. */
+  const reserve = async (units: number) =>
+    remainingApiRequests(await getQuota(brandId)) > 0 && Boolean(await consumeApiQuota(brandId, units))
+  /** Settle a reservation against the credits the provider actually billed. */
+  const charge = async (res: { apiCalls: number; units?: number }, reserved: number) => {
+    result.apiCalls += res.apiCalls
+    await settleApiQuota(brandId, reserved, res)
   }
 
   /** Record one matched video. Returns false when the run must stop (quota). */
@@ -159,6 +169,7 @@ export async function runTikTokKeywordPass(
       handle: target.handle,
       videoId: post.externalId ?? detectedId,
       urls: video.videoUrls,
+      useDrive: (await usageRightsForNewPost(target.brandInfluencerId, brandId)) === "granted",
     })
     if (archived?.stored.length) {
       await prisma.detectedPost.update({ where: { id: detectedId }, data: { media: archived.stored } })
@@ -177,9 +188,9 @@ export async function runTikTokKeywordPass(
 
     // ── Phase 1: keyword search (one request for the whole brand) ───────────
     let stop = false
-    if (!(await reserve())) throw new Error("Daily API quota reached")
+    if (!(await reserve(ESTIMATED_UNITS.tiktokKeywordSearch))) throw new Error("Daily API unit limit reached")
     const search = await searchTikTokByKeyword(keyword, { periodDays: KEYWORD_SEARCH_DAYS })
-    await charge(search.apiCalls)
+    await charge(search, ESTIMATED_UNITS.tiktokKeywordSearch)
     if (!search.ok) {
       // Not fatal: the own-feed check below still runs.
       result.errors.push(`TikTok keyword search failed: ${search.error}`)
@@ -201,12 +212,12 @@ export async function runTikTokKeywordPass(
 
     // ── Phase 2: each tracked influencer's own feed (real-time) ─────────────
     for (const target of stop ? [] : targets) {
-      if (!(await reserve())) {
-        result.errors.push("Daily API quota reached before every influencer's feed was checked")
+      if (!(await reserve(ESTIMATED_UNITS.tiktokUserPosts))) {
+        result.errors.push("Daily API unit limit reached before every influencer's feed was checked")
         break
       }
       const feed = await fetchTikTokUserVideos(target.handle)
-      await charge(feed.apiCalls)
+      await charge(feed, ESTIMATED_UNITS.tiktokUserPosts)
       if (!feed.ok) {
         result.errors.push(`@${target.handle} feed — ${feed.error}`)
         continue
@@ -229,6 +240,7 @@ export async function runTikTokKeywordPass(
     // while it had no free deliverable slot). Slot order = publish order.
     for (const target of targets) {
       await syncDetectedPostsToCard(target.brandInfluencerId, brandId, target.trackingSince)
+      await saveGrantedPostsToDrive(target.brandInfluencerId, brandId)
     }
 
     console.log(`${LOG} brand ${brandId}: ${result.imported} imported, ${result.apiCalls} api call(s)`)

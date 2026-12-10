@@ -960,7 +960,13 @@ function InboxContent() {
   const [accountBusy, setAccountBusy] = useState(false)
   const [accountError, setAccountError] = useState<string | undefined>()
   const [stageNotification, setStageNotification] = useState<{ show: boolean; message: string; type: "error" | "success" }>({ show: false, message: "", type: "error" })
-  const [showPipelineBar, setShowPipelineBar] = useState(false)
+  const [showPipelineBar, setShowPipelineBar] = useState(true)
+  useEffect(() => {
+    if (localStorage.getItem("inbox.showPipeline") === "0") setShowPipelineBar(false)
+  }, [])
+  useEffect(() => {
+    localStorage.setItem("inbox.showPipeline", showPipelineBar ? "1" : "0")
+  }, [showPipelineBar])
   const [activeDragId, setActiveDragId] = useState<string | null>(null)
   const [showActions, setShowActions] = useState(false)
   const [deleteConversationTarget, setDeleteConversationTarget] = useState<Email | null>(null)
@@ -2296,196 +2302,179 @@ function InboxContent() {
 
       {/* ── PIPELINE BAR ── */}
       <div className="flex-shrink-0 bg-white border-b border-gray-200 shadow-sm relative">
-        {showPipelineBar ? (
-          <>
-            <div className="md:hidden flex items-center justify-between px-4 py-2 border-b border-gray-100">
-              <span className="text-sm font-medium text-gray-700">Pipeline Stages</span>
-              <button onClick={() => setShowPipelineBar(false)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
-                <IconChevronUp size={18} className="text-gray-500" />
-              </button>
-            </div>
-
-            <div className="overflow-x-auto overflow-y-hidden">
-              <div className="flex min-w-max md:min-w-0">
-                <button
-                  onClick={() => setSelectedStage("ALL")}
-                  className={`relative flex-1 min-w-[80px] md:min-w-[100px] px-3 md:px-4 py-2 md:py-3 text-center transition-all duration-200 ${
-                    selectedStage === "ALL" ? "bg-gray-700 text-white shadow-md" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                  }`}
-                >
-                  <div className="text-lg md:text-2xl font-bold">{getStageCount("ALL")}</div>
-                  <div className="text-[10px] md:text-xs font-medium flex items-center justify-center gap-1 mt-0.5 md:mt-1">
-                    <IconInbox size={12} className="md:w-4 md:h-4" />
-                    <span className="hidden sm:inline">All</span>
-                  </div>
-                </button>
-
-                {stageConfigs.map((stage, index) => {
-                  const isActive = selectedStage === stage.id
-                  const isLast = index === stageConfigs.length - 1
-                  return (
-                    <div key={stage.id} className="relative flex-1 min-w-[80px] md:min-w-[100px]">
-                      <DroppableStageTab id={stage.id} isExit={stage.id === "REJECTED"}>
-                        <button
-                          onClick={() => setSelectedStage(stage.id)}
-                          className={`w-full h-full px-3 md:px-4 py-2 md:py-3 text-center transition-all duration-200 ${
-                            isActive
-                              ? `${stage.activeBgColor} text-white shadow-md`
-                              : `${stage.bgColor} ${stage.color} hover:${stage.hoverBgColor} hover:text-white`
-                          }`}
-                        >
-                          <div className="text-lg md:text-2xl font-bold">{getStageCount(stage.id)}</div>
-                          <div className="text-[10px] md:text-xs font-medium flex items-center justify-center gap-1 mt-0.5 md:mt-1">
-                            {stage.icon}
-                            <span className="hidden sm:inline">{stage.label}</span>
-                          </div>
-                        </button>
-                      </DroppableStageTab>
-                      {!isLast && !isMobile && (
-                        <div
-                          className="absolute top-0 right-0 w-0 h-0 border-t-[40px] md:border-t-[44px] border-b-[40px] md:border-b-[44px] border-l-[12px] md:border-l-[16px] border-t-transparent border-b-transparent"
-                          style={{
-                            borderLeftColor: isActive
-                              ? stage.activeBgColor === "bg-gray-600" ? "#4b5563"
-                              : stage.activeBgColor === "bg-blue-600" ? "#2563eb"
-                              : stage.activeBgColor === "bg-purple-600" ? "#9333ea"
-                              : stage.activeBgColor === "bg-indigo-600" ? "#4f46e5"
-                              : stage.activeBgColor === "bg-orange-600" ? "#ea580c"
-                              : stage.activeBgColor === "bg-yellow-600" ? "#ca8a04"
-                              : stage.activeBgColor === "bg-teal-600" ? "#0d9488"
-                              : stage.activeBgColor === "bg-pink-600" ? "#db2777"
-                              : stage.activeBgColor === "bg-green-600" ? "#16a34a"
-                              : stage.activeBgColor === "bg-red-600" ? "#dc2626" : "#6b7280"
-                              : stage.arrowColor,
-                            right: "-12px",
-                            zIndex: 10,
-                          }}
-                        />
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-
+        <div className="flex items-center justify-between px-4 py-2">
+          <div className="flex items-center gap-3">
             <button
-              onClick={() => setShowPipelineBar(false)}
-              className="hidden md:flex absolute -right-3 top-1/2 -translate-y-1/2 bg-white border border-gray-200 rounded-full p-1.5 hover:bg-gray-50 transition-all shadow-md z-20"
+              onClick={() => setShowPipelineBar((v) => !v)}
+              data-tour="inbox-pipeline-toggle"
+              className="flex items-center gap-2 text-xs text-gray-600 hover:text-gray-900 transition-colors"
             >
-              <IconChevronUp size={14} className="text-gray-500" />
+              <IconLayoutSidebar size={14} />
+              <span>{showPipelineBar ? "Hide Pipeline" : "Show Pipeline"}</span>
+              {showPipelineBar ? <IconChevronUp size={12} /> : <IconChevronDown size={12} />}
             </button>
-          </>
-        ) : (
-          <div className="flex items-center justify-between px-4 py-2">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setShowPipelineBar(true)}
-                data-tour="inbox-pipeline-toggle"
-                className="flex items-center gap-2 text-xs text-gray-600 hover:text-gray-900 transition-colors"
-              >
-                <IconLayoutSidebar size={14} />
-                <span>Show Pipeline</span>
-                <IconChevronDown size={12} />
-              </button>
-              <div className="h-4 w-px bg-gray-200" />
-              <div className="flex items-center gap-2 text-xs text-gray-500">
-                <IconInbox size={12} />
-                <span>{getStageCount("ALL")} total</span>
-              </div>
+            <div className="h-4 w-px bg-gray-200" />
+            <div className="flex items-center gap-2 text-xs text-gray-500">
+              <IconInbox size={12} />
+              <span>{getStageCount("ALL")} total</span>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <div
-                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium border transition-all ${
-                    isGmailReady
-                      ? "bg-green-50 border-green-200 text-green-700 cursor-pointer hover:bg-green-100"
-                      : gmailSyncState === "not_connected"
-                      ? "bg-yellow-50 border-yellow-200 text-yellow-700 cursor-pointer hover:bg-yellow-100"
-                      : isGmailLoading
-                      ? "bg-gray-50 border-gray-200 text-gray-400"
-                      : "bg-red-50 border-red-200 text-red-500"
-                  }`}
-                  onClick={
-                    isGmailReady
-                      ? () => setOpenAccountMenu(p => (p === "gmail" ? null : "gmail"))
-                      : gmailSyncState === "not_connected"
-                      ? handleConnectGmail
-                      : undefined
-                  }
-                >
-                  <IconBrandGmail size={11} />
-                  {isGmailReady ? (
-                    <>
-                      {/* The selected address, when we know it — the chip is the
-                          account control, so it should say which account. */}
-                      <span>{selectedAccount("gmail")?.email || "Gmail"}</span>
-                      <IconChevronDown size={10} />
-                    </>
-                  ) : (
-                    <span>{gmailSyncState === "not_connected" ? "Connect Gmail" : gmailSyncState === "connecting" ? "Waiting for sign-in…" : isGmailLoading ? "Gmail…" : "Gmail error"}</span>
-                  )}
-                </div>
-                {openAccountMenu === "gmail" && (
-                  <AccountMenu
-                    provider="gmail"
-                    accounts={accountsFor("gmail")}
-                    busy={accountBusy}
-                    error={accountError}
-                    onSelect={switchAccount}
-                    onRemove={setRemoveAccount}
-                    onConnectAnother={handleConnectGmail}
-                    onClose={() => setOpenAccountMenu(null)}
-                  />
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <div
+                className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium border transition-all ${
+                  isGmailReady
+                    ? "bg-green-50 border-green-200 text-green-700 cursor-pointer hover:bg-green-100"
+                    : gmailSyncState === "not_connected"
+                    ? "bg-yellow-50 border-yellow-200 text-yellow-700 cursor-pointer hover:bg-yellow-100"
+                    : isGmailLoading
+                    ? "bg-gray-50 border-gray-200 text-gray-400"
+                    : "bg-red-50 border-red-200 text-red-500"
+                }`}
+                onClick={
+                  isGmailReady
+                    ? () => setOpenAccountMenu(p => (p === "gmail" ? null : "gmail"))
+                    : gmailSyncState === "not_connected"
+                    ? handleConnectGmail
+                    : undefined
+                }
+              >
+                <IconBrandGmail size={11} />
+                {isGmailReady ? (
+                  <>
+                    {/* The selected address, when we know it — the chip is the
+                        account control, so it should say which account. */}
+                    <span>{selectedAccount("gmail")?.email || "Gmail"}</span>
+                    <IconChevronDown size={10} />
+                  </>
+                ) : (
+                  <span>{gmailSyncState === "not_connected" ? "Connect Gmail" : gmailSyncState === "connecting" ? "Waiting for sign-in…" : isGmailLoading ? "Gmail…" : "Gmail error"}</span>
                 )}
               </div>
-              <div className="relative">
-                <div
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium border transition-all ${
-                    isOutlookReady
-                      ? "bg-blue-50 border-blue-200 text-blue-700 cursor-pointer hover:bg-blue-100"
-                      : outlookSyncState === "not_connected"
-                      ? "bg-yellow-50 border-yellow-200 text-yellow-700 cursor-pointer hover:bg-yellow-100"
-                      : isOutlookLoading
-                      ? "bg-gray-50 border-gray-200 text-gray-400"
-                      : "bg-red-50 border-red-200 text-red-500"
-                  }`}
-                  onClick={
-                    isOutlookReady
-                      ? () => setOpenAccountMenu(p => (p === "outlook" ? null : "outlook"))
-                      : outlookSyncState === "not_connected"
-                      ? handleConnectOutlook
-                      : undefined
-                  }
-                >
-                  <OutlookIcon size={11} />
-                  {isOutlookReady ? (
-                    <>
-                      <span>{selectedAccount("outlook")?.email || "Outlook"}</span>
-                      <IconChevronDown size={10} />
-                    </>
-                  ) : (
-                    <span>{outlookSyncState === "not_connected" ? "Connect Outlook" : outlookSyncState === "connecting" ? "Waiting for sign-in…" : isOutlookLoading ? "Outlook…" : "Outlook error"}</span>
-                  )}
-                </div>
-                {openAccountMenu === "outlook" && (
-                  <AccountMenu
-                    provider="outlook"
-                    accounts={accountsFor("outlook")}
-                    busy={accountBusy}
-                    error={accountError}
-                    onSelect={switchAccount}
-                    onRemove={setRemoveAccount}
-                    onConnectAnother={handleConnectOutlook}
-                    onClose={() => setOpenAccountMenu(null)}
-                  />
+              {openAccountMenu === "gmail" && (
+                <AccountMenu
+                  provider="gmail"
+                  accounts={accountsFor("gmail")}
+                  busy={accountBusy}
+                  error={accountError}
+                  onSelect={switchAccount}
+                  onRemove={setRemoveAccount}
+                  onConnectAnother={handleConnectGmail}
+                  onClose={() => setOpenAccountMenu(null)}
+                />
+              )}
+            </div>
+            <div className="relative">
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium border transition-all ${
+                  isOutlookReady
+                    ? "bg-blue-50 border-blue-200 text-blue-700 cursor-pointer hover:bg-blue-100"
+                    : outlookSyncState === "not_connected"
+                    ? "bg-yellow-50 border-yellow-200 text-yellow-700 cursor-pointer hover:bg-yellow-100"
+                    : isOutlookLoading
+                    ? "bg-gray-50 border-gray-200 text-gray-400"
+                    : "bg-red-50 border-red-200 text-red-500"
+                }`}
+                onClick={
+                  isOutlookReady
+                    ? () => setOpenAccountMenu(p => (p === "outlook" ? null : "outlook"))
+                    : outlookSyncState === "not_connected"
+                    ? handleConnectOutlook
+                    : undefined
+                }
+              >
+                <OutlookIcon size={11} />
+                {isOutlookReady ? (
+                  <>
+                    <span>{selectedAccount("outlook")?.email || "Outlook"}</span>
+                    <IconChevronDown size={10} />
+                  </>
+                ) : (
+                  <span>{outlookSyncState === "not_connected" ? "Connect Outlook" : outlookSyncState === "connecting" ? "Waiting for sign-in…" : isOutlookLoading ? "Outlook…" : "Outlook error"}</span>
                 )}
               </div>
-              <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="hidden sm:inline">Current:</span>
-                <span className="font-medium text-gray-700">
-                  {selectedStage === "ALL" ? "All Messages" : currentStageConfig?.label}
-                </span>
-              </div>
+              {openAccountMenu === "outlook" && (
+                <AccountMenu
+                  provider="outlook"
+                  accounts={accountsFor("outlook")}
+                  busy={accountBusy}
+                  error={accountError}
+                  onSelect={switchAccount}
+                  onRemove={setRemoveAccount}
+                  onConnectAnother={handleConnectOutlook}
+                  onClose={() => setOpenAccountMenu(null)}
+                />
+              )}
+            </div>
+            <div className="flex items-center gap-2 text-xs text-gray-500">
+              <span className="hidden sm:inline">Current:</span>
+              <span className="font-medium text-gray-700">
+                {selectedStage === "ALL" ? "All Messages" : currentStageConfig?.label}
+              </span>
+            </div>
+          </div>
+        </div>
+        {showPipelineBar && (
+          <div className="overflow-x-auto overflow-y-hidden border-t border-gray-100">
+            <div className="flex min-w-max md:min-w-0">
+              <button
+                onClick={() => setSelectedStage("ALL")}
+                className={`relative flex-1 min-w-[80px] md:min-w-[100px] px-3 md:px-4 py-2 md:py-3 text-center transition-all duration-200 ${
+                  selectedStage === "ALL" ? "bg-gray-700 text-white shadow-md" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                }`}
+              >
+                <div className="text-lg md:text-2xl font-bold">{getStageCount("ALL")}</div>
+                <div className="text-[10px] md:text-xs font-medium flex items-center justify-center gap-1 mt-0.5 md:mt-1">
+                  <IconInbox size={12} className="md:w-4 md:h-4" />
+                  <span className="hidden sm:inline">All</span>
+                </div>
+              </button>
+
+              {stageConfigs.map((stage, index) => {
+                const isActive = selectedStage === stage.id
+                const isLast = index === stageConfigs.length - 1
+                return (
+                  <div key={stage.id} className="relative flex-1 min-w-[80px] md:min-w-[100px]">
+                    <DroppableStageTab id={stage.id} isExit={stage.id === "REJECTED"}>
+                      <button
+                        onClick={() => setSelectedStage(stage.id)}
+                        className={`w-full h-full px-3 md:px-4 py-2 md:py-3 text-center transition-all duration-200 ${
+                          isActive
+                            ? `${stage.activeBgColor} text-white shadow-md`
+                            : `${stage.bgColor} ${stage.color} hover:${stage.hoverBgColor} hover:text-white`
+                        }`}
+                      >
+                        <div className="text-lg md:text-2xl font-bold">{getStageCount(stage.id)}</div>
+                        <div className="text-[10px] md:text-xs font-medium flex items-center justify-center gap-1 mt-0.5 md:mt-1">
+                          {stage.icon}
+                          <span className="hidden sm:inline">{stage.label}</span>
+                        </div>
+                      </button>
+                    </DroppableStageTab>
+                    {!isLast && !isMobile && (
+                      <div
+                        className="absolute top-0 right-0 w-0 h-0 border-t-[40px] md:border-t-[44px] border-b-[40px] md:border-b-[44px] border-l-[12px] md:border-l-[16px] border-t-transparent border-b-transparent"
+                        style={{
+                          borderLeftColor: isActive
+                            ? stage.activeBgColor === "bg-gray-600" ? "#4b5563"
+                            : stage.activeBgColor === "bg-blue-600" ? "#2563eb"
+                            : stage.activeBgColor === "bg-purple-600" ? "#9333ea"
+                            : stage.activeBgColor === "bg-indigo-600" ? "#4f46e5"
+                            : stage.activeBgColor === "bg-orange-600" ? "#ea580c"
+                            : stage.activeBgColor === "bg-yellow-600" ? "#ca8a04"
+                            : stage.activeBgColor === "bg-teal-600" ? "#0d9488"
+                            : stage.activeBgColor === "bg-pink-600" ? "#db2777"
+                            : stage.activeBgColor === "bg-green-600" ? "#16a34a"
+                            : stage.activeBgColor === "bg-red-600" ? "#dc2626" : "#6b7280"
+                            : stage.arrowColor,
+                          right: "-12px",
+                          zIndex: 10,
+                        }}
+                      />
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </div>
         )}
@@ -2547,6 +2536,13 @@ function InboxContent() {
               <p className="text-[10px] text-gray-400 flex items-center gap-1">
                 <IconLock size={10} />
                 Only asked once • Read &amp; send access
+              </p>
+              <p className="text-[10px] text-gray-400 max-w-[220px] leading-relaxed">
+                Instroom uses your email only to show and send your influencer conversations. See our{" "}
+                <a href="/privacy#s2" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-600">
+                  Privacy Policy
+                </a>
+                .
               </p>
             </div>
           ) : emails.length === 0 && gmailSyncState === "error" && outlookSyncState !== "connected" ? (

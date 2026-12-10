@@ -5,8 +5,8 @@ import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { checkBrandAccess } from "@/lib/brand-access"
 import { hasBrandCapability } from "@/lib/permissions"
 import { isAddonActive } from "@/lib/post-tracker/addon"
-import { consumeApiQuota } from "@/lib/post-tracker/quota"
-import { fetchPostByUrl, isEnsembleConfigured, parsePostUrl } from "@/lib/ensembledata"
+import { ESTIMATED_UNITS, consumeApiQuota, settleApiQuota } from "@/lib/post-tracker/quota"
+import { fetchPostByUrl, isScrapeCreatorsConfigured, parsePostUrl } from "@/lib/scrapecreators"
 import { getDeliverables, deliverablePostUrl } from "@/lib/deliverables"
 
 // POST /api/post-tracker/metrics
@@ -21,8 +21,8 @@ import { getDeliverables, deliverablePostUrl } from "@/lib/deliverables"
 // posts. Automatic Post Detection writes the same three fields itself when it
 // moves a card (lib/post-tracker/monitor.ts).
 //
-// Same gates as detection: the Post Tracker Add-on, a configured EnsembleData
-// token, and the brand's daily API quota (one request per link). A metric the
+// Same gates as detection: the Post Tracker Add-on, a configured Scrape
+// Creators key, and the brand's daily credit limit (1 credit per link). A metric the
 // provider does not return is left as stored rather than zeroed.
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -52,8 +52,8 @@ export async function POST(req: NextRequest) {
     if (!(await isAddonActive(brandId))) {
       return NextResponse.json({ skipped: true, reason: "addon", addonRequired: true })
     }
-    if (!isEnsembleConfigured()) {
-      console.error(`${LOG} EnsembleData token missing — set ENSEMBLEDATA_TOKEN or ENSEMBLE_TOKEN`)
+    if (!isScrapeCreatorsConfigured()) {
+      console.error(`${LOG} Scrape Creators key missing — set SCRAPECREATORS_API_KEY`)
       return NextResponse.json({ skipped: true, reason: "not-configured" })
     }
 
@@ -99,12 +99,14 @@ export async function POST(req: NextRequest) {
     const add = (total: number | null, v: number | null) => (v == null ? total : (total ?? 0) + v)
 
     for (const link of links) {
-      if (!(await consumeApiQuota(brandId, 1))) {
-        errors.push("Daily API quota reached")
+      // Instagram post details and TikTok video info are both 1 credit.
+      const estimate = ESTIMATED_UNITS.instagramPostDetails
+      if (!(await consumeApiQuota(brandId, estimate))) {
+        errors.push("Daily API unit limit reached")
         break
       }
       const res = await fetchPostByUrl(link)
-      if (res.apiCalls > 1) await consumeApiQuota(brandId, res.apiCalls - 1)
+      await settleApiQuota(brandId, estimate, res)
       if (!res.ok) {
         console.warn(`${LOG} ${biId} ${link}: ${res.error}`)
         errors.push(res.error)

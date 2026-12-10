@@ -51,6 +51,7 @@ import { StageDropdown, type StageOption } from "@/components/shared/stage-dropd
 import { StageActionButton } from "@/components/shared/stage-action-button"
 import { InfoTooltip } from "@/components/shared/anchored-tooltip"
 import AutoPostDetectionCard from "./AutoPostDetection"
+import { CAMPAIGN_TYPES, CampaignBadge } from "./campaign-types"
 import { readDroppedPostUrl, type DetectedPost } from "./DetectedPostsList"
 import { fetchCached } from "@/lib/data-cache"
 import { useSubscriptionGate } from "@/hooks/useSubscriptionGate"
@@ -248,23 +249,6 @@ const NEXT_STAGE: Record<ClosedColumn, ClosedColumn | null> = {
   // no quick-advance button here — the dropdown and drag are the way out.
   "Issues":             null,
 }
-
-// Canonical Collaboration Type list — same ids/labels as the Pipeline board's
-// collab type modal (kanban-board.tsx COLLAB_TYPES), since this value is set
-// there and only ever displayed (read-only) here.
-const CAMPAIGN_TYPES = [
-  { value: "gifting",           label: "Gifting – No Obligation", color: "bg-purple-100 text-purple-700",  implied: "Product sent, no payment, no commission" },
-  { value: "gifting-content",   label: "Gifting with Content",    color: "bg-violet-100 text-violet-700",  implied: "Product sent, no payment, no commission, content expected" },
-  { value: "paid",              label: "Paid",                color: "bg-blue-100 text-blue-700",      implied: "Product sent + flat fee" },
-  { value: "affiliate",         label: "Affiliate – Commission Link", color: "bg-green-100 text-green-700",    implied: "Product sent + commission link" },
-  { value: "affiliate-discount", label: "Affiliate – Discount Code", color: "bg-emerald-100 text-emerald-700", implied: "Product sent + discount code" },
-  { value: "ugc",               label: "UGC",                 color: "bg-orange-100 text-orange-700",  implied: "Product sent, brand owns content, no post required" },
-  { value: "tiktok-shop",       label: "TikTok Shop",         color: "bg-pink-100 text-pink-700",      implied: "Product sent + in-app shop tagging + commission" },
-  { value: "paid-affiliate",    label: "Paid + Affiliate",    color: "bg-indigo-100 text-indigo-700",  implied: "Product sent + flat fee + commission" },
-  { value: "ugc-paid",          label: "UGC + Paid",          color: "bg-amber-100 text-amber-700",    implied: "Product sent + flat fee + brand owns content" },
-  { value: "tiktok-shop-paid",  label: "TikTok Shop + Paid",  color: "bg-rose-100 text-rose-700",      implied: "TikTok Shop + flat fee on top" },
-  { value: "ambassador",        label: "Ambassador",          color: "bg-cyan-100 text-cyan-700",      implied: "Product sent + multiple content" },
-]
 
 // Collaboration types with a paid component — only these show the
 // "Paid collab details" tab. Gifting / Affiliate / UGC / TikTok Shop don't.
@@ -533,24 +517,26 @@ function TagSelect({ label, options, selected, onChange, colorClass = "bg-[#1FAE
     </div>
   )
 }
-function CampaignBadge({ type }: { type: string | null }) {
-  const found = CAMPAIGN_TYPES.find(t => t.value === type)
-  if (!found) return <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Gifting</span>
-  return <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${found.color}`}>{found.label}</span>
-}
 const UGC_INPUT: React.CSSProperties = { width: "100%", fontSize: 12, padding: "8px 10px", borderRadius: 8, border: "1.5px solid #e5e7eb", background: "#f9fafb", color: "#111827", fontFamily: "inherit", boxSizing: "border-box", outline: "none" }
 const UGC_LABEL: React.CSSProperties = { fontSize: 10, fontWeight: 600, color: "#6b7280" }
 
-function UgcFields({ driveLink, onDriveLink, rights, onRights }: {
+// Raw Files is filled automatically once a Granted post is saved to the
+// brand's Google Drive (lib/post-tracker/raw-files.ts); it can still be typed.
+// Shown only while rights are Granted — content without rights has no raw files.
+function UgcFields({ driveLink, onDriveLink, rights, onRights, brandId, driveConnected }: {
   driveLink: string; onDriveLink: (v: string) => void; rights: string; onRights: (v: string) => void
+  brandId?: string; driveConnected: boolean | null
 }) {
   const link = driveLink.trim()
+  const granted = rights === "granted"
   return (
+    <>
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 8 }}>
+    {granted && (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <div style={UGC_LABEL}>Drive link</div>
+      <div style={UGC_LABEL}>Raw Files</div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <input value={driveLink} onChange={e => onDriveLink(e.target.value)} placeholder="Saved content link" style={UGC_INPUT} />
+        <input value={driveLink} onChange={e => onDriveLink(e.target.value)} placeholder="Link to the raw content" style={UGC_INPUT} />
         {/^https?:\/\//i.test(link) && (
           <a href={link} target="_blank" rel="noopener noreferrer" title="Open saved content" className="text-[#0F6B3E] hover:text-[#1FAE5B]">
             <IconLink size={14} />
@@ -558,6 +544,7 @@ function UgcFields({ driveLink, onDriveLink, rights, onRights }: {
         )}
       </div>
     </div>
+    )}
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={UGC_LABEL}>Usage rights</div>
       <select value={rights} onChange={e => onRights(e.target.value)} style={UGC_INPUT}>
@@ -568,6 +555,16 @@ function UgcFields({ driveLink, onDriveLink, rights, onRights }: {
       </select>
     </div>
     </div>
+    {rights === "granted" && driveConnected === false && (
+      <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 mt-1.5">
+        Connect Google Drive so granted content is saved there and Raw Files fills in automatically.{" "}
+        <a href={`/dashboard/settings/integrations${brandId ? `?brandId=${encodeURIComponent(brandId)}` : ""}`} className="font-semibold underline">Connect Drive</a>
+      </div>
+    )}
+    {rights === "granted" && driveConnected === true && !link && (
+      <div className="text-[10px] text-gray-400 mt-1">After Save Changes, the post is copied to Google Drive and Raw Files fills in automatically (reopen the card to see it).</div>
+    )}
+    </>
   )
 }
 
@@ -1107,6 +1104,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
   const [shopifySubmitting, setShopifySubmitting] = useState(false)
   const [shopifyError, setShopifyError] = useState("")
   const [shopifyOrders, setShopifyOrders] = useState<ShopifyOrderSummary[]>([])
+  // null until known — the Drive reminder only shows once it's known to be off.
+  const [driveConnected, setDriveConnected] = useState<boolean | null>(null)
   const [confirmAnotherOrder, setConfirmAnotherOrder] = useState(false)
 
   useEffect(() => {
@@ -1126,6 +1125,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
       .then(json => {
         const shopify = json?.integrations?.shopify
         setShopifyConnected(!!(shopify?.ready ?? shopify?.connected))
+        setDriveConnected(!!json?.integrations?.gdrive?.connected)
       })
       .catch(() => {})
   }, [brandId])
@@ -1819,6 +1819,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                       <UgcFields
                         driveLink={d.driveLink ?? ""} onDriveLink={v => updateDeliverable(i, { driveLink: v })}
                         rights={effectiveUsageRights(d, postData.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
+                        brandId={brandId} driveConnected={driveConnected}
                       />
                       {/* This post's own date and metrics — each deliverable is a different post. */}
                       <div className="pfr" style={{ marginTop: 8 }}>
@@ -1887,6 +1888,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                 <UgcFields
                   driveLink={postData.driveLink} onDriveLink={v => setPostData(d => ({ ...d, driveLink: v }))}
                   rights={postData.usageRights} onRights={v => setPostData(d => ({ ...d, usageRights: v }))}
+                  brandId={brandId} driveConnected={driveConnected}
                 />
               </div>
               )}
@@ -2116,6 +2118,16 @@ function PostTrackerContent() {
     () => (selectedInf ? data.find(d => d.id === selectedInf.id) ?? selectedInf : null),
     [selectedInf, data]
   )
+
+  // Deep link from the Content page: ?open=<brand influencer id> opens that
+  // influencer's drawer once the board data has it (once, so closing it sticks).
+  const openId = searchParams.get("open")
+  const openedFromLink = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openId || openedFromLink.current === openId) return
+    const target = data.find(d => d.id === openId)
+    if (target) { openedFromLink.current = openId; setSelectedInf(target) }
+  }, [openId, data])
 
   const handleMove = useCallback(async (id: string, col: ClosedColumn, opts?: { resetWorkflow?: boolean; issueNote?: string }) => {
     if (!canApprove) {

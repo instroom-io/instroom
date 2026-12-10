@@ -41,7 +41,21 @@ Verified on staging with brand account `awesomemaps`: `itinerarybylil` and
   `pollInfluencer`) is disabled by `CAPTION_DETECTION_ENABLED = false` in `monitor.ts` — kept, not
   deleted. The card's hashtag/mention inputs are hidden. TikTok got its own keyword pass on
   2026-10-22 (below).
-- Media archive: **Cloudinary**, not Google Drive.
+- Media archive: **Cloudinary**, not Google Drive. (2026-12-07: brands can now connect their own Google
+  Drive in Settings → Integrations; videos and photos then go to `<brand's folder>/@<handle>/` (by handle only since 2026-12-08) in that Drive,
+  with Cloudinary as the fallback. See `lib/google-drive.ts`.)
+  2026-12-08: only posts whose deliverable usage rights are **Granted** go to Drive; anything else
+  stays in Cloudinary only. When rights are set to Granted later (Save Changes), the post is copied
+  to Drive then (from the Cloudinary copy, or refetched for 1 credit) and the deliverable's
+  **Raw Files** field (formerly "Drive link") is filled with the Drive link. See `lib/post-tracker/raw-files.ts`.
+- Instagram search (2026-12-08): besides the brand grid, Tagged tab and influencer feeds, each
+  Instagram pass searches the brand's hashtags (`detection_hashtags`, max 3, 1 credit each) and the
+  brand keyword (`tiktok_keyword`, shared with TikTok) via Scrape Creators' Google-indexed
+  hashtag / reel search (last month, best-effort). Results are matched to tracked influencers by handle.
+- Drive folder (2026-12-08): the brand owner can pick the save folder (Settings → Integrations → Google Drive →
+  Choose folder) in Google Picker, which grants the drive.file app access to it. Saved as `folderId`/`folderName`/`folderPicked`
+  in the `gdrive` IntegrationConnection config and kept on reconnect. Needs `GOOGLE_PICKER_API_KEY` (browser API key,
+  Picker API enabled). Route: `app/api/drive/folder/route.ts`.
 - Daily digest email recipients: **brand owner + members** (not built yet).
 - Schedule: superseded on 2026-10-22 by per-platform daily times + an InterServer cron (below).
 
@@ -104,9 +118,71 @@ to Posted cards as well as Delivered.
   Verified authenticating on staging (staging still runs the old code until this is pushed).
 - Testing quota raised via `POST_TRACKER_DAILY_API_LIMIT` / `POST_TRACKER_DAILY_POST_LIMIT` (100 locally).
 
+## 2026-11-09 — Instagram tagged-posts endpoint is gone
+
+EnsembleData dropped `/instagram/user/tagged-posts`: it is no longer in its OpenAPI spec
+(`https://ensembledata.com/apis/openapi.json`) and answers `{"data": null}` for every account
+(checked for `awesomemaps` and Nike). The pass reported "success, 0 found", so nothing looked wrong
+while posts were missed (e.g. `daisylister`'s collab `DfXozlZoH94`). Steps 2 above are replaced:
+
+1. **Brand grid** — `/instagram/user/posts` on the brand account, newest 12
+   (`fetchBrandCollabPosts`). Posts owned by another account are collabs and match by author.
+2. **Influencer feeds (fallback)** — for tracked influencers not matched on the grid, their own
+   newest 6 posts (`fetchInfluencerBrandPosts`). A post counts when the brand is in
+   `edge_media_to_tagged_user` / `usertags` (photo tag), in `coauthor_producers` (collab), or
+   @mentioned in the caption, and it was published after the ship date. Influencers are read least
+   recently checked first (`PostDetectionSetting.last_synced_at`) while the daily request quota
+   lasts (1 request is kept for a details call); the rest wait for the next pass.
+3. Known posts never stop a scan: since October 2026 Instagram feeds may not be in date order
+   (EnsembleData docs).
+4. `data: null` from `/instagram/user/posts` is reported as an error, not as an empty feed.
+5. **Cost**: `/instagram/user/posts` bills **1 unit per post returned** (12 for the grid, 6 per
+   influencer, + a 3-unit handle lookup the first time per server process).
+6. **The daily API limit counts EnsembleData units**, not requests (`lib/post-tracker/quota.ts`).
+   Each request reserves an estimate (`ESTIMATED_UNITS`, from the published pricing) and is then
+   settled to the real `units_charged` header (`settleApiQuota`; refunds when it cost less).
+   Default limit 200 units per brand per day (`POST_TRACKER_DAILY_API_LIMIT`). The card shows
+   "API usage: x / y units". Same for TikTok passes and the metrics refresh (2 units per link).
+7. **"Check now" in an influencer's profile checks only that influencer, on their own platform**
+   (`biId` → `runMonitoringPass({ brandInfluencerId })`). TikTok: keyword search + their feed
+   (≈ 4 units). Instagram: brand grid + their own feed (≈ 21 units). The grid stays because
+   influencer feeds are not in date order: @mollyheywoodmuir's collab DfPRu3Xpfg3 (2 Nov) was 8th
+   of her 12 newest posts but 2nd on @awesomemaps' grid. The daily scheduled run still checks the
+   whole brand on both platforms. The message names the influencer, platform and units spent.
+
+## 2026-11-18 — Provider switched to Scrape Creators
+
+EnsembleData billed per post returned, which was too expensive. Detection and the metrics refresh now
+use **Scrape Creators** (`lib/scrapecreators.ts`, env `SCRAPECREATORS_API_KEY`, header `x-api-key`),
+which bills **1 credit per request** regardless of how many posts come back. `lib/ensembledata.ts`
+is kept, unused, so the switch can be reverted by changing the imports back.
+
+| Use | Endpoint | Returns |
+|---|---|---|
+| Brand grid (collabs) / influencer feed | `/v2/instagram/user/posts?handle=` | 12 posts, by **handle** (no id lookup) |
+| Brand Tagged tab (photo tags) | `/v1/instagram/user/tagged-posts?user_id=` | 10 posts |
+| Handle → numeric id (once, saved as `instagram_user_id`) | `/v1/instagram/profile?handle=&trim=true` | |
+| Post details + media / metrics by link | `/v1/instagram/post?url=` | `data.xdt_shortcode_media` (`XDTGraphVideo`…) |
+| TikTok keyword search | `/v1/tiktok/search/keyword?date_posted=this-week&sort_by=date-posted` | ~30 videos; fuzzy, no exact match |
+| TikTok influencer feed | `/v3/tiktok/profile/videos?handle=&sort_by=latest` | ~10 videos |
+| TikTok metrics by link | `/v2/tiktok/video?url=` | `aweme_detail` |
+
+- The **Tagged tab is back** (Scrape Creators' endpoint works), so the Instagram pass is: brand grid
+  + Tagged tab (2 credits), then each influencer's own feed (1 credit, 12 posts) only for influencers
+  not found there — that fallback now only matters for caption-only @mentions.
+- Credits charged come from `credits_charged` in the response body; `ESTIMATED_UNITS` are all 1.
+  The card says "credits" instead of "units".
+- Live-checked 2026-11-18 (`awesomemaps`): grid found the 10 collabs, Tagged tab added
+  `reinventingklara` and `yourfriendangela_` (photo tags, not on the grid); post details, TikTok link
+  metrics and keyword search all parsed. **Carousel (sidecar) media is not live-tested yet.**
+- Locally the first connection to the API often takes > 10 s (Node's connect timeout); the client
+  retries unbilled connection failures, as the EnsembleData client did.
+- Errors: 402 = out of credits, 404 = private/missing profile; `success: false` is treated as an error.
+
 ## Next
 
 1. Push to staging (needs a teammate with access to the deploying GitHub account; merge into the
-   team's latest code, which has the research-SOP migrations). Add `ENSEMBLEDATA_TOKEN` in Vercel.
+   team's latest code, which has the research-SOP migrations). Add `SCRAPECREATORS_API_KEY` in Vercel
+   and top up Scrape Creators credits (the account had ~44 left on 2026-11-18).
 2. Daily digest email (`emails/post-digest.tsx`) to brand owner + members.
 3. Cloudinary keys in `.env` (media archive + influencer avatars).
