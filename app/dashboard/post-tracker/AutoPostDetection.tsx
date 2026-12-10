@@ -577,6 +577,12 @@ export default function AutoPostDetectionCard({
               {/* Automatic runs come from an external cron (InterServer
                   DirectAdmin, every ~15 min) calling /api/cron/post-detection,
                   which runs each platform at the brand's daily time above. */}
+              {enabled && !hasMonitoringInput && !hashtags.trim() && (
+                <div className="rounded-lg bg-[#fff8e1] border border-[#f5e2b0] px-3 py-2 text-[11px] font-medium text-[#854F0B]">
+                  Detection has nothing to watch. Add your brand account or a hashtag.
+                </div>
+              )}
+
               {enabled && (
                 <div className="text-[10px] text-gray-400">
                   Runs automatically at the daily times above. Use &ldquo;Check now&rdquo; to look for new posts right away.

@@ -54,6 +54,8 @@ export async function sendNotification({
     influencer_reply: true,
     stage_change:     false,
     deal_agreed:      true,
+    post_detected:    true,
+    content_approved: true,
     // Critical account/financial notifications — not gated by activity-feed
     // preferences (NotificationPreference has no column for them), always on.
     refund_approved:  true,

@@ -27,7 +27,7 @@ function useToast() {
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface NotifItem {
-  apiKey: "influencer_reply" | "stage_change" | "deal_agreed" | null
+  apiKey: "influencer_reply" | "stage_change" | "deal_agreed" | "post_detected" | "content_approved" | null
   title:  string
   desc:   string
   on:     boolean
@@ -68,15 +68,15 @@ const DEFAULT_GROUPS: NotifGroup[] = [
     group: "Post Tracker",
     items: [
       {
-        apiKey: null,
+        apiKey: "post_detected",
         title:  "Post detected",
-        desc:   "When a new post is auto-tracked via hashtag or mention",
+        desc:   "When an influencer's post is detected or added to the Post Tracker",
         on:     true,
       },
       {
         apiKey: null,
         title:  "Post overdue alert",
-        desc:   "14 days after delivery with no post detected",
+        desc:   "10 days after delivery with no post detected",
         on:     true,
       },
       {
@@ -97,7 +97,7 @@ const DEFAULT_GROUPS: NotifGroup[] = [
         on:     true,
       },
       {
-        apiKey: null,
+        apiKey: "content_approved",
         title:  "Content approved",
         desc:   "When a script or content submission is approved",
         on:     true,

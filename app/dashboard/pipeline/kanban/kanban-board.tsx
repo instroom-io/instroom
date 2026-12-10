@@ -71,6 +71,8 @@ import { PAID_COLLAB_TYPES } from "@/components/pipeline/post-tracker-readonly-t
 /** Commission-based types; the hand-over asks for the rate. */
 const COMMISSION_COLLAB_TYPES = new Set(["affiliate", "affiliate-discount", "paid-affiliate", "tiktok-shop", "tiktok-shop-paid"])
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
+import { declineBucket } from "@/lib/decline-reasons"
+import { ConfirmationDialog } from "@/components/table-sheet/modals"
 import {
   allowedTransitions,
   isTerminalStage,
@@ -267,8 +269,7 @@ const COLUMN_INFO: Record<string, { short: string; move?: string; terminal?: boo
     terminal: true,
   },
   "Not Interested": {
-    short: "Collaboration didn't happen. Moving here requires a reason: Hard pass (don't contact again) or Soft pass (follow up next campaign).",
-    terminal: true,
+    short: "Collaboration didn't happen. Moving here requires a reason: Hard pass (don't contact again) or Soft pass (follow up next campaign). You can move a creator back to For Outreach if things change; Hard passes ask you to confirm first.",
   },
 }
 
@@ -332,6 +333,9 @@ const matchesColumnStatus = (pipelineStatus: string, columnStatus: string) =>
  */
 const getStatusTitle = (status: string) =>
   columns.find((c) => c.status === status)?.title ?? status
+
+const isHardPass = (inf: PipelineInfluencer) =>
+  inf.pipelineStatus === "Not Interested" && declineBucket(inf.niReason) === "hard"
 
 const getStatusColor = (status: string) => {
   const col = columns.find((c) => c.status === status)
@@ -1186,6 +1190,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // a success. Same split the Post Tracker and Influencer List docks use:
   // green by default, red for an actual failure.
   const [toastType,            setToastType]            = useState<"success" | "error">("success")
+  const [hardPassConfirm,      setHardPassConfirm]      = useState<{ rows: PipelineInfluencer[]; proceed: () => void } | null>(null)
   const [activeId,             setActiveId]             = useState<string | null>(null)
   const [sidebarOpen,          setSidebarOpen]          = useState(false)
   const [selectedPartner,      setSelectedPartner]      = useState<Partner | null>(null)
@@ -1474,7 +1479,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
 
   const handleDragStart = (event: DragStartEvent) => setActiveId(event.active.id as string)
 
-  const handleDragEnd = async (event: DragEndEvent) => {
+  const handleDragEnd = async (event: DragEndEvent, confirmed = false) => {
     const { active, over } = event
     setActiveId(null)
     if (!over) return
@@ -1494,6 +1499,11 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     // An "In Post Tracker" card is drawn under Deal Agreed, so dropping it back
     // on that column is a drop onto its own column — nothing to move.
     if (dragged.pipelineStatus === "For Order Creation" && newStatus === "Deal Agreed") return
+
+    if (!confirmed && isHardPass(dragged)) {
+      setHardPassConfirm({ rows: [dragged], proceed: () => void handleDragEnd(event, true) })
+      return
+    }
 
     // Hand-over to Post Tracker — checked BEFORE the transition rule, which
     // would refuse it: "For Order Creation" is deliberately not a selectable
@@ -1544,9 +1554,14 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   const handleNiCancel = () => { setNiModalInfluencer(null); setPendingNiId(null) }
 
   // ── Status update from card buttons / list dropdown ───────────────────────
-  const handleStatusUpdate = useCallback(async (id: string, newStatus: string) => {
+  const handleStatusUpdate = useCallback(async (id: string, newStatus: string, confirmed = false): Promise<void> => {
     if (!canApprove) {
       toast("Only Owners and Managers can approve influencers", 2500, "error")
+      return
+    }
+    const moving = data.find((i) => i.id === id)
+    if (!confirmed && moving && newStatus !== moving.pipelineStatus && isHardPass(moving)) {
+      setHardPassConfirm({ rows: [moving], proceed: () => void handleStatusUpdateRef.current(id, newStatus, true) })
       return
     }
     // ── Hand-over to Post Tracker ─────────────────────────────────────────
@@ -1588,6 +1603,8 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     const influencer = data.find((i) => i.id === id)
     scheduleMove([{ id, newStatus, name: influencer?.influencer }], `${influencer?.influencer ?? "Influencer"} moved to ${getStatusTitle(newStatus)}`)
   }, [data, canApprove, toast, scheduleMove])
+  const handleStatusUpdateRef = useRef(handleStatusUpdate)
+  useEffect(() => { handleStatusUpdateRef.current = handleStatusUpdate }, [handleStatusUpdate])
 
   // ── Bulk selection helpers ────────────────────────────────────────────────
   const clearSelection = () => setSelectedIds(new Set())
@@ -1617,8 +1634,9 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // Two at a time leaves a connection free for whatever the user does next.
   const runBulkUpdate = async (
     newStatus: string,
-    extra?: { niReason?: string; declineNotes?: string; collaborationType?: string; campaignDeliverables?: string[] }
-  ) => {
+    extra?: { niReason?: string; declineNotes?: string; collaborationType?: string; campaignDeliverables?: string[] },
+    confirmed = false
+  ): Promise<void> => {
     const selected = data.filter((d) => selectedIds.has(d.id))
 
     // The hand-over into Post Tracker, which is sent as "Deal Agreed" plus a
@@ -1645,6 +1663,12 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     // Named for where the rows actually land, so the toast does not report a
     // hand-over as a move to "Deal Agreed".
     const stageTitle = isHandover ? "Post Tracker" : getStatusTitle(newStatus)
+
+    const hardPasses = targets.filter(isHardPass)
+    if (!confirmed && hardPasses.length > 0) {
+      setHardPassConfirm({ rows: hardPasses, proceed: () => void runBulkUpdate(newStatus, extra, true) })
+      return
+    }
 
     if (targets.length === 0) {
       toast(`Nothing to move — the selected influencers are already in ${stageTitle} or can't be moved`, 3500, "error")
@@ -1857,6 +1881,20 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
         <StaleDataNotice message={error ?? ""} onRetry={() => refetch()} />
       )}
 
+      {/* Above the profile panel (z-500). */}
+      <div className="relative z-[600]">
+      <ConfirmationDialog
+        isOpen={hardPassConfirm !== null}
+        onClose={() => setHardPassConfirm(null)}
+        onConfirm={() => { const p = hardPassConfirm?.proceed; setHardPassConfirm(null); p?.() }}
+        variant="warning"
+        title={hardPassConfirm?.rows.length === 1 ? "This creator was a Hard pass" : `${hardPassConfirm?.rows.length ?? 0} of these creators were a Hard pass`}
+        message={hardPassConfirm?.rows.length === 1
+          ? `${hardPassConfirm.rows[0].influencer} was declined as "${hardPassConfirm.rows[0].niReason}", which means don't contact again. Move them out of Not Interested anyway?`
+          : "A Hard pass means don't contact again. Move them out of Not Interested anyway?"}
+        confirmText="Move anyway"
+      />
+      </div>
       {niModalInfluencer && (
         <DeclineModal name={niModalInfluencer.influencer} handle={niModalInfluencer.instagramHandle} profileImageUrl={niModalInfluencer.profileImageUrl} onConfirm={handleNiConfirm} onCancel={handleNiCancel} />
       )}

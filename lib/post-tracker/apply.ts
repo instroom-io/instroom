@@ -26,7 +26,8 @@ import "server-only"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, contentReviewed, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { notifyPostLanded } from "./notify"
 import { logStageMove, brandOwnerId } from "@/lib/stage-history"
 
 const LOG = "[post-detection]"
@@ -166,6 +167,7 @@ export async function recordPostOnInfluencer(
   if (openIndex >= 0) {
     const next = deliverables.map((d) => ({ ...d }))
     next[openIndex] = { ...next[openIndex], ...postFields }
+    if (next[openIndex].contentStatus !== "approved") next[openIndex].contentStatus = "pending"
     details.paidCollab = { ...(details.paidCollab as Record<string, unknown>), deliverables: next }
     filled = true
   } else {
@@ -229,6 +231,7 @@ export async function recordPostOnInfluencer(
     details.closedStatus = "Posted"
     details.completed = false
   }
+  if (!contentReviewed(details.paidCollab)) details.needsReview = true
   data.product_details = JSON.stringify(details)
 
   if (!(await writeCard(brandInfluencerId, brandId, current.updated_at, data, post))) return "changed-concurrently"
@@ -250,6 +253,7 @@ export async function recordPostOnInfluencer(
     }
   }
   console.log(`${LOG} ${brandInfluencerId}: ${outcome} from ${post.postUrl}`)
+  await notifyPostLanded(brandId, brandInfluencerId, { detected: true, postUrl: post.postUrl })
   return outcome
 }
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { prisma } from "@/lib/prisma"
+import { isOnboardingComplete } from "@/lib/onboarding-status"
 import { safeRedirectPath } from "@/lib/safe-redirect"
 
 // Where a successful OAuth sign-in lands.
@@ -28,19 +28,13 @@ export async function GET(req: NextRequest) {
       if (target) return NextResponse.redirect(new URL(target, req.url))
     }
 
-    const onboarding = await prisma.onboarding.findFirst({
-      where: {
-        user: { email: session.user.email },
-      },
-    })
-
-    const isComplete = !!onboarding?.completed_at
+    const isComplete = await isOnboardingComplete({ email: session.user.email })
 
     return NextResponse.redirect(
       new URL(isComplete ? "/dashboard/manage-influencers" : "/onboarding", req.url)
     )
   } catch (error) {
     console.error("Auth redirect error:", error)
-    return NextResponse.redirect(new URL("/onboarding", req.url))
+    return NextResponse.redirect(new URL("/dashboard", req.url))
   }
 }

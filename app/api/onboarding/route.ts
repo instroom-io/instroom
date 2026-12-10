@@ -2,6 +2,7 @@ import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
+import { isOnboardingComplete } from "@/lib/onboarding-status"
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,11 +15,12 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    const onboarding = await prisma.onboarding.findUnique({
-      where: { user_id: session.user.id },
-    })
+    const [onboarding, complete] = await Promise.all([
+      prisma.onboarding.findUnique({ where: { user_id: session.user.id } }),
+      isOnboardingComplete({ id: session.user.id }),
+    ])
 
-    if (!onboarding) {
+    if (!onboarding && !complete) {
       return NextResponse.json(
         { error: "Onboarding record not found" },
         { status: 404 }
@@ -26,7 +28,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { onboarding },
+      { onboarding: { ...onboarding, completed_at: onboarding?.completed_at ?? (complete ? new Date() : null) } },
       { status: 200 }
     )
   } catch (error) {

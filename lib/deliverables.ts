@@ -62,6 +62,11 @@ export function blankDeliverable(id: number, name = ""): CampaignDeliverable {
   }
 }
 
+export function contentReviewed(paidCollab: unknown): boolean {
+  const list = getDeliverables(paidCollab)
+  return list.length > 0 && list.every((d) => ["approved", "revision_requested", "n_a"].includes(d.contentStatus))
+}
+
 /** Reads the deliverables array out of a paidCollab object, tolerating any shape. */
 export function getDeliverables(paidCollab: unknown): CampaignDeliverable[] {
   const list = (paidCollab as { deliverables?: unknown } | null | undefined)?.deliverables
