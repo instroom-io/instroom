@@ -52,7 +52,7 @@ import InfluencerProfileSidebar, {
   type Campaign,
 } from "@/components/InfluencerProfileSidebar"
 
-import { usePipelineData, setPipelineOutreachStatus, type PipelineInfluencer } from "@/hooks/usePipelineData"
+import { usePipelineData, setPipelineOutreachStatus, applyStatusChange, type PipelineInfluencer } from "@/hooks/usePipelineData"
 import { invalidateInfluencerDerivedCaches, pipelineCacheKey } from "@/lib/cache-invalidation"
 import { DataSyncStatus } from "@/components/data-sync-status"
 import { SaveStatusPill } from "@/components/save-status-pill"
@@ -91,6 +91,33 @@ import {
  * 10s pool timeout. Two leaves one connection for whatever the user does next.
  */
 const BULK_CONCURRENCY = 2
+
+// ─── Undo window ──────────────────────────────────────────────────────────────
+// A move shows on the board at once but is only SENT when this window closes.
+// Undo inside it simply drops the pending move: nothing reaches the server, so
+// no History entry, notification or affiliate provisioning ever happens for a
+// misclick. History therefore logs a move only after the window closes.
+const UNDO_WINDOW_MS = 10_000
+
+type MoveExtra = {
+  niReason?: string
+  declineNotes?: string
+  collaborationType?: string
+  campaignDeliverables?: string[]
+  agreedRate?: number
+  commissionRate?: number
+}
+interface PendingMove { id: string; newStatus: string; extra?: MoveExtra; name?: string }
+interface PendingGroup {
+  key: number
+  moves: PendingMove[]
+  /** Toast text, e.g. "Fabian moved to Contacted". */
+  message: string
+  /** A bulk move: saved with capped concurrency, failures re-selected. */
+  bulk: boolean
+  stageTitle: string
+  timer?: ReturnType<typeof setTimeout>
+}
 
 const COLLAB_TYPES = [
   {
@@ -983,7 +1010,7 @@ function PipelineCardBase({ influencer, onOpenSidebar, onStatusChange, canApprov
               key={stage}
               destination={stage}
               label={`Move influencer to ${stage}`}
-              tone={stage === "Not Interested" ? (influencer.pipelineStatus === "For Order Creation" ? "dangerSubtle" : "danger") : "forward"}
+              tone={stage === "Not Interested" ? "dangerSubtle" : "forward"}
               disabled={!canApproveInfluencers}
               disabledReason="Only Owners and Managers can approve influencers"
               icon={stage === "Not Interested"
@@ -1194,7 +1221,34 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   const bulkBtnRef   = useRef<HTMLButtonElement>(null)
   const selectAllRef = useRef<HTMLInputElement>(null)
 
-  const { data, isLoading, error, hasGivenUp, updateStatus, lastUpdateError, isSaving, saveFailed, saveMessage, refetch } = usePipelineData(brandId)
+  const { data: serverData, isLoading, error, hasGivenUp, updateStatus, lastUpdateError, isSaving, saveFailed, saveMessage, refetch } = usePipelineData(brandId)
+
+  // Moves still inside their Undo window. Kept in state (to re-render the
+  // board) and mirrored in a ref (for timers, unmount and pagehide flushes).
+  const [pendingGroups, setPendingGroupsState] = useState<PendingGroup[]>([])
+  const pendingRef = useRef<PendingGroup[]>([])
+  const setPendingGroups = useCallback((next: PendingGroup[]) => {
+    pendingRef.current = next
+    setPendingGroupsState(next)
+  }, [])
+  const [undoToast, setUndoToast] = useState<{ key: number; message: string } | null>(null)
+  const pendingKeySeq = useRef(0)
+
+  // What the board renders: the saved rows with every pending move applied on
+  // top, computed the same way the save itself will apply it. Everything below
+  // reads `data`, so cards, columns, counts, the list and the profile panel
+  // all show the move straight away.
+  const data = useMemo(() => {
+    if (pendingGroups.length === 0) return serverData
+    const byId = new Map<string, PendingMove>()
+    for (const g of pendingGroups) for (const m of g.moves) byId.set(m.id, m)
+    return serverData.map((item) => {
+      const m = byId.get(item.id)
+      if (!m) return item
+      const moved = applyStatusChange(item, m.newStatus, m.extra?.niReason, m.extra?.collaborationType, m.extra?.declineNotes)
+      return m.extra?.agreedRate !== undefined ? { ...moved, agreedRate: m.extra.agreedRate } : moved
+    })
+  }, [serverData, pendingGroups])
 
   /**
    * The message for a move that failed.
@@ -1245,20 +1299,107 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     setTimeout(() => setShowSuccessMessage(null), duration)
   }, [])
 
+  // ── Undo window: commit / schedule / undo ─────────────────────────────────
+  // Sends a pending group. Removing it from the overlay and updateStatus's own
+  // optimistic write happen in the same tick, so the card does not flicker.
+  // Saves for one row are queued in order (rowFetch), so a later move of the
+  // same card is always sent after this one.
+  const commitGroup = useCallback(async (group: PendingGroup, opts?: { keepalive?: boolean }) => {
+    if (!pendingRef.current.some((g) => g.key === group.key)) return
+    if (group.timer) clearTimeout(group.timer)
+    setPendingGroups(pendingRef.current.filter((g) => g.key !== group.key))
+    setUndoToast((t) => (t?.key === group.key ? null : t))
+    const keepalive = opts?.keepalive
+
+    if (!group.bulk) {
+      for (const m of group.moves) {
+        const ok = await updateStatus(m.id, m.newStatus, { ...m.extra, keepalive })
+        if (!ok) toast(moveFailureMessage(m.name), 4000, "error")
+      }
+      return
+    }
+
+    const failedIds: string[] = []
+    let moved = 0
+    let cursor = 0
+    const worker = async () => {
+      while (cursor < group.moves.length) {
+        const m = group.moves[cursor++]
+        // Derived views are marked stale ONCE after the run, not per row.
+        const ok = await updateStatus(m.id, m.newStatus, { ...m.extra, deferDerivedInvalidation: true, keepalive })
+        if (ok) moved += 1
+        else failedIds.push(m.id)
+      }
+    }
+    setBulkBusy(true)
+    await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, group.moves.length) }, worker))
+    setBulkBusy(false)
+    // The board's own entry is already correct from the optimistic writes.
+    if (moved > 0 && brandId) invalidateInfluencerDerivedCaches(brandId, [pipelineCacheKey(brandId)])
+    if (failedIds.length > 0) {
+      // Re-select the failures so the user can retry them directly.
+      setSelectedIds(new Set(failedIds))
+      toast(`${moved} moved to ${group.stageTitle}, ${failedIds.length} failed — the failed ones are selected again`, 5000, "error")
+    }
+  }, [updateStatus, toast, moveFailureMessage, brandId, setPendingGroups])
+
+  // Shows a move at once and sends it when the window closes. A newer move
+  // replaces the toast, so whatever was still pending is sent right away: once
+  // its Undo button is gone, the move is final.
+  const scheduleMove = useCallback((moves: PendingMove[], message: string, opts?: { bulk?: boolean; stageTitle?: string }) => {
+    for (const g of pendingRef.current) void commitGroup(g)
+    const group: PendingGroup = {
+      key: ++pendingKeySeq.current,
+      moves,
+      message,
+      bulk: opts?.bulk ?? false,
+      stageTitle: opts?.stageTitle ?? getStatusTitle(moves[0]?.newStatus ?? ""),
+    }
+    group.timer = setTimeout(() => { void commitGroup(group) }, UNDO_WINDOW_MS)
+    setPendingGroups([...pendingRef.current, group])
+    setUndoToast({ key: group.key, message })
+  }, [commitGroup, setPendingGroups])
+
+  const undoMove = useCallback((key: number) => {
+    const group = pendingRef.current.find((g) => g.key === key)
+    setUndoToast(null)
+    if (!group) return
+    if (group.timer) clearTimeout(group.timer)
+    setPendingGroups(pendingRef.current.filter((g) => g.key !== key))
+    if (group.bulk) setSelectedIds(new Set(group.moves.map((m) => m.id)))
+    toast(group.moves.length === 1 ? `Undone — ${group.moves[0].name ?? "influencer"} is back where it was` : `Undone — ${group.moves.length} influencers are back where they were`, 2500)
+  }, [setPendingGroups, toast])
+
+  // Sends a card's pending move now — before any write that reads its stage.
+  const flushMovesFor = useCallback((id: string) => {
+    for (const g of pendingRef.current) if (g.moves.some((m) => m.id === id)) void commitGroup(g)
+  }, [commitGroup])
+
+  // Leaving the board or closing the tab never loses a move: whatever is still
+  // in its window is sent immediately (keepalive lets it outlive the page).
+  const commitGroupRef = useRef(commitGroup)
+  useEffect(() => { commitGroupRef.current = commitGroup }, [commitGroup])
+  useEffect(() => {
+    const flushAll = () => { for (const g of pendingRef.current) void commitGroupRef.current(g, { keepalive: true }) }
+    window.addEventListener("pagehide", flushAll)
+    return () => {
+      window.removeEventListener("pagehide", flushAll)
+      flushAll()
+    }
+  }, [])
+
   // ── Collab type confirmed → deal agreed AND straight into Post Tracker ────
   // Confirming a Collaboration Type is the single action that both marks the
   // deal agreed and moves the influencer into Post Tracker with its default
   // initial status — no separate "Move to Post Tracker" click needed anymore.
   const handleCollabTypeConfirm = async (collabType: CollabType, deliverables?: string[], agreedRate?: number, commissionRate?: number) => {
     if (!pendingCollabId || !collabModalInfluencer) return
-    const success = await updateStatus(pendingCollabId, "Deal Agreed", { collaborationType: collabType, campaignDeliverables: deliverables, agreedRate, commissionRate })
     const collabName = COLLAB_TYPES.find((c) => c.id === collabType)?.title ?? collabType
-    toast(
-      success
-        ? `${collabModalInfluencer.influencer} moved to Post Tracker · ${collabName} ✓`
-        : `Failed to move ${collabModalInfluencer.influencer}`,
-      3000,
-      success ? "success" : "error"
+    scheduleMove(
+      [{ id: pendingCollabId, newStatus: "Deal Agreed", name: collabModalInfluencer.influencer,
+         extra: { collaborationType: collabType, campaignDeliverables: deliverables, agreedRate, commissionRate } }],
+      `${collabModalInfluencer.influencer} moved to Post Tracker · ${collabName}`,
+      { stageTitle: "Post Tracker" }
     )
     setCollabModalInfluencer(null)
     setPendingCollabId(null)
@@ -1270,6 +1411,9 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   const handleCollabTypeChangeFromSidebar = async (biId: string, newType: string) => {
     const influencer = data.find((i) => i.id === biId)
     if (!influencer) return
+    // Sends this card's pending move first: the write below re-states the
+    // card's stage, which must already be saved.
+    flushMovesFor(biId)
     const success = await updateStatus(biId, influencer.pipelineStatus, { collaborationType: newType })
     if (success) {
       setSelectedPartner((prev) => (prev ? { ...prev, collabType: newType } : prev))
@@ -1318,10 +1462,10 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
         toast(transitionRefusalReason(influencer.pipelineStatus, "Not Interested"), 3500, "error")
         return
       }
-      const success = await updateStatus(biId, "Not Interested", { niReason, declineNotes })
-      toast(success
-        ? `${influencer?.influencer} marked as Not Interested${niReason ? ` · ${niReason}` : ""}`
-        : moveFailureMessage(influencer?.influencer), 3500, success ? "success" : "error")
+      scheduleMove(
+        [{ id: biId, newStatus: "Not Interested", name: influencer?.influencer, extra: { niReason, declineNotes } }],
+        `${influencer?.influencer ?? "Influencer"} moved to Not Interested${niReason ? ` · ${niReason}` : ""}`
+      )
       return
     }
 
@@ -1383,17 +1527,16 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
       return
     }
 
-    const success = await updateStatus(draggedId, newStatus)
-    const colTitle = columns.find((col) => col.key === destKey)?.title
-    toast(success ? `${dragged.influencer} moved to ${colTitle}` : `Failed to move ${dragged.influencer}`, 3000, success ? "success" : "error")
+    const colTitle = columns.find((col) => col.key === destKey)?.title ?? getStatusTitle(newStatus)
+    scheduleMove([{ id: draggedId, newStatus, name: dragged.influencer }], `${dragged.influencer} moved to ${colTitle}`)
   }
 
   const handleNiConfirm = async (reason: string, declineNotes?: string) => {
     if (!pendingNiId || !niModalInfluencer) return
-    const success = await updateStatus(pendingNiId, "Not Interested", { niReason: reason, declineNotes })
-    toast(success
-      ? `${niModalInfluencer.influencer} marked as Not Interested · ${reason}`
-      : moveFailureMessage(niModalInfluencer.influencer), 3500, success ? "success" : "error")
+    scheduleMove(
+      [{ id: pendingNiId, newStatus: "Not Interested", name: niModalInfluencer.influencer, extra: { niReason: reason, declineNotes } }],
+      `${niModalInfluencer.influencer} moved to Not Interested · ${reason}`
+    )
     setNiModalInfluencer(null)
     setPendingNiId(null)
   }
@@ -1443,11 +1586,8 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
       return
     }
     const influencer = data.find((i) => i.id === id)
-    const success = await updateStatus(id, newStatus)
-    toast(success
-      ? `${influencer?.influencer} moved to ${newStatus}`
-      : moveFailureMessage(influencer?.influencer), success ? 2000 : 3500, success ? "success" : "error")
-  }, [data, canApprove, updateStatus, toast, moveFailureMessage])
+    scheduleMove([{ id, newStatus, name: influencer?.influencer }], `${influencer?.influencer ?? "Influencer"} moved to ${getStatusTitle(newStatus)}`)
+  }, [data, canApprove, toast, scheduleMove])
 
   // ── Bulk selection helpers ────────────────────────────────────────────────
   const clearSelection = () => setSelectedIds(new Set())
@@ -1511,51 +1651,15 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
       return
     }
 
-    setBulkBusy(true)
-    const failedIds: string[] = []
-    let moved = 0
-
-    // Each worker takes the next index, so `BULK_CONCURRENCY` requests are in
-    // flight at most, no matter how many rows are selected.
-    let cursor = 0
-    const worker = async () => {
-      while (cursor < targets.length) {
-        const target = targets[cursor++]
-        // Derived views are marked stale ONCE after the run, not per row.
-        const success = await updateStatus(target.id, newStatus, {
-          ...extra,
-          deferDerivedInvalidation: true,
-        })
-        if (success) moved += 1
-        else failedIds.push(target.id)
-      }
-    }
-    await Promise.all(
-      Array.from({ length: Math.min(BULK_CONCURRENCY, targets.length) }, worker)
-    )
-
-    // One invalidation for the whole run. The board's own entry is excluded —
-    // it is already correct from the optimistic writes above.
-    if (moved > 0 && brandId) {
-      invalidateInfluencerDerivedCaches(brandId, [pipelineCacheKey(brandId)])
-    }
-    setBulkBusy(false)
-
-    // Keep only the failures selected so the user can retry them directly;
-    // everything that succeeded stays updated either way.
-    setSelectedIds(new Set(failedIds))
-
+    // Sent when the Undo window closes (commitGroup), with the same capped
+    // concurrency and the same single invalidation as before.
     const skippedNote = skipped > 0 ? ` · ${skipped} skipped` : ""
-    if (failedIds.length === 0) {
-      toast(`${moved} influencer${moved === 1 ? "" : "s"} moved to ${stageTitle} ✓${skippedNote}`, 3500)
-    } else {
-      // A partial failure is still a failure — the user has rows to retry.
-      toast(
-        `${moved} moved to ${stageTitle}, ${failedIds.length} failed${skippedNote} — the failed ones are still selected`,
-        5000,
-        "error"
-      )
-    }
+    scheduleMove(
+      targets.map((t) => ({ id: t.id, newStatus, name: t.influencer, extra })),
+      `${targets.length} influencer${targets.length === 1 ? "" : "s"} moved to ${stageTitle}${skippedNote}`,
+      { bulk: true, stageTitle }
+    )
+    clearSelection()
   }
 
   const handleBulkStageSelect = (newStatus: string) => {
@@ -1798,6 +1902,18 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
           in from the top to match the edge it now enters from; timing,
           wording and dismissal are untouched. */}
       <div className="notice-dock-top">
+        {undoToast && (
+          <div role="status" className="flex h-9 max-w-full items-center gap-3 rounded-lg pl-3 pr-1.5 shadow-lg text-white text-sm font-medium whitespace-nowrap animate-in slide-in-from-top-2 bg-gray-900">
+            <span className="truncate">{undoToast.message}</span>
+            <button
+              type="button"
+              onClick={() => undoMove(undoToast.key)}
+              className="rounded-md px-2.5 py-1 text-sm font-semibold text-[#4ADE80] hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              Undo
+            </button>
+          </div>
+        )}
         {showSuccessMessage && (
           <div className={`flex h-9 max-w-full items-center rounded-lg px-3 shadow-lg text-white text-sm font-medium whitespace-nowrap animate-in slide-in-from-top-2 ${toastType === "error" ? "bg-red-600" : "bg-[#1FAE5B]"}`}>
             <span className="truncate">{showSuccessMessage}</span>

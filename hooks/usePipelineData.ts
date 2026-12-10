@@ -124,6 +124,7 @@ interface UsePipelineDataReturn {
      * seeded. The caller sets this and invalidates once when the run ends.
      */
     deferDerivedInvalidation?: boolean
+    keepalive?: boolean
   }
   ) => Promise<boolean>
   /**
@@ -200,8 +201,9 @@ function mapItem(item: any): PipelineInfluencer {
 }
 
 // Derives what the local state should look like after a status change,
-// matching what the server will persist (so no refetch is needed on success)
-function applyStatusChange(
+// matching what the server will persist (so no refetch is needed on success).
+// Exported for the board's Undo window, which shows a move before it is sent.
+export function applyStatusChange(
   item: PipelineInfluencer,
   newStatus: string,
   niReason?: string,
@@ -622,6 +624,12 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
          * seeded. The caller sets this and invalidates once when the run ends.
          */
         deferDerivedInvalidation?: boolean
+        /**
+         * Send with fetch `keepalive`, so the save survives the page going away.
+         * Used when the board flushes moves still in their Undo window on
+         * pagehide.
+         */
+        keepalive?: boolean
       }
     ): Promise<boolean> => {
       if (!brandId) return false
@@ -738,6 +746,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         const res = await rowFetch(id, `/api/brand/${brandId}/pipeline/${id}`, {
           method:  "PATCH",
           headers: { "Content-Type": "application/json" },
+          ...(extra?.keepalive ? { keepalive: true } : {}),
           body: JSON.stringify({
             pipelineStatus: newStatus,
             ...(extra?.niReason ? { niReason: extra.niReason } : {}),
