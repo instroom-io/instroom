@@ -6,9 +6,11 @@ import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
 import { hasBrandCapability } from "@/lib/permissions"
 import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, getDeliverableProgress, isUgcOnly } from "@/lib/deliverables"
+import { getDeliverables, getDeliverableProgress, isUgcOnly, contentReviewed } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
-import { removeRevokedPostsFromDrive, saveGrantedPostsToDrive } from "@/lib/post-tracker/raw-files"
+import { postKey } from "@/lib/post-tracker/apply"
+import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
+import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 
 // ✅ Safe JSON parse
 function safeParse(value: string | null) {
@@ -136,6 +138,8 @@ export async function PATCH(
         product_details: true,
         // Read for the Posted evidence check below.
         post_url: true,
+        // Read for the History entry's "from" column.
+        stage: true,
       },
     })
 
@@ -145,6 +149,8 @@ export async function PATCH(
 
     // ✅ Parse existing JSON safely
     const productDetails = safeParse(record.product_details)
+    // The column before this save, for History (Completed split out of Posted).
+    const historyFrom = postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage)
 
     // ── POSTED needs proof of a post ─────────────────────────────────────────
     // The UI already refuses this (handleMove and runBulkStageMove in
@@ -351,10 +357,43 @@ export async function PATCH(
       productDetails.paidCollab = { ...existingPaid, deliverables: nextDeliverables }
     }
 
+
     // ✅ Validate postUrl
     if (postUrl !== undefined && postUrl !== null && typeof postUrl !== "string") {
       return NextResponse.json({ error: "Invalid postUrl" }, { status: 400 })
     }
+
+    const postKeys = (deliverableList: unknown, rowUrl: string | null | undefined) =>
+      new Set(
+        [rowUrl, ...getDeliverables(deliverableList).map((d) => d.postUrl)]
+          .map((u) => postKey(u))
+          .filter(Boolean)
+      )
+    const oldPaidCollab = safeParse(record.product_details).paidCollab
+    const oldPostKeys = postKeys(oldPaidCollab, record.post_url)
+    const newRowUrl = typeof postUrl === "string" ? postUrl : record.post_url
+    const addedPostKeys = [...postKeys(productDetails.paidCollab, newRowUrl)].filter((k) => !oldPostKeys.has(k))
+    const newPostUrl = addedPostKeys.length
+      ? [newRowUrl, ...getDeliverables(productDetails.paidCollab).map((d) => d.postUrl)].find(
+          (u) => postKey(u) === addedPostKeys[0]
+        ) ?? null
+      : null
+    if (addedPostKeys.length) productDetails.needsReview = true
+    if (completed === true || contentReviewed(productDetails.paidCollab)) delete productDetails.needsReview
+
+    const oldDeliverables = getDeliverables(oldPaidCollab)
+    const approved = { script: [] as string[], content: [] as string[] }
+    const newDeliverables = getDeliverables(productDetails.paidCollab)
+    newDeliverables.forEach((d, i) => {
+      const before = oldDeliverables.find((o) => o.id === d.id) ?? oldDeliverables[i]
+      const label = d.name?.trim() || `Deliverable ${i + 1}`
+      if (d.scriptStatus === "approved" && before?.scriptStatus !== "approved") approved.script.push(label)
+      if (d.contentStatus === "approved" && before?.contentStatus !== "approved") approved.content.push(label)
+    })
+    const approvedWhat = (["script", "content"] as const)
+      .filter((k) => approved[k].length)
+      .map((k) => (newDeliverables.length <= 1 ? k : `${k} (${approved[k].join(", ")})`))
+      .join(" and ")
 
     // ✅ Base update payload
     let updateData: any = {
@@ -470,14 +509,29 @@ export async function PATCH(
       return NextResponse.json({ error: "Record not found" }, { status: 404 })
     }
 
-    // Rights or deliverables changed: a post now Not granted is taken out of the
-    // brand's Drive; a post now Granted is copied to it and its Raw Files filled — after the response, as an upload
-    // can take a while. No-op when Drive isn't connected or nothing is granted.
-    if (usageRights !== undefined || paidCollabData !== undefined || driveLink !== undefined) {
-      after(async () => {
-        await removeRevokedPostsFromDrive(brandInfluencerId, brandId)
-        await saveGrantedPostsToDrive(brandInfluencerId, brandId)
-      })
+    // ── History ─────────────────────────────────────────────────────────────
+    // Every Post Tracker move: a stage change, or Mark as completed / undone.
+    // logStageMove skips a save that didn't change the column, merges moves
+    // within 10s, and drops a move that ends where it started.
+    if (closedStatus !== undefined || completed !== undefined) {
+      logStageMove({
+        brandId,
+        userId: session.user.id,
+        action: "posttracker.stage_changed",
+        entityId: brandInfluencerId,
+        from: historyFrom,
+        to: postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage),
+      }).catch(console.error)
+    }
+
+    if (addedPostKeys.length) {
+      const actorId = session.user.id
+      after(() => notifyPostLanded(brandId, brandInfluencerId, { detected: false, postUrl: newPostUrl, excludeUserId: actorId }))
+    }
+    if (approvedWhat) {
+      const actorId = session.user.id
+      const approverName = session.user.name ?? null
+      after(() => notifyContentApproved(brandId, brandInfluencerId, { what: approvedWhat, approverName, excludeUserId: actorId }))
     }
 
     // Same shape as before, built from what was written rather than read back.

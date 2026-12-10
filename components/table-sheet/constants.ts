@@ -272,7 +272,9 @@ export const CSV_EXPORT_FIELDS = [
   { key: "approval_status",  label: "Approval Status" },
   { key: "transferred_date", label: "Date Reviewed" },     // UPDATED from "Transferred"
   { key: "approval_notes",   label: "Approval Notes" },
-  { key: "contact_status",   label: "Contact Status" },
-  { key: "agreed_rate",      label: "Agreed Rate ($)" },
+  // The board's stage, derived like the Pipeline does — never the raw
+  // contact_status, which can say "contacted" while the card is For Outreach.
+  { key: "pipeline_stage",   label: "Stage" },
+  { key: "agreed_rate",     label: "Agreed Rate ($)" },
   { key: "notes",            label: "Notes" },
 ]

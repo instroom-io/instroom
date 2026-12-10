@@ -34,42 +34,25 @@ function OnboardingPageInner() {
       router.replace("/signup");
       return;
     }
-    // Only redirect if explicitly marked as existing account from Google signup attempt
-    const isNewUser = (session.user as any).isNewUser;
-    if (isNewUser === false) {
-      // Google OAuth detected existing account
-      router.replace("/login?error=account-exists&message=Account%20already%20exists.%20Please%20log%20in%20with%20your%20email%20and%20password.");
-      return;
-    }
-    // isNewUser === true: new Google signup (proceed to onboarding)
-    // isNewUser === undefined: credentials login (proceed to check onboarding status)
-    
-    // Check if user has already completed onboarding
-    checkOnboardingStatus();
-    setIsSubscribed(true);
-    setSubscriptionChecked(true);
-  }, [status, session, router])
-
-  const checkOnboardingStatus = async () => {
-    try {
-      if (!session?.user) return;
-      
-      const response = await fetch('/api/onboarding', {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        // If onboarding is completed, redirect to dashboard
-        if (data.onboarding?.completed_at) {
-          router.replace('/dashboard');
+    let cancelled = false
+    fetch('/api/onboarding')
+      .then(async (response) => {
+        const data = response.ok ? await response.json() : null
+        if (cancelled) return
+        if (data?.onboarding?.completed_at) {
+          router.replace('/dashboard')
+          return
         }
-      }
-    } catch (err) {
-      // Silently continue on error
-    }
-  }
+        setIsSubscribed(true)
+        setSubscriptionChecked(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setIsSubscribed(true)
+        setSubscriptionChecked(true)
+      })
+    return () => { cancelled = true }
+  }, [status, session, router])
 
   // Basic has no payment step, so there's nothing for /pricing/payment to
   // collect — start its free trial directly and go to the dashboard.

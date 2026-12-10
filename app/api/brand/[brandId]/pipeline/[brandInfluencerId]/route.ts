@@ -23,7 +23,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
-import { logActivity } from "@/lib/activity-log"
+import { logStageMove } from "@/lib/stage-history"
 import { sendNotification } from "@/lib/notifications"
 import type { NotifType } from "@/emails/notification"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
@@ -313,16 +313,16 @@ export async function PATCH(
     }
 
     // ── Log activity (non-blocking) ─────────────────────────────────────────
+    // Through logStageMove: moves within 10s merge, a move back is dropped.
     if (before && before.contact_status !== fields.contact_status) {
-      logActivity({
+      logStageMove({
         brandId,
         userId: session.user.id,
         action: "pipeline.status_changed",
-        entityType: "brand_influencer",
         entityId: brandInfluencerId,
+        from: before.contact_status,
+        to: fields.contact_status,
         details: {
-          from: before.contact_status,
-          to: fields.contact_status,
           ...(pipelineStatus === "Not Interested" && niReason ? { ni_reason: niReason } : {}),
           ...(pipelineStatus === "Not Interested" && cleanDeclineNotes
             ? { decline_notes: cleanDeclineNotes }

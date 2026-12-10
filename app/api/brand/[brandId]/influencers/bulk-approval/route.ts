@@ -75,8 +75,7 @@ export async function POST(
     const reviewedAt = new Date()
 
     // The exact semantics of the row-by-row path: approve, stamp the review date
-    // only where one isn't already set, and start outreach only for rows that
-    // hadn't been contacted yet.
+    // only where one isn't already set.
     await prisma.$transaction([
       // Before approving: new approvals get today, existing ones keep their date.
       prisma.brandInfluencer.updateMany({
@@ -90,13 +89,12 @@ export async function POST(
         },
         data: { transferred_date: reviewedAt },
       }),
+      // Approval only moves a creator to For Outreach — contact_status stays
+      // "not_contacted". It used to be set to "contacted" here, which made a
+      // For Outreach card read as already emailed.
       prisma.brandInfluencer.updateMany({
         where: scope,
         data: { approval_status: "Approved" },
-      }),
-      prisma.brandInfluencer.updateMany({
-        where: { ...scope, contact_status: "not_contacted" },
-        data: { contact_status: "contacted" },
       }),
     ])
 

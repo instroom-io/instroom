@@ -31,7 +31,7 @@ import {
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
 import { DataSyncStatus } from "@/components/data-sync-status"
 import { ProfilePicture, PlatformIcon } from "@/components/table-sheet/ui-atoms"
-import { getPlatformLabel, contactStatusLabel } from "@/components/table-sheet/utils"
+import { getPlatformLabel } from "@/components/table-sheet/utils"
 import { formatDealRate, orderProductsOf, productCostOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import {
   DrawerShell, DrawerHeader, DrawerControl, DrawerTabs, DrawerBody, DrawerActionBar,
@@ -740,6 +740,14 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
           {inf.closedStatus === "Posted" && inf.completed && (
             <span className="text-[10px] text-green-600 bg-green-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
               <IconCircleCheck size={10}/> Completed
+            </span>
+          )}
+          {inf.needsReview && !inf.completed && (
+            <span
+              className="text-[10px] text-violet-700 bg-violet-50 rounded-full px-2 py-0.5 inline-block font-medium"
+              title="A new post landed. Set its Content Status (Approved, Revision requested or N/A) to clear this."
+            >
+              👀 Needs review
             </span>
           )}
           {showComplete && progress.total > 0 && (
@@ -1542,9 +1550,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                 <div className="frow"><div className="flbl">Platform</div><div className="fval">{inf.platform || "—"}</div></div>
                 <div className="frow"><div className="flbl">Email</div><div className="fval">{inf.email || "—"}</div></div>
                 <div className="frow"><div className="flbl">Order Status</div><div className="fval">{inf.orderStatus || "—"}</div></div>
-                <div className="frow"><div className="flbl">Stage</div><div className="fval">{inf.closedStatus}</div></div>
+                {/* No Stage / Contact Status boxes: the Stage dropdown in the header is the only stage. */}
                 <div className="frow"><div className="flbl">Campaign</div><div className="fval">{inf.campaignName || "—"}</div></div>
-                <div className="frow"><div className="flbl">Contact Status</div><div className="fval">{contactStatusLabel(inf.contactStatus)}</div></div>
               </div>
               {/* Same sticky action bar as the Influencer List profile — stays in
                   view at the bottom of the drawer while the tab scrolls. */}

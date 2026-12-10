@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import { logStageMove, brandOwnerId } from "@/lib/stage-history"
 import { decrypt, encrypt } from "@/lib/crypto"
 import { getShopifyConnection, setShopifyOrderSyncCursor } from "@/lib/shopify-connection"
 import { listShopifyOrders, type ShopifyOrderEntry } from "@/lib/shopify"
@@ -180,6 +181,20 @@ export async function syncShopifyOrder(params: { brandId: string; order: Shopify
       updated_at: new Date(),
     },
   })
+
+  // History: shown as "Automatic: Shopify fulfilment", stored under the owner.
+  const ownerId = await brandOwnerId(brandId)
+  if (ownerId) {
+    await logStageMove({
+      brandId,
+      userId: ownerId,
+      action: "posttracker.stage_changed",
+      entityId: brandInfluencerId,
+      from: storedStatus ?? "For Order Creation",
+      to: target,
+      automaticSource: "Shopify fulfilment",
+    })
+  }
 
   return { success: true as const, orderId, brandInfluencerId, appliedStatus: target }
 }

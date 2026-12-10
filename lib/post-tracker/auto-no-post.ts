@@ -4,7 +4,7 @@ import "server-only"
 // changes (stage 7 and dates kept), so detection still moves it to Posted.
 
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
-import { logActivity } from "@/lib/activity-log"
+import { logStageMove } from "@/lib/stage-history"
 import { getDeliverables, isUgcOnly } from "@/lib/deliverables"
 import { parseDetails, postTrackerColumn } from "./apply"
 
@@ -101,13 +101,15 @@ export async function runAutoNoPost(now: Date = new Date()): Promise<AutoNoPostS
     summary.moved++
 
     if (row.brand?.owner_id) {
-      await logActivity({
+      await logStageMove({
         brandId: row.brand_id,
         userId: row.brand.owner_id,
         action: AUTO_NO_POST_ACTION,
-        entityType: "brand_influencer",
         entityId: row.id,
-        details: { from: "Delivered", to: "No post", automatic: true, days: AUTO_NO_POST_DAYS },
+        from: "Delivered",
+        to: "No post",
+        details: { days: AUTO_NO_POST_DAYS },
+        automaticSource: "No post rule",
       })
     }
   }
