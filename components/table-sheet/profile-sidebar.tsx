@@ -18,6 +18,8 @@ import {
   DrawerShell, DrawerHeader, DrawerControl, DrawerTabs, DrawerBody, DrawerActionBar, resolveActiveTab, type DrawerTab,
 } from "@/components/shared/influencer-drawer"
 import { useClosedData } from "@/hooks/useClosedData"
+import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
+import { useMissingAverages } from "@/hooks/useMissingAverages"
 import {
   PAID_COLLAB_TYPES, ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
 } from "@/components/pipeline/post-tracker-readonly-tabs"
@@ -545,6 +547,7 @@ export default function ProfileSidebar({
   const { data: closedRows, isLoading: closedLoading } = useClosedData(inPostTracker ? brandId : undefined)
   const closedRow = inPostTracker && biId ? closedRows.find(r => r.id === biId) : undefined
   const refreshSheet = () => invalidateInfluencerDerivedCaches(brandId)
+  const avgs = useMissingAverages(brandId, biId, row?.avg_likes, row?.avg_comments, row?.avg_views)
 
   // Keyed on the row's IDENTITY, not the row object.
   //
@@ -748,11 +751,11 @@ export default function ProfileSidebar({
                 <div style={S.statBox} title="Flat fee + commission per sale"><div style={S.statLabel}>Rate</div><div style={{ ...S.statVal, color: "#1fae5b" }}>{formatDealRate(editedRow.agreed_rate, editedRow.commission_rate)}</div></div>
                 <div style={S.statBox}><div style={S.statLabel}>Tier</div><div style={{ ...S.statVal, fontSize: 13 }}>{editedRow.tier || "Bronze"}</div></div>
               </div>
-              <div style={S.sectionTitle}>Avg Metrics</div>
+              <div style={S.sectionTitle}>Avg Metrics{avgsMissing(avgs.likes, avgs.comments, avgs.views) && <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, marginLeft: 6, opacity: 0.7 }}>· {AVG_MISSING_NOTE}</span>}</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 14 }}>
-                <div style={S.metricBox}><div style={S.metricVal}>{displayMetric(editedRow.avg_likes)}</div><div style={S.metricLabel}>Avg Likes</div></div>
-                <div style={S.metricBox}><div style={S.metricVal}>{displayMetric(editedRow.avg_comments)}</div><div style={S.metricLabel}>Avg Comments</div></div>
-                <div style={S.metricBox}><div style={S.metricVal}>{displayMetric(editedRow.avg_views)}</div><div style={S.metricLabel}>Avg Views</div></div>
+                <div style={S.metricBox}><div style={S.metricVal}>{fmtAvg(avgs.likes)}</div><div style={S.metricLabel}>Avg Likes</div></div>
+                <div style={S.metricBox}><div style={S.metricVal}>{fmtAvg(avgs.comments)}</div><div style={S.metricLabel}>Avg Comments</div></div>
+                <div style={S.metricBox}><div style={S.metricVal}>{fmtAvg(avgs.views)}</div><div style={S.metricLabel}>Avg Views</div></div>
               </div>
               {editedRow.transferred_date && (() => {
                 const declined = editedRow.approval_status === "Declined"
