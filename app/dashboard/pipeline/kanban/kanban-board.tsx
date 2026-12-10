@@ -60,8 +60,6 @@ import { StaleDataNotice } from "@/components/stale-data-notice"
 import { ProfilePicture, PlatformIcon } from "@/components/table-sheet/ui-atoms"
 import { getPlatformLabel } from "@/components/table-sheet/utils"
 import { DEFAULT_PLATFORMS } from "@/components/table-sheet/constants"
-import { ConfirmationDialog } from "@/components/table-sheet/modals"
-import { declineBucket } from "@/lib/decline-reasons"
 import { useBrandCapabilities } from "@/hooks/useBrandCapabilities"
 import { BoardSkeleton } from "@/components/shared/skeletons"
 import { DeclineModal } from "@/components/shared/decline-modal"
@@ -333,10 +331,6 @@ const matchesColumnStatus = (pipelineStatus: string, columnStatus: string) =>
  * the raw status string. Falls back to the status itself, which is what the
  * inline version did.
  */
-/** Declined as a Hard pass ("don't contact again"). */
-const isHardPassDecline = (inf: PipelineInfluencer): boolean =>
-  inf.pipelineStatus === "Not Interested" && declineBucket(inf.niReason ?? inf.approvalNotes) === "hard"
-
 const getStatusTitle = (status: string) =>
   columns.find((c) => c.status === status)?.title ?? status
 
@@ -1219,14 +1213,6 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   const [collabModalInfluencer, setCollabModalInfluencer] = useState<PipelineInfluencer | null>(null)
   const [pendingCollabId,       setPendingCollabId]       = useState<string | null>(null)
 
-  // ── Bringing back a Hard pass — confirmed first ──
-  // Not Interested is not final, but a Hard pass means "don't contact again".
-  // Moving one back to an active stage (where Auto Outreach could email them)
-  // asks first; a Soft pass or "Others" moves back with one click.
-  const [reopenConfirm, setReopenConfirm] = useState<
-    { names: string[]; newStatus: string; id?: string; bulk?: boolean } | null
-  >(null)
-
   // ── Bulk selection (list view) ──────────────────────────────────────────────
   // Selection lives on brandInfluencer ids, not row indexes, so it survives
   // re-sorts, filter changes and scrolling. Rows hidden by a filter stay
@@ -1510,8 +1496,6 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
 
     const newStatus = getStatusFromColumnKey(destKey)
     if (dragged.pipelineStatus === newStatus) return
-    // Same path as a button click from here, which asks before reopening a Hard pass.
-    if (isHardPassDecline(dragged)) { void handleStatusUpdate(draggedId, newStatus); return }
     // An "In Post Tracker" card is drawn under Deal Agreed, so dropping it back
     // on that column is a drop onto its own column — nothing to move.
     if (dragged.pipelineStatus === "For Order Creation" && newStatus === "Deal Agreed") return
@@ -1702,20 +1686,13 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     clearSelection()
   }
 
-  const handleBulkStageSelect = (newStatus: string, hardPassConfirmed = false) => {
+  const handleBulkStageSelect = (newStatus: string) => {
     setShowBulkStageMenu(false)
     if (!canApprove) {
       toast("Only Owners and Managers can approve influencers", 2500, "error")
       return
     }
     if (selectedIds.size === 0) return
-    if (!hardPassConfirmed && newStatus !== "Not Interested") {
-      const hard = data.filter((d) => selectedIds.has(d.id) && isHardPassDecline(d))
-      if (hard.length > 0) {
-        setReopenConfirm({ names: hard.map((d) => d.influencer), newStatus, bulk: true })
-        return
-      }
-    }
     // These two stages need extra input before they can be written; reuse the
     // existing modals, collecting one answer that applies to the whole batch.
     if (newStatus === "Not Interested")     { setBulkNiOpen(true); return }
@@ -1962,29 +1939,6 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
           the two match without forcing the message to a fixed width. Slides
           in from the top to match the edge it now enters from; timing,
           wording and dismissal are untouched. */}
-      {/* Above the profile panel (z-500), whose Stage dropdown can trigger it. */}
-      <div className="relative z-[600]">
-        <ConfirmationDialog
-          isOpen={reopenConfirm !== null}
-          variant="warning"
-          title={reopenConfirm && reopenConfirm.names.length > 1
-            ? `Bring back ${reopenConfirm.names.length} Hard-pass creators?`
-            : `Bring back ${reopenConfirm?.names[0] ?? "this creator"}?`}
-          message={reopenConfirm && reopenConfirm.names.length > 1
-            ? `${reopenConfirm.names.slice(0, 3).join(", ")}${reopenConfirm.names.length > 3 ? ` and ${reopenConfirm.names.length - 3} more` : ""} were marked Not Interested as a Hard pass (don't contact again). Move them to ${getStatusTitle(reopenConfirm.newStatus)} anyway?`
-            : `They were marked Not Interested as a Hard pass (don't contact again). Move them to ${getStatusTitle(reopenConfirm?.newStatus ?? "")} anyway?`}
-          confirmText="Bring back"
-          onClose={() => setReopenConfirm(null)}
-          onConfirm={() => {
-            const c = reopenConfirm
-            setReopenConfirm(null)
-            if (!c) return
-            if (c.bulk) handleBulkStageSelect(c.newStatus, true)
-            else if (c.id) void handleStatusUpdate(c.id, c.newStatus, true)
-          }}
-        />
-      </div>
-
       <div className="notice-dock-top">
         {undoToast && (
           <div role="status" className="flex h-9 max-w-full items-center gap-3 rounded-lg pl-3 pr-1.5 shadow-lg text-white text-sm font-medium whitespace-nowrap animate-in slide-in-from-top-2 bg-gray-900">

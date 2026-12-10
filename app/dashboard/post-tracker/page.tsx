@@ -20,7 +20,7 @@ import { useDraggable } from "@dnd-kit/core"
 import {
   IconSearch, IconX, IconChevronDown, IconChevronUp,
   IconLayoutKanban, IconList, IconFilter, IconLocation,
-  IconLayoutList, IconLink, IconArrowRight, IconAlertTriangle, IconCircleCheck, IconEye,
+  IconLayoutList, IconLink, IconArrowRight, IconAlertTriangle, IconCircleCheck,
 } from "@tabler/icons-react"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
@@ -735,14 +735,6 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
           {inf.closedStatus === "Delivered" && !inf.postedAt && (
             <span className="text-[10px] text-amber-600 bg-amber-50 rounded-full px-2 py-0.5 inline-block font-medium">
               ⚠️ Awaiting content
-            </span>
-          )}
-          {inf.closedStatus === "Posted" && inf.needsReview && !inf.completed && (
-            <span
-              className="text-[10px] text-violet-700 bg-violet-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium"
-              title="New post — set its Content Status to Approved or Revision Requested in the Post tab"
-            >
-              <IconEye size={10}/> Needs review
             </span>
           )}
           {inf.closedStatus === "Posted" && inf.completed && (
