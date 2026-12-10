@@ -750,6 +750,14 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
               <IconCircleCheck size={10}/> Completed
             </span>
           )}
+          {inf.needsReview && !inf.completed && (
+            <span
+              className="text-[10px] text-violet-700 bg-violet-50 rounded-full px-2 py-0.5 inline-block font-medium"
+              title="A new post landed. Set its Content Status (Approved, Revision requested or N/A) to clear this."
+            >
+              👀 Needs review
+            </span>
+          )}
           {showComplete && progress.total > 0 && (
             <span className="text-[10px] text-amber-600 bg-amber-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
               <IconLink size={10}/> {progress.posted}/{progress.total} deliverables

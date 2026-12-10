@@ -23,7 +23,7 @@ import {
 } from "@/lib/data-cache"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
 import { parseMetricInput } from "@/lib/post-tracker-status"
-import type { CampaignDeliverable } from "@/lib/deliverables"
+import { contentReviewed, type CampaignDeliverable } from "@/lib/deliverables"
 import type { PayStructure, OrderProduct } from "@/lib/pipeline-transitions"
 import { mutationErrorMessage } from "@/lib/user-facing-error"
 
@@ -106,6 +106,7 @@ export interface ClosedInfluencer {
   paidCollabData: PaidCollabData | null
   /** Marked completed from the Posted column — shown in the Completed column. */
   completed: boolean
+  needsReview?: boolean
   /** Set when moved to No post automatically after 10 days. */
   autoNoPostAt?: string | null
   /** A new post waiting for its Content Status — "Needs review" (lib/post-review.ts). */
@@ -1051,7 +1052,8 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
                   return { paidCollabData, ...inferContentStatuses({ paidCollabData }) }
                 })()
               : {}
-          const merged: ClosedInfluencer = { ...withFields, ...withDeliverables, needsReview: nextNeedsReview(item, fields, withFields, withDeliverables) }
+          const merged = { ...withFields, ...withDeliverables }
+          if (merged.needsReview && contentReviewed(merged.paidCollabData)) merged.needsReview = false
           return options?.markPosted ? applyColumnChange(merged, "Posted") : merged
         })
       })

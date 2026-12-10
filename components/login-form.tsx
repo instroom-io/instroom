@@ -90,14 +90,15 @@ export function LoginForm({
         body: JSON.stringify({ email: formData.email }),
       })
 
+      // On failure, dashboard rather than onboarding.
       if (onboardingResponse.ok) {
         const { isComplete } = await onboardingResponse.json()
         router.push(isComplete ? "/dashboard" : "/onboarding")
       } else {
-        router.push("/onboarding")
+        router.push("/dashboard")
       }
-    } catch (err) {
-      router.push("/onboarding")
+    } catch {
+      router.push("/dashboard")
     }
   }
 

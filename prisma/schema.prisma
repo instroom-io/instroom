@@ -629,6 +629,7 @@ model NotificationPreference {
   stage_change     Boolean  @default(false)
   deal_agreed      Boolean  @default(true)
   post_detected    Boolean  @default(true)
+  content_approved Boolean  @default(true)
   created_at       DateTime @default(now())
   updated_at       DateTime @updatedAt
 

@@ -25,7 +25,7 @@ import {
   IconBuildingStore,
   IconChartBar,
   IconFilter,
-  IconStarFilled,
+  IconPackage,
   IconArrowsMove,
 } from "@tabler/icons-react"
 
@@ -401,10 +401,9 @@ export function LandingPage() {
                     <div className="text-[6px] text-[#9aa4a0] truncate">@liefssharon</div>
                   </div>
 
-                  {/* Revenue stat chip, docked in the open corner beside the board */}
                   <div className={styles.heroFloatBadge} style={{ bottom: "2%", right: "1%" }}>
-                    <div className={styles.heroBadgeDot} style={{ animation: "dotPulse 1.4s ease-in-out infinite" }} />
-                    $48.2K tracked this month
+                    <IconChartBar size={12} className="text-[#1FAE5B]" />
+                    Client report ready · 1 click
                   </div>
                 </div>
               </div>
@@ -412,13 +411,13 @@ export function LandingPage() {
           </div>
 
           <div className={styles.heroBadge}>
-            <div className={styles.heroBadgeDot} />
-            200+ campaigns managed
+            <IconPackage size={12} className="text-[#1FAE5B]" />
+            Shopify order delivered → Post Tracker updated
           </div>
 
           <div className={`${styles.heroFloatBadge} ${styles.heroFloatTop}`}>
-            <IconStarFilled size={12} className="text-[#F4C24A]" />
-            4.9/5 client satisfaction
+            <IconCircleCheck size={12} className="text-[#1FAE5B]" />
+            Reply received → moved to In Conversation
           </div>
 
           <div className={`${styles.heroFloatBadge} ${styles.heroFloatBottom}`}>

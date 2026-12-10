@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { prisma } from "@/lib/prisma"
+import { isOnboardingComplete } from "@/lib/onboarding-status"
 
 export async function POST(req: NextRequest) {
   try {
@@ -12,15 +12,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const onboarding = await prisma.onboarding.findFirst({
-      where: {
-        user: {
-          email: email,
-        },
-      },
-    })
-
-    const isComplete = !!onboarding?.completed_at
+    const isComplete = await isOnboardingComplete({ email: String(email).trim().toLowerCase() })
 
     return NextResponse.json({ isComplete }, { status: 200 })
   } catch (error) {

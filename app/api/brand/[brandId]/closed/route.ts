@@ -311,6 +311,7 @@ export async function GET(
 
         paidCollabData:  productDetails.paidCollab || null,
         completed:       productDetails.completed === true,
+        needsReview:     productDetails.needsReview === true && productDetails.completed !== true,
         autoNoPostAt:    closedStatus === "No post" && productDetails.autoNoPost?.at ? String(productDetails.autoNoPost.at) : null,
         // A new post waiting for its Content Status (lib/post-review.ts).
         needsReview:     productDetails.needsReview === true,
