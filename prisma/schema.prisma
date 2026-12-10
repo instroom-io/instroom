@@ -628,6 +628,7 @@ model NotificationPreference {
   influencer_reply Boolean  @default(true)
   stage_change     Boolean  @default(false)
   deal_agreed      Boolean  @default(true)
+  post_detected    Boolean  @default(true)
   created_at       DateTime @default(now())
   updated_at       DateTime @updatedAt
 
