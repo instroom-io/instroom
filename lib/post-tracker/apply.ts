@@ -29,7 +29,6 @@ import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/
 import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, contentReviewed, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { notifyPostLanded } from "./notify"
 import { logStageMove, brandOwnerId } from "@/lib/stage-history"
-import { notifyPostAdded } from "@/lib/post-review"
 
 const LOG = "[post-detection]"
 
@@ -238,7 +237,6 @@ export async function recordPostOnInfluencer(
   if (!(await writeCard(brandInfluencerId, brandId, current.updated_at, data, post))) return "changed-concurrently"
 
   const outcome: RecordOutcome = awaitingFirstPost ? "moved-to-posted" : "deliverable-filled"
-  await notifyPostAdded({ brandId, brandInfluencerId, source: "detected" })
   if (awaitingFirstPost && column) {
     // History: shown as "Automatic: Post detection", stored under the owner.
     const ownerId = await brandOwnerId(brandId)
