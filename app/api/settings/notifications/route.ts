@@ -18,6 +18,7 @@ export async function GET() {
     influencer_reply: prefs?.influencer_reply ?? true,
     stage_change:     prefs?.stage_change     ?? false,
     deal_agreed:      prefs?.deal_agreed      ?? true,
+    post_detected:    prefs?.post_detected    ?? true,
   })
 }
 
@@ -28,7 +29,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json()
-  const { influencer_reply, stage_change, deal_agreed } = body
+  const { influencer_reply, stage_change, deal_agreed, post_detected } = body
 
   const prefs = await prisma.notificationPreference.upsert({
     where:  { user_id: session.user.id },
@@ -37,11 +38,13 @@ export async function PATCH(req: NextRequest) {
       influencer_reply: influencer_reply ?? true,
       stage_change:     stage_change     ?? false,
       deal_agreed:      deal_agreed      ?? true,
+      post_detected:    post_detected    ?? true,
     },
     update: {
       ...(influencer_reply !== undefined && { influencer_reply }),
       ...(stage_change     !== undefined && { stage_change }),
       ...(deal_agreed      !== undefined && { deal_agreed }),
+      ...(post_detected    !== undefined && { post_detected }),
     },
   })
 

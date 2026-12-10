@@ -340,6 +340,10 @@ export default function AutoPostDetectionCard({
   // matching is switched off in lib/post-tracker/monitor.ts), so the brand's
   // Instagram account and TikTok keyword are the inputs.
   const hasMonitoringInput = Boolean(instagramUsername.trim() || tiktokKeyword.trim())
+  // Detection switched on with nothing to look for finds nothing, ever — so the
+  // card would otherwise say "Monitoring enabled" while every creator quietly
+  // drifts to No post (INS-012).
+  const nothingToWatch = !instagramUsername.trim() && !hashtags.trim() && !tiktokKeyword.trim()
 
   return (
     <div className="rounded-xl border border-gray-100 bg-white">
@@ -547,14 +551,23 @@ export default function AutoPostDetectionCard({
               </div>
               {saveMsg && <div className="text-[10px] text-gray-400">{saveMsg}</div>}
 
+              {enabled && nothingToWatch && (
+                <div role="alert" className="rounded-lg bg-[#fff8e1] border border-[#f5e2b0] px-3 py-2">
+                  <p className="text-[11px] font-semibold text-[#854F0B]">Detection has nothing to watch.</p>
+                  <p className="text-[10px] text-[#8a6520]">
+                    Add your brand account or a hashtag above. Until then no posts are found, and creators move to No post after 10 days in Delivered.
+                  </p>
+                </div>
+              )}
+
               <div className="flex items-center gap-2 text-[11px] font-medium">
-                <span className={`h-1.5 w-1.5 rounded-full ${enabled ? "bg-[#1FAE5B]" : "bg-gray-300"}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${enabled ? (nothingToWatch ? "bg-amber-400" : "bg-[#1FAE5B]") : "bg-gray-300"}`} />
                 {/* Deliberately does NOT say "active"/"running": there is no
                     scheduled job behind this today (see
                     app/api/cron/post-detection/route.ts). "Enabled" describes
                     the saved config; detection only happens on "Check now". */}
-                <span className={enabled ? "text-[#0F6B3E]" : "text-gray-400"}>
-                  {enabled ? "Monitoring enabled for this brand" : "Monitoring off for this brand"}
+                <span className={enabled ? (nothingToWatch ? "text-[#854F0B]" : "text-[#0F6B3E]") : "text-gray-400"}>
+                  {enabled ? (nothingToWatch ? "Monitoring on, but nothing to watch" : "Monitoring enabled for this brand") : "Monitoring off for this brand"}
                 </span>
                 {enabled && (
                   <button

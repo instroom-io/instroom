@@ -28,6 +28,7 @@ import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
 import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { logStageMove, brandOwnerId } from "@/lib/stage-history"
+import { notifyPostAdded } from "@/lib/post-review"
 
 const LOG = "[post-detection]"
 
@@ -229,11 +230,25 @@ export async function recordPostOnInfluencer(
     details.closedStatus = "Posted"
     details.completed = false
   }
+  // A new post waits for review (INS-012): its deliverable's Content Status is
+  // Pending and the card shows "Needs review" until someone approves it or
+  // requests a revision.
+  details.needsReview = true
+  {
+    const list = getDeliverables(details.paidCollab)
+    const i = list.findIndex((d) => postKey(d.postUrl) === key)
+    if (i >= 0 && list[i].contentStatus !== "pending") {
+      const next = list.map((d) => ({ ...d }))
+      next[i] = { ...next[i], contentStatus: "pending" }
+      details.paidCollab = { ...(details.paidCollab as Record<string, unknown>), deliverables: next }
+    }
+  }
   data.product_details = JSON.stringify(details)
 
   if (!(await writeCard(brandInfluencerId, brandId, current.updated_at, data, post))) return "changed-concurrently"
 
   const outcome: RecordOutcome = awaitingFirstPost ? "moved-to-posted" : "deliverable-filled"
+  await notifyPostAdded({ brandId, brandInfluencerId, source: "detected" })
   if (awaitingFirstPost && column) {
     // History: shown as "Automatic: Post detection", stored under the owner.
     const ownerId = await brandOwnerId(brandId)

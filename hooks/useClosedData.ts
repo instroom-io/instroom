@@ -108,6 +108,8 @@ export interface ClosedInfluencer {
   completed: boolean
   /** Set when moved to No post automatically after 10 days. */
   autoNoPostAt?: string | null
+  /** A new post waiting for its Content Status — "Needs review" (lib/post-review.ts). */
+  needsReview?: boolean
 
   internalRating: number | null
   lastContact: string
@@ -256,6 +258,32 @@ function withOrderProducts(productDetails: string | null, fields: Pick<OrderDeta
 }
 
 // ─── Infer script/content status from paidCollabData ─────────────────────────
+// Mirror of the server's needsReview rule (lib/post-review.ts + the closed
+// PATCH route), so the "Needs review" badge updates with the save.
+const REVIEWED_CONTENT = new Set(["approved", "revision_requested"])
+const reviewLinkKey = (u: unknown) =>
+  typeof u === "string" ? u.trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "") : ""
+function nextNeedsReview(
+  before: ClosedInfluencer,
+  fields: { postUrl?: string; contentStatus?: string },
+  after: ClosedInfluencer,
+  deliverablesPatch: { paidCollabData?: PaidCollabData | null }
+): boolean {
+  const prev = new Set(
+    [before.postUrl, ...(before.paidCollabData?.deliverables ?? []).map((d) => d.postUrl)].map(reviewLinkKey).filter(Boolean)
+  )
+  const nextDeliverables = (deliverablesPatch.paidCollabData ?? after.paidCollabData)?.deliverables ?? []
+  const added =
+    (fields.postUrl !== undefined && reviewLinkKey(fields.postUrl) !== "" && !prev.has(reviewLinkKey(fields.postUrl))) ||
+    nextDeliverables.some((d) => reviewLinkKey(d.postUrl) && !prev.has(reviewLinkKey(d.postUrl)))
+  let needs = before.needsReview === true || added
+  if (!needs) return false
+  if (fields.contentStatus && REVIEWED_CONTENT.has(fields.contentStatus)) return false
+  const relevant = nextDeliverables.filter((d) => reviewLinkKey(d.postUrl) && d.contentStatus !== "n_a")
+  if (relevant.length > 0 && relevant.every((d) => REVIEWED_CONTENT.has(String(d.contentStatus ?? "")))) needs = false
+  return needs
+}
+
 function inferContentStatuses(inf: { paidCollabData?: PaidCollabData | null }) {
   const paid = inf.paidCollabData
   if (!paid?.deliverables?.length) return { scriptStatus: null, contentStatus: null }
@@ -1023,7 +1051,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
                   return { paidCollabData, ...inferContentStatuses({ paidCollabData }) }
                 })()
               : {}
-          const merged = { ...withFields, ...withDeliverables }
+          const merged: ClosedInfluencer = { ...withFields, ...withDeliverables, needsReview: nextNeedsReview(item, fields, withFields, withDeliverables) }
           return options?.markPosted ? applyColumnChange(merged, "Posted") : merged
         })
       })

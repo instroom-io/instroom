@@ -9,6 +9,7 @@ import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type Close
 import { getDeliverables, getDeliverableProgress, isUgcOnly } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
+import { clearReviewIfDone, notifyPostAdded } from "@/lib/post-review"
 
 // ✅ Safe JSON parse
 function safeParse(value: string | null) {
@@ -149,6 +150,11 @@ export async function PATCH(
     const productDetails = safeParse(record.product_details)
     // The column before this save, for History (Completed split out of Posted).
     const historyFrom = postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage)
+    // Post links stored before this save — a link not in here is a new post.
+    const linkKey = (u: unknown) => (typeof u === "string" ? u.trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "") : "")
+    const previousLinks = new Set(
+      [record.post_url, ...getDeliverables(productDetails.paidCollab).map((d) => d.postUrl)].map(linkKey).filter(Boolean)
+    )
 
     // ── POSTED needs proof of a post ─────────────────────────────────────────
     // The UI already refuses this (handleMove and runBulkStageMove in
@@ -355,6 +361,28 @@ export async function PATCH(
       productDetails.paidCollab = { ...existingPaid, deliverables: nextDeliverables }
     }
 
+    // ── A new post waits for review (INS-012) ────────────────────────────────
+    // A post link this save adds (row Post URL or a deliverable's) flags the
+    // card "Needs review" and notifies the team; a new deliverable link with no
+    // Content Status gets Pending. Approved / Revision Requested clears it.
+    const newDeliverableLinks = getDeliverables(productDetails.paidCollab)
+      .filter((d) => linkKey(d.postUrl) && !previousLinks.has(linkKey(d.postUrl)))
+    const postAdded =
+      (typeof postUrl === "string" && linkKey(postUrl) !== "" && !previousLinks.has(linkKey(postUrl))) ||
+      newDeliverableLinks.length > 0
+    if (postAdded) {
+      productDetails.needsReview = true
+      if (newDeliverableLinks.some((d) => !d.contentStatus)) {
+        productDetails.paidCollab = {
+          ...(productDetails.paidCollab ?? {}),
+          deliverables: getDeliverables(productDetails.paidCollab).map((d) =>
+            newDeliverableLinks.includes(d) && !d.contentStatus ? { ...d, contentStatus: "pending" } : d
+          ),
+        }
+      }
+    }
+    clearReviewIfDone(productDetails, contentStatus)
+
     // ✅ Validate postUrl
     if (postUrl !== undefined && postUrl !== null && typeof postUrl !== "string") {
       return NextResponse.json({ error: "Invalid postUrl" }, { status: 400 })
@@ -487,6 +515,10 @@ export async function PATCH(
         from: historyFrom,
         to: postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage),
       }).catch(console.error)
+    }
+
+    if (postAdded) {
+      notifyPostAdded({ brandId, brandInfluencerId, source: "manual", actorUserId: session.user.id }).catch(console.error)
     }
 
     // Same shape as before, built from what was written rather than read back.

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { BrandSelector } from "@/components/brand-selector"
+import { NotificationBell } from "@/components/notification-bell"
 
 export function SiteHeader() {
   const pathname = usePathname()
@@ -43,7 +44,8 @@ export function SiteHeader() {
             page gains or loses vertical space. */}
         <h1 className="text-[17px] font-semibold tracking-tight">{title}</h1>
 
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto flex items-center gap-3">
+          <NotificationBell />
           <BrandSelector />
         </div>
       </div>

@@ -54,13 +54,15 @@ export async function sendNotification({
     influencer_reply: true,
     stage_change:     false,
     deal_agreed:      true,
+    post_detected:    true,
     // Critical account/financial notifications — not gated by activity-feed
     // preferences (NotificationPreference has no column for them), always on.
     refund_approved:  true,
     refund_denied:    true,
   }
 
-  // Only the original 3 types have a NotificationPreference column. Anything
+  // Only these types have a NotificationPreference column (influencer_reply,
+  // stage_change, deal_agreed, post_detected). Anything
   // else structurally isn't a key on `prefs`, so it always falls through to
   // its default instead of being silently treated as "off".
   const prefValue = prefs && type in prefs ? (prefs as Record<string, unknown>)[type] : undefined
