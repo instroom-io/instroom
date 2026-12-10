@@ -26,7 +26,7 @@ import "server-only"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { logStageMove, brandOwnerId } from "@/lib/stage-history"
 
 const LOG = "[post-detection]"
