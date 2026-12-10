@@ -26,7 +26,8 @@ import "server-only"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { logStageMove, brandOwnerId } from "@/lib/stage-history"
 
 const LOG = "[post-detection]"
 
@@ -233,6 +234,21 @@ export async function recordPostOnInfluencer(
   if (!(await writeCard(brandInfluencerId, brandId, current.updated_at, data, post))) return "changed-concurrently"
 
   const outcome: RecordOutcome = awaitingFirstPost ? "moved-to-posted" : "deliverable-filled"
+  if (awaitingFirstPost && column) {
+    // History: shown as "Automatic: Post detection", stored under the owner.
+    const ownerId = await brandOwnerId(brandId)
+    if (ownerId) {
+      await logStageMove({
+        brandId,
+        userId: ownerId,
+        action: "posttracker.stage_changed",
+        entityId: brandInfluencerId,
+        from: column,
+        to: "Posted",
+        automaticSource: "Post detection",
+      })
+    }
+  }
   console.log(`${LOG} ${brandInfluencerId}: ${outcome} from ${post.postUrl}`)
   return outcome
 }

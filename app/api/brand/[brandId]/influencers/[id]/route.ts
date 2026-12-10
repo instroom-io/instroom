@@ -2,6 +2,7 @@
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { logActivity } from "@/lib/activity-log"
+import { logStageMove } from "@/lib/stage-history"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import { hasBrandCapability } from "@/lib/permissions"
 import { persistAvatarUrl } from "@/lib/avatar-storage"
@@ -557,13 +558,13 @@ export async function PUT(
 
     if (before && bi.stage !== undefined && bi.stage !== before.stage) {
       logs.push(() =>
-        logActivity({
+        logStageMove({
           brandId,
           userId,
           action: "pipeline.stage_changed",
-          entityType: "brand_influencer",
           entityId: before.id,
-          details: { from: before.stage, to: bi.stage },
+          from: before.stage,
+          to: bi.stage,
         })
       )
     }
@@ -574,15 +575,14 @@ export async function PUT(
       bi.contact_status !== before.contact_status
     ) {
       logs.push(() =>
-        logActivity({
+        logStageMove({
           brandId,
           userId,
           action: "pipeline.status_changed",
-          entityType: "brand_influencer",
           entityId: before.id,
+          from: before.contact_status,
+          to: bi.contact_status,
           details: {
-            from: before.contact_status,
-            to: bi.contact_status,
             ...(bi.contact_status === "not_interested" && data.ni_reason
               ? { ni_reason: data.ni_reason, ni_bucket: data.ni_bucket ?? null }
               : {}),

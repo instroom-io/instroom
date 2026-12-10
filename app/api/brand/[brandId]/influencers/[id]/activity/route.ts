@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { NextRequest, NextResponse } from "next/server"
+import { STAGE_MOVE_ACTIONS, STAGE_LOG_WINDOW_MS } from "@/lib/stage-history"
 
 const ACTION_LABELS: Record<string, string> = {
   "influencer.added":            "Added influencer",
@@ -56,6 +57,12 @@ export async function GET(
         brand_id: brandId,
         entity_type: "brand_influencer",
         entity_id: id,
+        // A stage move shows only once it has settled: entries still inside
+        // the 10s window may yet be merged or dropped (lib/stage-history).
+        NOT: {
+          action: { in: [...STAGE_MOVE_ACTIONS] },
+          created_at: { gt: new Date(Date.now() - STAGE_LOG_WINDOW_MS) },
+        },
       },
       orderBy: { created_at: "desc" },
       ...(limit ? { take: limit } : {}),
@@ -92,7 +99,12 @@ export async function GET(
           label: ACTION_LABELS[log.action] ?? log.action,
           details,
           created_at: log.created_at.toISOString(),
-          user: { id: "system", name: "Instroom (automatic)", image: null, initials: "IN" },
+          user: {
+            id: "system",
+            name: typeof details.source === "string" && details.source ? `Automatic: ${details.source}` : "Instroom (automatic)",
+            image: null,
+            initials: "IN",
+          },
         }
       }
 

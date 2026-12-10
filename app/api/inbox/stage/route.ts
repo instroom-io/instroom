@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { sendNotification } from "@/lib/notifications"
-import { logActivity } from "@/lib/activity-log"
+import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import { getDeliverableProgress } from "@/lib/deliverables"
 import {
@@ -171,6 +171,8 @@ export async function PATCH(req: NextRequest) {
   const productDetails = safeParse(existingBi.product_details)
 
   let dbFields: Record<string, any>
+  // Post Tracker column before this move, for History.
+  const postTrackerFrom = postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, existingBi.stage)
 
   if (pipelineTarget) {
     // Pipeline stage. Rows already in Post Tracker are refused, as on the board.
@@ -268,18 +270,27 @@ export async function PATCH(req: NextRequest) {
     }).catch(console.error)
   }
   if (existingBi.contact_status !== updated.contact_status) {
-    logActivity({
-      brandId:    brand_id,
+    logStageMove({
+      brandId:  brand_id,
       userId,
-      action:     "pipeline.status_changed",
-      entityType: "brand_influencer",
-      entityId:   existingBi.id,
+      action:   "pipeline.status_changed",
+      entityId: existingBi.id,
+      from:     existingBi.contact_status,
+      to:       updated.contact_status,
       details: {
-        from: existingBi.contact_status,
-        to:   updated.contact_status,
         ...(pipelineTarget === "Not Interested" && dbFields.approval_notes ? { ni_reason: dbFields.approval_notes } : {}),
         ...(pipelineTarget === "Not Interested" && dbFields.decline_notes ? { decline_notes: dbFields.decline_notes } : {}),
       },
+    }).catch(console.error)
+  }
+  if (!pipelineTarget && postTrackerTarget) {
+    logStageMove({
+      brandId:  brand_id,
+      userId,
+      action:   "posttracker.stage_changed",
+      entityId: existingBi.id,
+      from:     postTrackerFrom,
+      to:       postTrackerStageLabel(postTrackerTarget, productDetails.completed),
     }).catch(console.error)
   }
 
