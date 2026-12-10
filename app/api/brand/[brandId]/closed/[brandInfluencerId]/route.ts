@@ -8,6 +8,7 @@ import { hasBrandCapability } from "@/lib/permissions"
 import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type ClosedColumn } from "@/lib/post-tracker-status"
 import { getDeliverables, getDeliverableProgress, isUgcOnly } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
+import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 
 // ✅ Safe JSON parse
 function safeParse(value: string | null) {
@@ -135,6 +136,8 @@ export async function PATCH(
         product_details: true,
         // Read for the Posted evidence check below.
         post_url: true,
+        // Read for the History entry's "from" column.
+        stage: true,
       },
     })
 
@@ -144,6 +147,8 @@ export async function PATCH(
 
     // ✅ Parse existing JSON safely
     const productDetails = safeParse(record.product_details)
+    // The column before this save, for History (Completed split out of Posted).
+    const historyFrom = postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage)
 
     // ── POSTED needs proof of a post ─────────────────────────────────────────
     // The UI already refuses this (handleMove and runBulkStageMove in
@@ -467,6 +472,21 @@ export async function PATCH(
     // a 500. updateMany reports a count, so the row is now correctly a 404.
     if (writeResult.count === 0) {
       return NextResponse.json({ error: "Record not found" }, { status: 404 })
+    }
+
+    // ── History ─────────────────────────────────────────────────────────────
+    // Every Post Tracker move: a stage change, or Mark as completed / undone.
+    // logStageMove skips a save that didn't change the column, merges moves
+    // within 10s, and drops a move that ends where it started.
+    if (closedStatus !== undefined || completed !== undefined) {
+      logStageMove({
+        brandId,
+        userId: session.user.id,
+        action: "posttracker.stage_changed",
+        entityId: brandInfluencerId,
+        from: historyFrom,
+        to: postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage),
+      }).catch(console.error)
     }
 
     // Same shape as before, built from what was written rather than read back.
