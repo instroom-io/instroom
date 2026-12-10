@@ -111,6 +111,7 @@ export function deliverablePostUrl(d: CampaignDeliverable, index: number, legacy
 
 /** Plain UGC: a Drive link counts as delivered. */
 export const isUgcOnly = (campaignType: unknown) => campaignType === "ugc"
+export const isNoPostRequired = (campaignType: unknown) => campaignType === "gifting"
 
 export function getDeliverableProgress(paidCollab: unknown, legacyPostUrl?: string | null, driveLinkCounts = false) {
   const list = getDeliverables(paidCollab)

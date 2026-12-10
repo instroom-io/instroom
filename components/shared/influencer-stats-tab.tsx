@@ -5,6 +5,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { fetchCached, getCachedData } from "@/lib/data-cache"
 import { invalidateInfluencerDerivedCaches } from "@/lib/cache-invalidation"
 import { formatDealRate } from "@/lib/pipeline-transitions"
+import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
+import { useMissingAverages } from "@/hooks/useMissingAverages"
 
 type Stats = {
   clicks: number; sales: number; revenue: number
@@ -90,6 +92,7 @@ export function InfluencerStatsTab({ brandId, brandInfluencerId, allowManualEntr
 
   const current = loaded?.key === key ? loaded : null
   const stats = current?.stats ?? cached
+  const avgs = useMissingAverages(stats ? brandId : undefined, brandInfluencerId, stats?.avgLikes, stats?.avgComments, stats?.avgViews)
   if (!stats && current?.error) return <div style={{ fontSize: 12, color: "#B42318" }}>Couldn&apos;t load stats</div>
   if (!stats) return <StatsSkeleton />
 
@@ -194,11 +197,11 @@ export function InfluencerStatsTab({ brandId, brandInfluencerId, allowManualEntr
         </div>
       </div>
 
-      <div className="stit">Avg Metrics</div>
+      <div className="stit">Avg Metrics{avgsMissing(avgs.likes, avgs.comments, avgs.views) && <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, marginLeft: 6, opacity: 0.7 }}>· {AVG_MISSING_NOTE}</span>}</div>
       <div className="skg">
-        <div className="skc"><div className="skv-dark">{compact(stats.avgLikes)}</div><div className="skl">Avg Likes</div></div>
-        <div className="skc"><div className="skv-dark">{compact(stats.avgComments)}</div><div className="skl">Avg Comments</div></div>
-        <div className="skc"><div className="skv-dark">{compact(stats.avgViews)}</div><div className="skl">Avg Views</div></div>
+        <div className="skc"><div className="skv-dark">{fmtAvg(avgs.likes)}</div><div className="skl">Avg Likes</div></div>
+        <div className="skc"><div className="skv-dark">{fmtAvg(avgs.comments)}</div><div className="skl">Avg Comments</div></div>
+        <div className="skc"><div className="skv-dark">{fmtAvg(avgs.views)}</div><div className="skl">Avg Views</div></div>
       </div>
 
       <div className="stit">Timeline</div>
