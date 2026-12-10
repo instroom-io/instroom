@@ -17,6 +17,8 @@ import {
   PAID_COLLAB_TYPES, ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
 } from "@/components/pipeline/post-tracker-readonly-tabs"
 import { allowedTransitions, formatDealRate } from "@/lib/pipeline-transitions"
+import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
+import { useMissingAverages } from "@/hooks/useMissingAverages"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface MonthlyData {
@@ -419,6 +421,7 @@ export default function InfluencerProfileSidebar({
   }
 
   const tier = partner.tierOverride || autoTier(partner.rev)
+  const avgs = useMissingAverages(partner.brandId, partner.brandInfluencerId, partner.avg_likes, partner.avg_comments, partner.avg_views)
 
   const followers   = fmt(partner.follower_count ?? partner.fol)
   const engRate     = partner.engagement_rate != null ? `${partner.engagement_rate}%`
@@ -571,11 +574,11 @@ export default function InfluencerProfileSidebar({
                 <div className="sbox"><div className="slb">Rating</div><div className="svl">{partner.internalRating ? `${partner.internalRating}/5` : "—"}</div></div>
               </div>
               <div>
-                <div className="section-label">Avg Metrics</div>
+                <div className="section-label">Avg Metrics{avgsMissing(avgs.likes, avgs.comments, avgs.views) && <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, marginLeft: 6, opacity: 0.7 }}>· {AVG_MISSING_NOTE}</span>}</div>
                 <div className="avg-row">
-                  <div className="avg-card"><div className="avg-val">{fmt(partner.avg_likes)}</div><div className="avg-lbl">Avg Likes</div></div>
-                  <div className="avg-card"><div className="avg-val">{fmt(partner.avg_comments)}</div><div className="avg-lbl">Avg Comments</div></div>
-                  <div className="avg-card"><div className="avg-val">{fmt(partner.avg_views)}</div><div className="avg-lbl">Avg Views</div></div>
+                  <div className="avg-card"><div className="avg-val">{fmtAvg(avgs.likes)}</div><div className="avg-lbl">Avg Likes</div></div>
+                  <div className="avg-card"><div className="avg-val">{fmtAvg(avgs.comments)}</div><div className="avg-lbl">Avg Comments</div></div>
+                  <div className="avg-card"><div className="avg-val">{fmtAvg(avgs.views)}</div><div className="avg-lbl">Avg Views</div></div>
                 </div>
               </div>
               {/* Notes sit right under the metrics so they don't need a scroll. */}

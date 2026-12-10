@@ -329,6 +329,7 @@ model Influencer {
   avg_likes           Int      @default(0)
   avg_comments        Int      @default(0)
   avg_views           Int      @default(0)
+  avg_lookup_at       DateTime?
   niche               String?  @db.VarChar(100)
   location            String?  @db.VarChar(255)
   // Platform-level moderation state, managed only from the Admin Dashboard —

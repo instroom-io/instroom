@@ -4,6 +4,8 @@ import { useState, useEffect } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getCachedHistory, loadHistory, prefetchHistory } from "@/lib/activity-history"
 import { invalidateInfluencerDerivedCaches } from "@/lib/cache-invalidation"
+import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
+import { useMissingAverages } from "@/hooks/useMissingAverages"
 
 // ─── Types (mirrors what BrandPartnersPage passes) ────────────────────────────
 
@@ -368,9 +370,11 @@ export default function InfluencerProfileSidebar({ partner, campaigns, onClose }
     return false
   }).length
 
-  const avgLikes    = fmt(partner.avg_likes)
-  const avgComments = fmt(partner.avg_comments)
-  const avgViews    = fmt(partner.avg_views ?? partner.avgV)
+  const avgs        = useMissingAverages(partner.brandId, partner.brandInfluencerId, partner.avg_likes, partner.avg_comments, partner.avg_views ?? partner.avgV)
+  const avgLikes    = fmtAvg(avgs.likes)
+  const avgComments = fmtAvg(avgs.comments)
+  const avgViews    = fmtAvg(avgs.views)
+  const noAvgs      = avgsMissing(avgs.likes, avgs.comments, avgs.views)
   const followers   = fmt(partner.follower_count ?? partner.fol)
   const engRate     = partner.engagement_rate != null ? `${partner.engagement_rate}%`
                     : partner.eng != null ? `${partner.eng}%` : "—"
@@ -451,7 +455,7 @@ export default function InfluencerProfileSidebar({ partner, campaigns, onClose }
                 <div className="sbox"><div className="slb">GMV</div><div className="svl" style={{ color: "#1fae5b" }}>{formatMoney(partner.gmv)}</div></div>
               </div>
               <div>
-                <div className="section-label">Avg Metrics</div>
+                <div className="section-label">Avg Metrics{noAvgs && <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, marginLeft: 6, opacity: 0.7 }}>· {AVG_MISSING_NOTE}</span>}</div>
                 <div className="avg-row">
                   <div className="avg-card"><div className="avg-val">{avgLikes}</div><div className="avg-lbl">Avg Likes</div></div>
                   <div className="avg-card"><div className="avg-val">{avgComments}</div><div className="avg-lbl">Avg Comments</div></div>
@@ -610,7 +614,7 @@ export default function InfluencerProfileSidebar({ partner, campaigns, onClose }
                 <div className="skc"><div className="skv-green">{formatMoney(partner.gmv || partner.rev || 0)}</div><div className="skl">GMV</div></div>
                 <div className="skc"><div className="skv-dark">{campCount}</div><div className="skl">Campaigns</div></div>
               </div>
-              <div className="stit">Avg Metrics</div>
+              <div className="stit">Avg Metrics{noAvgs && <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, marginLeft: 6, opacity: 0.7 }}>· {AVG_MISSING_NOTE}</span>}</div>
               <div className="skg">
                 <div className="skc"><div className="skv-dark">{avgLikes}</div><div className="skl">Avg Likes</div></div>
                 <div className="skc"><div className="skv-dark">{avgComments}</div><div className="skl">Avg Comments</div></div>

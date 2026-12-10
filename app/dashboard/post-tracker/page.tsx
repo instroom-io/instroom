@@ -26,7 +26,7 @@ import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDeta
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
   getDeliverables, getDeliverableProgress, deliverablePostUrl, blankDeliverable, MAX_DELIVERABLES,
-  effectiveUsageRights, isUgcOnly, type CampaignDeliverable,
+  effectiveUsageRights, isUgcOnly, isNoPostRequired, type CampaignDeliverable,
 } from "@/lib/deliverables"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
 import { DataSyncStatus } from "@/components/data-sync-status"
@@ -57,6 +57,8 @@ import { fetchCached } from "@/lib/data-cache"
 import { useSubscriptionGate } from "@/hooks/useSubscriptionGate"
 import { EmailModal } from "@/components/shared/email-modal"
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
+import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
+import { useMissingAverages } from "@/hooks/useMissingAverages"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -79,7 +81,7 @@ const COLUMNS: { key: ClosedColumn; title: string; color: string; description: s
     key:   "Delivered",
     title: "Delivered",
     color: "bg-cyan-500",
-    description: "Product delivered. The influencer has the product and content creation is underway.",
+    description: "Product delivered. The influencer has the product and content creation is underway. After 10 days with no post, the card moves to No post, except Gifting – No Obligation, which stays here.",
     move: "Move to Posted once the content goes live.",
   },
   {
@@ -117,27 +119,37 @@ const STAGE_BADGE_CLASS: Record<ClosedColumn, string> = {
   "Issues":             "bg-purple-100 text-purple-800 border-purple-300",
 }
 
+/** Completed is stored as Posted + completed. */
+type StageView = ClosedColumn | "Completed"
+const stageView = (inf: Pick<ClosedInfluencer, "closedStatus" | "completed">): StageView =>
+  inf.closedStatus === "Posted" && inf.completed ? "Completed" : inf.closedStatus
+const withCompleted = <T,>(list: T[], keyOf: (t: T) => string, completed: T): T[] =>
+  list.flatMap((t) => (keyOf(t) === "Posted" ? [t, completed] : [t]))
+
 // Options for the shared badge dropdown (same component the Pipeline uses)
-const STAGE_DROPDOWN_OPTIONS: StageOption[] = COLUMNS.map((c) => ({
-  value:      c.key,
-  label:      c.title,
-  dotColor:   c.color,
-  badgeClass: STAGE_BADGE_CLASS[c.key],
-}))
+const STAGE_DROPDOWN_OPTIONS: StageOption[] = withCompleted(
+  COLUMNS.map((c) => ({ value: c.key as string, label: c.title, dotColor: c.color, badgeClass: STAGE_BADGE_CLASS[c.key] })),
+  (o) => o.value,
+  { value: "Completed", label: "Completed", dotColor: "bg-[#1FAE5B]", badgeClass: "bg-green-100 text-green-800 border-green-300" },
+)
 
 // ─── Filter state ─────────────────────────────────────────────────────────────
 // No name/handle fields — the global search bar is the only search input.
 interface PostTrackerFilters {
   location: string
   niche:    string
-  stages:   ClosedColumn[]
+  stages:   StageView[]
   types:    string[]
   platforms: string[]
 }
 
 const EMPTY_FILTERS: PostTrackerFilters = { location: "all", niche: "all", stages: [], types: [], platforms: [] }
 
-const STAGE_FILTER_OPTIONS = COLUMNS.map((c) => ({ value: c.key, label: c.title }))
+const STAGE_FILTER_OPTIONS = withCompleted(
+  COLUMNS.map((c) => ({ value: c.key as string, label: c.title })),
+  (o) => o.value,
+  { value: "Completed", label: "Completed" },
+)
 
 // Stage order, used to gate quick actions on cards. Purely a UI concern — the
 // stage dropdown and drag-and-drop still allow every transition.
@@ -568,14 +580,6 @@ function UgcFields({ driveLink, onDriveLink, rights, onRights, brandId, driveCon
   )
 }
 
-function compactNum(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(Number(n))) return "—"
-  const v = Number(n)
-  if (v >= 1_000_000) return (v / 1_000_000).toFixed(1) + "M"
-  if (v >= 1_000) return (v / 1_000).toFixed(1) + "K"
-  return String(v)
-}
-
 // Strings, so half-typed input like "1." isn't lost.
 type FormProduct = { name: string; qty: string; unitCost: string }
 type ShopifyOrderSummary = {
@@ -732,11 +736,18 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
             overflowing on a narrow column. */}
         <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
           <CampaignBadge type={inf.campaignType} />
-          {inf.closedStatus === "Delivered" && !inf.postedAt && (
+          {inf.closedStatus === "Delivered" && !inf.postedAt && (isNoPostRequired(inf.campaignType) ? (
+            <span
+              className="text-[10px] text-gray-600 bg-gray-100 rounded-full px-2 py-0.5 inline-block font-medium"
+              title="Gifting – No Obligation: no post is owed, so this card never moves to No post. If they post, it moves to Posted."
+            >
+              ✓ No post required
+            </span>
+          ) : (
             <span className="text-[10px] text-amber-600 bg-amber-50 rounded-full px-2 py-0.5 inline-block font-medium">
               ⚠️ Awaiting content
             </span>
-          )}
+          ))}
           {inf.closedStatus === "Posted" && inf.completed && (
             <span className="text-[10px] text-green-600 bg-green-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
               <IconCircleCheck size={10}/> Completed
@@ -886,7 +897,7 @@ function DraggableCard({ id, children, onClick, disabled }: { id: string; childr
 // Derived from COLUMNS rather than hand-listed, so a column added to the board
 // appears in the drawer's dropdown too. It was a separate literal, which is
 // exactly how a new column would have been silently missing here.
-const STAGE_OPTIONS: ClosedColumn[] = COLUMNS.map((c) => c.key)
+const STAGE_OPTIONS: StageView[] = withCompleted<StageView>(COLUMNS.map((c) => c.key), (k) => k, "Completed")
 const PROFILE_TABS = ["Basic", "Order", "Post", "Stats", "Paid collab details", "History", "Attribution"]
 // Display order; Attribution (6) sits after Order without renumbering the others.
 const PROFILE_TAB_ORDER = [0, 1, 6, 2, 3, 4, 5]
@@ -917,7 +928,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onCollabTypeChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onCollabTypeChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -930,7 +941,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
    * app/globals.css).
    */
   onNotify: (msg: string, type?: "success" | "error") => void
-  onColumnChange: (id: string, col: ClosedColumn) => Promise<boolean>
+  onStageSelect: (id: string, stage: StageView) => Promise<boolean>
   onCollabTypeChange: (id: string, type: string) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
@@ -975,6 +986,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
   }, [focusPostUrl])
 
   const campaignType = inf.campaignType ?? "gifting"
+  const avgs = useMissingAverages(brandId, inf.id, inf.avgLikes, inf.avgComments, inf.avgViews)
   const showPaidCollabTab = PAID_COLLAB_TYPES.has(campaignType)
 
   // If the collab type changes (from Pipeline) while this tab is open and it's
@@ -1221,8 +1233,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
     }
   }
 
-  const handleStageChange = async (newStage: ClosedColumn) => {
-    const ok = await onColumnChange(inf.id, newStage)
+  const handleStageChange = async (newStage: StageView) => {
+    const ok = await onStageSelect(inf.id, newStage)
     if (ok) showToast(`Moved to ${newStage}`)
   }
   const handleCollabTypeChange = async (newType: string) => {
@@ -1458,8 +1470,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
             <DrawerControl label="Stage">
               <select
                 className="ssel"
-                value={inf.closedStatus}
-                onChange={(e) => handleStageChange(e.target.value as ClosedColumn)}
+                value={stageView(inf)}
+                onChange={(e) => handleStageChange(e.target.value as StageView)}
                 disabled={!canApproveInfluencers}
                 title={!canApproveInfluencers ? "Only Owners and Managers can update post status" : undefined}
                 style={{
@@ -1526,11 +1538,11 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onColumnChange, onColl
                 <div className="sbox"><div className="slb">Rating</div><div className="svl">{inf.internalRating ? `${inf.internalRating}/5` : "—"}</div></div>
               </div>
               <div>
-                <div className="section-label">Avg Metrics</div>
+                <div className="section-label">Avg Metrics{avgsMissing(avgs.likes, avgs.comments, avgs.views) && <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, marginLeft: 6, opacity: 0.7 }}>· {AVG_MISSING_NOTE}</span>}</div>
                 <div className="avg-row">
-                  <div className="avg-card"><div className="avg-val">{compactNum(inf.avgLikes)}</div><div className="avg-lbl">Avg Likes</div></div>
-                  <div className="avg-card"><div className="avg-val">{compactNum(inf.avgComments)}</div><div className="avg-lbl">Avg Comments</div></div>
-                  <div className="avg-card"><div className="avg-val">{compactNum(inf.avgViews)}</div><div className="avg-lbl">Avg Views</div></div>
+                  <div className="avg-card"><div className="avg-val">{fmtAvg(avgs.likes)}</div><div className="avg-lbl">Avg Likes</div></div>
+                  <div className="avg-card"><div className="avg-val">{fmtAvg(avgs.comments)}</div><div className="avg-lbl">Avg Comments</div></div>
+                  <div className="avg-card"><div className="avg-val">{fmtAvg(avgs.views)}</div><div className="avg-lbl">Avg Views</div></div>
                 </div>
               </div>
               {/* Notes sit right under the metrics so they don't need a scroll. */}
@@ -2185,6 +2197,34 @@ function PostTrackerContent() {
     }
   }, [data, markCompleted, canApprove])
 
+  const handleStageSelect = useCallback(async (id: string, stage: StageView): Promise<boolean> => {
+    const inf = data.find(d=>d.id===id)
+    if (!inf || stage === stageView(inf)) return false
+    if (stage === "Completed") {
+      if (inf.closedStatus !== "Posted") {
+        showToast("Only a Posted creator with a post link for every deliverable can be completed", "error")
+        return false
+      }
+      await handleComplete(id)
+      return false
+    }
+    if (stage === "Posted" && inf.completed) {
+      if (!canApprove) {
+        showToast("Only Owners and Managers can update post status", "error")
+        return false
+      }
+      const res = await markCompleted(id, false)
+      if (res.ok) {
+        showToast(`${inf.influencer} moved back to Posted`)
+        setSelectedInf(p => p?.id===id ? {...p, completed: false} : p)
+      } else {
+        showToast(res.error || "Failed to move", "error")
+      }
+      return false
+    }
+    return handleMove(id, stage)
+  }, [data, handleComplete, handleMove, markCompleted, canApprove])
+
   const filteredData = useMemo(() => {
     let result = data.filter(inf =>
       inf.influencer.toLowerCase().includes(search.toLowerCase()) ||
@@ -2193,7 +2233,7 @@ function PostTrackerContent() {
     if (selectedColumnStatus)     result = result.filter(inf=>inf.closedStatus===selectedColumnStatus)
     if (filters.location!=="all") result = result.filter(inf=>inf.location===filters.location)
     if (filters.niche!=="all")    result = result.filter(inf=>inf.niche===filters.niche)
-    if (filters.stages.length)    result = result.filter(inf=>filters.stages.includes(inf.closedStatus))
+    if (filters.stages.length)    result = result.filter(inf=>filters.stages.includes(stageView(inf)))
     // Rows with no collab type set read as Gifting, matching CampaignBadge
     if (filters.types.length)     result = result.filter(inf=>filters.types.includes(inf.campaignType ?? "gifting"))
     if (filters.platforms.length) result = result.filter(inf=>filters.platforms.includes(getPlatformLabel(inf.platform)))
@@ -2586,7 +2626,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onColumnChange={handleMove} onCollabTypeChange={handleCollabTypeChange}
+          onStageSelect={handleStageSelect} onCollabTypeChange={handleCollabTypeChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}
@@ -2624,7 +2664,7 @@ function PostTrackerContent() {
               </div>
               <div className="flex flex-col gap-3">
                 <TagSelect label="Post Stage" options={STAGE_FILTER_OPTIONS} selected={filters.stages}
-                  onChange={v=>setFilters(p=>({...p,stages:v as ClosedColumn[]}))}
+                  onChange={v=>setFilters(p=>({...p,stages:v as StageView[]}))}
                   colorClass="bg-purple-50 text-purple-700 border-purple-200"/>
                 <div className="border-t border-gray-100"/>
                 <TagSelect label="Post Type" options={CAMPAIGN_TYPES.map(t=>({value:t.value,label:t.label}))} selected={filters.types}
@@ -2981,9 +3021,9 @@ function PostTrackerContent() {
                     <td className="px-3 py-2 align-middle">
                       <div className="flex items-center" onClick={e=>e.stopPropagation()}>
                         <StageDropdown
-                          value={inf.closedStatus}
+                          value={stageView(inf)}
                           options={STAGE_DROPDOWN_OPTIONS}
-                          onChange={s=>{void handleMove(inf.id, s as ClosedColumn)}}
+                          onChange={s=>{void handleStageSelect(inf.id, s as StageView)}}
                           disabled={!canApprove}
                           disabledTitle="Only Owners and Managers can update post status"
                           ariaLabel="Change post tracker stage"

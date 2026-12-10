@@ -5,7 +5,7 @@ import "server-only"
 
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { logStageMove } from "@/lib/stage-history"
-import { getDeliverables, isUgcOnly } from "@/lib/deliverables"
+import { getDeliverables, isNoPostRequired, isUgcOnly } from "@/lib/deliverables"
 import { parseDetails, postTrackerColumn } from "./apply"
 
 export const AUTO_NO_POST_DAYS = 10
@@ -58,6 +58,7 @@ export async function runAutoNoPost(now: Date = new Date()): Promise<AutoNoPostS
     const details = parseDetails(row.product_details)
     if (!details) return []
     if (postTrackerColumn(row.stage, details) !== "Delivered") return []
+    if (isNoPostRequired(details.campaignType)) return []
     const start = deliveredClockStart(row.delivered_at, details)
     if (!start || start > cutoff) return []
     return [{ row, details, start }]
