@@ -4,16 +4,18 @@ import { MainFooter } from "@/components/shared/main-footer"
 
 export const metadata = {
   title: "Free Tools | Instroom",
-  description: "Free tools for creators and brands — TikTok video downloader, transcription, and rate calculator.",
+  // INS-032 old: "…— TikTok video downloader, transcription, and rate calculator."
+  description: "Free tools for creators and brands — transcription and rate calculator.",
 }
 
 const TOOLS = [
-  {
-    title: "TikTok Downloader Without Watermark",
-    desc: "Save TikTok videos in HD, no watermark.",
-    href: "/tools/tiktok-downloader",
-    soon: false,
-  },
+  // INS-032: hidden (docs/hidden-tiktok-downloader.md)
+  // {
+  //   title: "TikTok Downloader Without Watermark",
+  //   desc: "Save TikTok videos in HD, no watermark.",
+  //   href: "/tools/tiktok-downloader",
+  //   soon: false,
+  // },
   {
     title: "Transcribe TikTok & Instagram to Text",
     desc: "Turn videos into text captions instantly.",
