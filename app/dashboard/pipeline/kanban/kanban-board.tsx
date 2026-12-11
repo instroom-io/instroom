@@ -1176,7 +1176,10 @@ const EMPTY_FILTERS: FilterState = {
 
 // Every stage a row can hold, including the hidden "For Order Creation" column
 // so list-view rows in that stage are still filterable.
-const STAGE_OPTIONS   = columns.map((c) => c.status)
+// Only the columns the board shows (INS-006). "For Order Creation" is a hidden
+// column: those cards are drawn under Deal Agreed as "In Post Tracker", and the
+// Deal Agreed filter already includes them (matchesColumnStatus).
+const STAGE_OPTIONS   = columns.filter((c) => c.visible).map((c) => c.status)
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 interface PipelinePageProps { brandId?: string }
