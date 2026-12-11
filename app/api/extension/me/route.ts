@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { getExtensionUser, extensionUnauthorized } from "@/lib/extension-auth"
+import { getExtensionUser, extensionUnauthorized, isPaidSubscription } from "@/lib/extension-auth"
 import { parseAccessOverrides, roleHasCapability } from "@/lib/role-capabilities"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 
@@ -33,10 +33,30 @@ export async function GET(req: NextRequest) {
       orderBy: { created_at: "desc" },
     })
 
+    // Entitlements belong to the workspace owner's plan — one batched read for
+    // every owner instead of one per workspace.
+    const ownerIds = [...new Set(brands.map((b) => b.owner_id))]
+    const subscriptions = ownerIds.length
+      ? await prisma.userSubscription.findMany({
+          where: { user_id: { in: ownerIds } },
+          select: {
+            user_id: true,
+            status: true,
+            current_period_end: true,
+            ended_at: true,
+            plan: { select: { name: true, display_name: true } },
+          },
+        })
+      : []
+    const subByOwner = new Map(subscriptions.map((s) => [s.user_id, s]))
+
     const workspaces = brands
       .map((b) => {
         const isOwner = b.owner_id === user.id
         const role = isOwner ? "owner" : b.members[0]?.role ?? null
+        const sub = subByOwner.get(b.owner_id) ?? null
+        const roleAllows = roleHasCapability(role, "manageInfluencers", parseAccessOverrides(b.members[0]?.permissions))
+        const paid = isPaidSubscription(sub)
         return {
           id: b.id,
           name: b.name,
@@ -45,7 +65,20 @@ export async function GET(req: NextRequest) {
           role,
           is_owner: isOwner,
           is_active: b.is_active,
-          can_add_influencers: roleHasCapability(role, "manageInfluencers", parseAccessOverrides(b.members[0]?.permissions)),
+          plan: sub?.plan.display_name ?? null,
+          is_paid: paid,
+          // Role/permission alone (kept for older extension builds).
+          can_add_influencers: roleAllows,
+          // What the extension's "Add to list" checks. The server re-checks on
+          // every add, so this is display only.
+          can_add_from_extension: roleAllows && paid && (isOwner || b.is_active),
+          blocked_reason: !roleAllows
+            ? "no_permission"
+            : !paid
+              ? "upgrade_required"
+              : !isOwner && !b.is_active
+                ? "workspace_inactive"
+                : null,
         }
       })
       // A member cannot use an inactive workspace (same rule as the app);

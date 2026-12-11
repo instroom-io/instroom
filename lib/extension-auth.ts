@@ -10,7 +10,7 @@
 //
 // The token says WHO the caller is, nothing more. Which workspace they may act
 // in is checked per request against Brand.owner_id / BrandMember (see
-// getExtensionBrandAccess), so a teammate removed from a workspace loses access
+// getExtensionWorkspaceAccess), so a teammate removed from a workspace loses access
 // to it at once, even though their token keeps working for their other ones.
 
 import "server-only"
@@ -18,6 +18,7 @@ import crypto from "crypto"
 import type { NextRequest } from "next/server"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { parseAccessOverrides, roleHasCapability } from "@/lib/role-capabilities"
 
 /** Tokens live 90 days; the extension asks the user to reconnect after that. */
 export const EXTENSION_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000
@@ -125,36 +126,100 @@ export function extensionUnauthorized() {
   )
 }
 
-export type ExtensionBrandAccess = {
-  brandId: string
-  role: string // "owner" | BrandMember.role
-  isOwner: boolean
-}
+/** Plans that do NOT include the extension's "Add to list". */
+const FREE_PLAN_NAMES = new Set(["basic"])
+
+type SubscriptionLike = {
+  status: string
+  current_period_end: Date | null
+  ended_at: Date | null
+  plan: { name: string; display_name: string }
+} | null
 
 /**
- * Can `userId` act in `brandId`? Owner, or a BrandMember row. Returns null
- * when they cannot (or the brand does not exist) — callers answer 403 without
- * revealing which.
+ * Is this the subscription of a paid workspace? Active or trialing, not past
+ * its period or end date, and on a paid plan (Solo/Team — not free Basic).
+ * Trials count: a trial of a paid plan is how people try the extension.
  */
-export async function getExtensionBrandAccess(
+export function isPaidSubscription(sub: SubscriptionLike, now = new Date()): boolean {
+  if (!sub) return false
+  if (sub.status !== "active" && sub.status !== "trialing") return false
+  if (sub.current_period_end && sub.current_period_end < now) return false
+  if (sub.ended_at && sub.ended_at < now) return false
+  return !FREE_PLAN_NAMES.has(sub.plan.name)
+}
+
+export type ExtensionWorkspaceAccess =
+  | { ok: true; brandId: string; brandName: string; role: string; isOwner: boolean }
+  | { ok: false; status: number; code: string; error: string }
+
+/**
+ * Can `userId` add influencers to `brandId` from the extension?
+ *
+ *   1. owner, or a BrandMember of the workspace
+ *   2. the workspace is active (members only — the owner gets the renew message)
+ *   3. their role allows "manageInfluencers", after the owner's per-member
+ *      access overrides (viewers can't; a member can be switched off)
+ *   4. the workspace owner is on a paid plan — entitlements belong to the
+ *      workspace, so a collab member uses the owner's subscription
+ *
+ * The influencer-count limit is checked separately (canAddInfluencer) because
+ * it only applies to an add that creates a new list entry.
+ */
+export async function getExtensionWorkspaceAccess(
   userId: string,
   brandId: string
-): Promise<ExtensionBrandAccess | null> {
-  if (!brandId) return null
+): Promise<ExtensionWorkspaceAccess> {
+  const denied = { ok: false as const, status: 403, code: "no_access", error: "You don't have access to this workspace." }
+  if (!brandId || typeof brandId !== "string") return denied
+
   const brand = await prisma.brand.findUnique({
     where: { id: brandId },
-    select: { id: true, owner_id: true, is_active: true },
+    select: { id: true, name: true, owner_id: true, is_active: true },
   })
-  if (!brand) return null
-  if (brand.owner_id === userId) return { brandId, role: "owner", isOwner: true }
+  if (!brand) return denied
 
-  // A member of an inactive workspace cannot use it — same rule as the app's
-  // own brand routes. The owner still gets through so the subscription check
-  // can tell them to renew.
-  if (!brand.is_active) return null
-  const member = await prisma.brandMember.findUnique({
-    where: { brand_id_user_id: { brand_id: brandId, user_id: userId } },
-    select: { role: true },
+  const isOwner = brand.owner_id === userId
+  let role = "owner"
+  if (!isOwner) {
+    const member = await prisma.brandMember.findUnique({
+      where: { brand_id_user_id: { brand_id: brandId, user_id: userId } },
+      select: { role: true, permissions: true },
+    })
+    if (!member) return denied
+    if (!brand.is_active) {
+      return { ok: false, status: 403, code: "workspace_inactive", error: "This workspace is unavailable." }
+    }
+    if (!roleHasCapability(member.role, "manageInfluencers", parseAccessOverrides(member.permissions))) {
+      return {
+        ok: false,
+        status: 403,
+        code: "no_permission",
+        error: "Your role in this workspace can't add influencers. Ask the workspace owner for access.",
+      }
+    }
+    role = member.role
+  }
+
+  const subscription = await prisma.userSubscription.findUnique({
+    where: { user_id: brand.owner_id },
+    select: {
+      status: true,
+      current_period_end: true,
+      ended_at: true,
+      plan: { select: { name: true, display_name: true } },
+    },
   })
-  return member ? { brandId, role: member.role, isOwner: false } : null
+  if (!isPaidSubscription(subscription)) {
+    return {
+      ok: false,
+      status: 403,
+      code: "upgrade_required",
+      error: isOwner
+        ? "Adding from the extension needs a paid plan. Upgrade this workspace to Solo or Team."
+        : "Adding from the extension needs a paid plan. Ask the workspace owner to upgrade.",
+    }
+  }
+
+  return { ok: true, brandId, brandName: brand.name, role, isOwner }
 }
