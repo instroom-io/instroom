@@ -52,6 +52,13 @@ const nextConfig: NextConfig = {
   // browsers block framing by default unless the framed page explicitly
   // allows it. Scoped to this one route only; every other page in the app
   // keeps its default (no framing allowed) posture.
+  // INS-032: hidden (docs/hidden-tiktok-downloader.md)
+  async redirects() {
+    return [
+      { source: "/tools/tiktok-downloader", destination: "/", statusCode: 301 },
+      { source: "/early-access", destination: "/signup?plan=basic", statusCode: 301 },
+    ]
+  },
   async headers() {
     return [
       {

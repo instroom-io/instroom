@@ -7,8 +7,9 @@ import { Suspense, useState } from "react"
 import { BookDemoModal } from "@/components/shared/book-demo-modal"
 import { IconBrandFacebook, IconBrandInstagram, IconBrandTiktok, IconBrandLinkedin, IconPhone, IconMail, IconMapPin } from "@tabler/icons-react"
 
-const FREE_TOOLS = [
-  { title: "TikTok Downloader Without Watermark", href: "/tools/tiktok-downloader", soon: false },
+const FREE_TOOLS: { title: string; href?: string; soon: boolean }[] = [
+  // INS-032: hidden (docs/hidden-tiktok-downloader.md)
+  // { title: "TikTok Downloader Without Watermark", href: "/tools/tiktok-downloader", soon: false },
   { title: "Transcribe TikTok & Instagram to Text", soon: true },
   { title: "Influencer Rate Calculator", soon: true },
 ]

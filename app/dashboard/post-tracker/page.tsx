@@ -22,6 +22,7 @@ import {
   IconLayoutKanban, IconList, IconFilter, IconLocation,
   IconLayoutList, IconLink, IconArrowRight, IconAlertTriangle, IconCircleCheck,
 } from "@tabler/icons-react"
+import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
@@ -95,8 +96,7 @@ const COLUMNS: { key: ClosedColumn; title: string; color: string; description: s
     key:      "No post",
     title:    "No post",
     color:    "bg-red-400",
-    description: "No content was published. Product was sent but the influencer did not post. Flag for follow-up or mark as a loss.",
-    terminal: true,
+    description: "No post yet, 10+ days after delivery. Still tracked: if the creator posts, the card moves to Posted. After 90 days with no post, it's marked Lost.",
   },
   {
     key:   "Issues",
@@ -138,18 +138,24 @@ const STAGE_DROPDOWN_OPTIONS: StageOption[] = withCompleted(
 interface PostTrackerFilters {
   location: string
   niche:    string
-  stages:   StageView[]
+  stages:   StageFilter[]
   types:    string[]
   platforms: string[]
 }
 
 const EMPTY_FILTERS: PostTrackerFilters = { location: "all", niche: "all", stages: [], types: [], platforms: [] }
 
+// No post is two filters, Late and Lost (INS-015), the same words the cards use.
+type StageFilter = StageView | NoPostState
 const STAGE_FILTER_OPTIONS = withCompleted(
-  COLUMNS.map((c) => ({ value: c.key as string, label: c.title })),
+  COLUMNS.flatMap((c) => c.key === "No post"
+    ? [{ value: "Late", label: "No post · Late" }, { value: "Lost", label: "No post · Lost" }]
+    : [{ value: c.key as string, label: c.title }]),
   (o) => o.value,
   { value: "Completed", label: "Completed" },
 )
+const stageFilterOf = (inf: ClosedInfluencer): StageFilter =>
+  inf.closedStatus === "No post" ? (inf.noPostLostAt ? "Lost" : "Late") : stageView(inf)
 
 // Stage order, used to gate quick actions on cards. Purely a UI concern — the
 // stage dropdown and drag-and-drop still allow every transition.
@@ -240,9 +246,9 @@ const canTrackPost = (
  * Deliberately identical to the server's gate in lib/post-tracker/monitor.ts,
  * which keeps stage >= 6 (In-Transit = 6, Delivered = 7, Posted = 8,
  * Issues = 9). Tracking starts when the order ships, and only posts published
- * after the In-Transit date are picked up. "No post" is stage 0 — a decision
- * that no post exists — so the pass skips it, and offering "Check now" there
- * would be a button that appears to work and polls nothing.
+ * after the In-Transit date are picked up. "No post" isn't listed: it keeps
+ * its order stage (INS-015), so it's offered separately when stage >= 6. Older
+ * manual No post cards were set to stage 0 and the pass skips them.
  */
 const POST_DETECTION_STAGES: ClosedColumn[] = ["In-Transit", "Delivered", "Posted", "Issues"]
 
@@ -659,6 +665,27 @@ const OFFSCREEN_SKIP: CSSProperties = {
   containIntrinsicSize: "auto 180px",
 }
 
+// Late / Lost badge for a No post card (INS-015). Always the word plus the
+// colour: brand amber for Late (still watched), grey for Lost (a loss, not an
+// error, so not red).
+function NoPostBadge({ inf }: { inf: ClosedInfluencer }) {
+  if (inf.noPostLostAt) {
+    return (
+      <span title={LOST_TOOLTIP}
+        className="text-[10px] text-gray-700 bg-gray-100 border border-gray-300 rounded-full px-2 py-0.5 inline-block font-semibold">
+        Lost
+      </span>
+    )
+  }
+  const day = noPostDays(inf.noPostSince ? new Date(inf.noPostSince) : null)
+  return (
+    <span title={LATE_TOOLTIP}
+      className="text-[10px] text-[#7a5300] bg-[#F4B740]/20 border border-[#F4B740] rounded-full px-2 py-0.5 inline-block font-semibold">
+      {day === null ? "Late" : `Late · day ${day}`}
+    </span>
+  )
+}
+
 function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInfluencers }: {
   inf: ClosedInfluencer
   onOpen: (inf: ClosedInfluencer) => void
@@ -771,19 +798,7 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
               <IconLink size={10}/> {inf.postUrl ? "Content live" : "Content delivered"}
             </span>
           )}
-          {isExit && inf.autoNoPostAt && (
-            <span
-              className="text-[10px] text-amber-700 bg-amber-50 rounded-full px-2 py-0.5 inline-block font-medium"
-              title="Moved here automatically: 10 days in Delivered with no post. Still tracked — a post moves it to Posted."
-            >
-              ⏱ No post after 10 days
-            </span>
-          )}
-          {isExit && !inf.autoNoPostAt && (
-            <span className="text-[10px] text-red-500 bg-red-50 rounded-full px-2 py-0.5 inline-block font-medium">
-              ✕ No content published
-            </span>
-          )}
+          {isExit && <NoPostBadge inf={inf} />}
           {isIssue && (
             <span className="text-[10px] text-purple-600 bg-purple-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
               <IconAlertTriangle size={10}/> Needs attention
@@ -1508,15 +1523,12 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
               </select>
             </DrawerControl>
           </>}
-          notice={inf.closedStatus === "No post" && (inf.autoNoPostAt ? (
-            <div style={{ marginTop: 8, padding: "6px 12px", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, fontSize: 11, color: "#b45309", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span>⏱</span> No post after 10 days in Delivered. Still tracked: a post moves it to Posted.
+          notice={inf.closedStatus === "No post" && (
+            <div style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 11, color: "#4b5563", fontWeight: 500 }}>
+              <NoPostBadge inf={inf} />
+              <span>{inf.noPostLostAt ? LOST_TOOLTIP : LATE_TOOLTIP}</span>
             </div>
-          ) : (
-            <div style={{ marginTop: 8, padding: "6px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, fontSize: 11, color: "#dc2626", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span>✕</span> No content published
-            </div>
-          ))}
+          )}
         />
 
         <DrawerTabs
@@ -1739,7 +1751,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
               {/* Gated on the stage, not just hidden: rendering the card is what
                   mounts it and fires its GET, so an influencer who cannot have
                   posted yet costs no request and no API allowance. */}
-              {brandId && (canDetectPost(inf.closedStatus) || Boolean(inf.autoNoPostAt)) && (
+              {brandId && (canDetectPost(inf.closedStatus) || (inf.closedStatus === "No post" && (inf.stage ?? 0) >= 6)) && (
                 <AutoPostDetectionCard
                   brandId={brandId}
                   biId={inf.id}
@@ -2233,7 +2245,7 @@ function PostTrackerContent() {
     if (selectedColumnStatus)     result = result.filter(inf=>inf.closedStatus===selectedColumnStatus)
     if (filters.location!=="all") result = result.filter(inf=>inf.location===filters.location)
     if (filters.niche!=="all")    result = result.filter(inf=>inf.niche===filters.niche)
-    if (filters.stages.length)    result = result.filter(inf=>filters.stages.includes(stageView(inf)))
+    if (filters.stages.length)    result = result.filter(inf=>filters.stages.includes(stageFilterOf(inf)))
     // Rows with no collab type set read as Gifting, matching CampaignBadge
     if (filters.types.length)     result = result.filter(inf=>filters.types.includes(inf.campaignType ?? "gifting"))
     if (filters.platforms.length) result = result.filter(inf=>filters.platforms.includes(getPlatformLabel(inf.platform)))
@@ -2664,7 +2676,7 @@ function PostTrackerContent() {
               </div>
               <div className="flex flex-col gap-3">
                 <TagSelect label="Post Stage" options={STAGE_FILTER_OPTIONS} selected={filters.stages}
-                  onChange={v=>setFilters(p=>({...p,stages:v as StageView[]}))}
+                  onChange={v=>setFilters(p=>({...p,stages:v as StageFilter[]}))}
                   colorClass="bg-purple-50 text-purple-700 border-purple-200"/>
                 <div className="border-t border-gray-100"/>
                 <TagSelect label="Post Type" options={CAMPAIGN_TYPES.map(t=>({value:t.value,label:t.label}))} selected={filters.types}

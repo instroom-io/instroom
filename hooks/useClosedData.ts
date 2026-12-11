@@ -109,6 +109,10 @@ export interface ClosedInfluencer {
   needsReview?: boolean
   /** Set when moved to No post automatically after 10 days. */
   autoNoPostAt?: string | null
+  /** No post, 90+ days after delivery with no post (INS-015). Null = Late. */
+  noPostLostAt?: string | null
+  /** When the No post clock started (the delivery date). */
+  noPostSince?: string | null
 
   internalRating: number | null
   lastContact: string
@@ -287,7 +291,9 @@ function applyColumnChange(
   newColumn: ClosedColumn
 ): ClosedInfluencer {
   const now = new Date().toISOString()
-  item = { ...item, autoNoPostAt: null }
+  item = newColumn === "No post" && item.closedStatus === "No post"
+    ? item
+    : { ...item, autoNoPostAt: null, noPostLostAt: null, noPostSince: null }
 
   switch (newColumn) {
     case "For Order Creation":
@@ -347,20 +353,24 @@ function applyColumnChange(
         approvalStatus: "Approved",
       }
 
-    case "No post":
+    // Mirrors mapClosedToPipelineFields' No post case: not an exit (INS-015),
+    // order dates kept. Late until the 90-day rule marks it Lost.
+    case "No post": {
+      const stage = item.stage === 6 || item.stage === 7 || item.stage === 9
+        ? item.stage
+        : item.deliveredAt ? 7 : item.shippedAt ? 6 : 5
       return {
         ...item,
         closedStatus:   "No post",
-        contactStatus:  "not_interested",
-        stage:          0,
-        orderStatus:    null,
-        shippedAt:      null,
-        deliveredAt:    null,
+        contactStatus:  "for_order_creation",
+        stage,
         contentPosted:  false,
         postedAt:       null,
-        approvalStatus: "Declined",
-        approvalNotes:  "No content published - exited",
+        approvalStatus: "Approved",
+        noPostLostAt:   null,
+        noPostSince:    item.closedStatus === "No post" ? item.noPostSince ?? null : item.deliveredAt ?? now,
       }
+    }
 
     // Mirrors mapClosedToPipelineFields' Issues case (lib/post-tracker-status):
     // stage 9, dates kept. Without this the optimistic update was a no-op and

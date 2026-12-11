@@ -171,6 +171,7 @@ function formatDetails(
       }`
     case "posttracker.stage_changed":
     case "posttracker.auto_no_post":
+    case "posttracker.no_post_lost":
       return `${details.from} → ${details.to}`
     default:
       return ""

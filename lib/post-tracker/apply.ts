@@ -26,6 +26,7 @@ import "server-only"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
+import { clearNoPostMarkers } from "./no-post"
 import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, contentReviewed, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { notifyPostLanded } from "./notify"
 import { logStageMove, brandOwnerId } from "@/lib/stage-history"
@@ -51,16 +52,12 @@ export function postTrackerColumn(stage: number, details: Record<string, unknown
   return null
 }
 
-/** Auto-moved No post (after 10 days): still tracked, unlike a manual No post. */
-export function isAutoNoPost(details: Record<string, unknown>): boolean {
-  return details.closedStatus === "No post" && !!details.autoNoPost && typeof details.autoNoPost === "object"
-}
-
 /** Is this card one that detection should look for posts for? */
 export function isTrackedForDetection(stage: number, details: Record<string, unknown>): boolean {
   const column = postTrackerColumn(stage, details)
   if (column === "Delivered") return true
-  if (column === "No post") return isAutoNoPost(details)
+  // No post is never final (INS-015): Late or Lost, a post moves it to Posted.
+  if (column === "No post") return true
   return column === "Posted" && details.completed !== true
 }
 
@@ -217,7 +214,7 @@ export async function recordPostOnInfluencer(
 
   const awaitingFirstPost = column === "Delivered" || column === "No post"
   if (awaitingFirstPost) {
-    delete details.autoNoPost
+    clearNoPostMarkers(details)
     delete details.deliveredSince
     Object.assign(
       data,

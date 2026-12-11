@@ -1176,7 +1176,10 @@ const EMPTY_FILTERS: FilterState = {
 
 // Every stage a row can hold, including the hidden "For Order Creation" column
 // so list-view rows in that stage are still filterable.
-const STAGE_OPTIONS   = columns.map((c) => c.status)
+// Only the columns the board shows (INS-006). "For Order Creation" is a hidden
+// column: those cards are drawn under Deal Agreed as "In Post Tracker", and the
+// Deal Agreed filter already includes them (matchesColumnStatus).
+const STAGE_OPTIONS   = columns.filter((c) => c.visible).map((c) => c.status)
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 interface PipelinePageProps { brandId?: string }
@@ -1827,10 +1830,46 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     filters.niches.length +
     filters.stages.length +
     filters.platforms.length +
-    (search ? 1 : 0) +
     (selectedColumnStatus ? 1 : 0)
+  // A plain search isn't a filter: it shows in the search box, not as
+  // "Filters 1" (INS-008).
 
   const hasActiveFilters   = activeFilterCount > 0
+  const searchTerm         = search.trim()
+  const panelFilterCount   = activeFilterCount - (selectedColumnStatus ? 1 : 0)
+  // Nothing matches the search/filters, but the brand does have creators: say
+  // so plainly instead of leaving empty "Drop here" columns (INS-008).
+  const noMatches          = data.length > 0 && filteredData.length === 0 && (searchTerm !== "" || activeFilterCount > 0)
+  const clearSearchAndFilters = () => {
+    setSearch("")
+    setFilters(EMPTY_FILTERS)
+    setSelectedColumnStatus(null)
+  }
+  const noMatchesMessage = (
+    <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+      <IconSearch size={22} className="text-gray-300" />
+      <p className="text-sm font-medium text-gray-700">
+        {searchTerm
+          ? <>No creators match &ldquo;{searchTerm}&rdquo;{panelFilterCount > 0 ? " with these filters" : ""}.</>
+          : "No creators match these filters."}
+      </p>
+      <p className="text-xs text-gray-400">All {data.length} creators are still here. Check the spelling or clear the search.</p>
+      <div className="flex items-center gap-2 mt-1">
+        {searchTerm && (
+          <button onClick={() => setSearch("")}
+            className="px-3 h-8 rounded-lg bg-[#1FAE5B] text-white text-xs font-semibold hover:bg-[#0F6B3E] transition">
+            Clear search
+          </button>
+        )}
+        {activeFilterCount > 0 && (
+          <button onClick={searchTerm ? clearSearchAndFilters : () => { setFilters(EMPTY_FILTERS); setSelectedColumnStatus(null) }}
+            className="px-3 h-8 rounded-lg border border-[#0F6B3E]/20 text-xs font-semibold text-gray-700 hover:border-[#0F6B3E]/40 transition">
+            {searchTerm ? "Clear search and filters" : "Clear filters"}
+          </button>
+        )}
+      </div>
+    </div>
+  )
   const activeInfluencer   = activeId ? data.find((item) => item.id === activeId) : null
   const selectedColumnInfo = selectedColumnStatus ? columns.find((col) => col.status === selectedColumnStatus) : null
 
@@ -2127,6 +2166,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
       {view === "Board" && (
         <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
           <div ref={boardPanelRef} className="rounded-xl border border-[#0F6B3E]/10 bg-white px-3 pt-3 pb-3 overflow-x-auto" style={{ scrollSnapType: "x proximity" }}>
+            {noMatches ? noMatchesMessage : (
             <div className="flex gap-3">
 
               {visibleColumns.filter((c) => c.key !== "not-interested").map((col, colIndex) => {
@@ -2203,6 +2243,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
                 )
               })()}
             </div>
+            )}
           </div>
 
           <DragOverlay>
@@ -2328,7 +2369,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
               </thead>
               <tbody>
                 {filteredData.length === 0 ? (
-                  <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">No influencers found</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">{noMatches ? noMatchesMessage : "No influencers found"}</td></tr>
                 ) : (
                   filteredData.map((inf) => (
                     <tr

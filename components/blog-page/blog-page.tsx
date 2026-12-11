@@ -793,7 +793,7 @@ function IndexView({ onSelectArticle }: { onSelectArticle: (slug: ArticleSlug) =
           <div style={{ background: "#f0faf5", border: "0.5px solid rgba(31,174,91,0.2)", borderRadius: 12, padding: 22, textAlign: "center", marginBottom: 18 }}>
             <div style={{ fontFamily: "'Manrope', sans-serif", fontSize: 42, fontWeight: 800, color: "#1FAE5B", lineHeight: 1, letterSpacing: "-2px", marginBottom: 6 }}>3.8×</div>
             <p style={{ fontSize: 12, color: "#888", lineHeight: 1.55, marginBottom: 14 }}>average ROI uplift for brands using Instroom vs. manual influencer management</p>
-            <Link href="/signup" style={{ display: "inline-block", background: "#1FAE5B", color: "#fff", textDecoration: "none", fontSize: 12, fontWeight: 600, padding: "7px 16px", borderRadius: 8 }}
+            <Link href="/signup?plan=basic" style={{ display: "inline-block", background: "#1FAE5B", color: "#fff", textDecoration: "none", fontSize: 12, fontWeight: 600, padding: "7px 16px", borderRadius: 8 }}
               onMouseEnter={(e) => (e.currentTarget.style.background = "#0F6B3E")}
               onMouseLeave={(e) => (e.currentTarget.style.background = "#1FAE5B")}
             >

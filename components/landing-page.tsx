@@ -174,11 +174,11 @@ export function LandingPage() {
 
   const faqs = [
     { q: "Do I need the full platform, or can I start with just the Chrome Extension?", a: "Either works. The Chrome Extension is a free standalone tool — you can use it without ever signing up for the full platform. If you want everything in one workspace later, you can connect it to Instroom and your data carries over." },
-    { q: "What happens after I get early access?", a: "We onboard beta users in small batches, so you'll get an email the moment your workspace is ready. From there, Basic is free forever — no credit card, no time limit. Upgrade to Solo or Team whenever you need more workspaces and campaigns." },
+    { q: "What happens after I sign up?", a: "Your workspace is ready right away. Basic is free forever — no credit card, no time limit. Upgrade to Solo or Team whenever you need more workspaces and campaigns." },
     { q: "Can I import my existing creator data from spreadsheets?", a: "Yes. You can import creators via CSV during setup or any time after. We keep the import flexible because we know every agency's spreadsheet is laid out differently." },
     { q: "Is my data secure, especially if I'm managing client campaigns?", a: "Yes. Each workspace is isolated, and access is controlled by role-based permissions (Admin, Manager, Viewer, Researcher). Shared workspaces work like Google Drive, you control who can see and edit what. See our Privacy Policy for full details." },
     { q: "What if I outgrow my plan?", a: "Upgrade any time. Solo accounts can move to Team when they need more than one workspace. Team accounts can add extra workspaces at $19/month each. Everything you've built carries over, no migration required." },
-    { q: "You said the product is still being built. What does that mean for me?", a: "The core platform (campaigns, creator CRM, embedded inbox, outreach, tracking) is live and working, along with Shopify and GoAffPro integrations for reporting. Post Tracker and Discovery are still in development. If you get early access now, you get the core, and new tools roll out as they're ready. Early users have a direct line to us for feedback and feature requests." },
+    { q: "You said the product is still being built. What does that mean for me?", a: "The core platform (campaigns, creator CRM, embedded inbox, outreach, tracking) is live and working, along with Shopify and GoAffPro integrations for reporting. Post Tracker and Discovery are still in development. If you sign up now, you get the core, and new tools roll out as they're ready. Early users have a direct line to us for feedback and feature requests." },
   ]
 
   const problems = [
@@ -664,13 +664,17 @@ export function LandingPage() {
         <div className={styles.containerMd}>
           <div className={styles.sectionHeader}>
             <h2>Get started in minutes.</h2>
-            <p>No onboarding call required. No setup fees. Just request access and go.</p>
+            <p>No onboarding call required. No setup fees. Just sign up and go.</p>
           </div>
           <div className={styles.howGrid}>
             <div className={styles.howStep}>
               <div className={styles.howNum}>1</div>
-              <h3>Request early access</h3>
-              <p>We're onboarding in small batches. Join the list and we'll email you the moment your workspace is ready.</p>
+              <h3>
+                <Link href="/signup?plan=basic" className="text-[#0F6B3E] hover:text-[#1FAE5B] hover:underline underline-offset-4 transition-colors">
+                  Sign up for free →
+                </Link>
+              </h3>
+              <p>Create your workspace in a minute. Free forever on Basic, no credit card required.</p>
             </div>
             <div className={styles.howStep}>
               <div className={styles.howNum}>2</div>

@@ -901,13 +901,13 @@ function AnalyticsPageContent() {
     // derivePipelineStatus's, not a separately invented list.
     // Closed = Deal Agreed plus EVERY Post Tracker column, so the Closed
     // collaborations count equals the number of influencers in the Post
-    // Tracker. "Delivery Problem" is its Issues column and "No Content" its
+    // Tracker. "Delivery Problem" is its Issues column and "Late" / "Lost" its
     // No post column — both only reachable after a deal was agreed, so both
     // sit inside Responded too.
-    const RESPONDED_OR_BEYOND = ["In Conversation", "Onboarded", "In Transit", "Content Pending", "Posted", "UGC", "Delivery Problem", "No Content", "Rejected"]
+    const RESPONDED_OR_BEYOND = ["In Conversation", "Onboarded", "In Transit", "Content Pending", "Posted", "UGC", "Delivery Problem", "Late", "Lost", "Rejected"]
     // Closed stays a strict SUBSET of responded. "Onboarded" is what Deal
     // Agreed / For Order Creation resolve to.
-    const CLOSED_OR_BEYOND    = ["Onboarded", "In Transit", "Content Pending", "Posted", "UGC", "Delivery Problem", "No Content"]
+    const CLOSED_OR_BEYOND    = ["Onboarded", "In Transit", "Content Pending", "Posted", "UGC", "Delivery Problem", "Late", "Lost"]
 
     const totalOutreach = dataToUse.length
     // Responded = anyone whose resolved pipeline stage is In Conversation or
@@ -972,12 +972,17 @@ function AnalyticsPageContent() {
     const noOrderYet = dataToUse.filter(i => i.pipelineStatus === "Prospect" || i.pipelineStatus === "Reached Out").length
     const inTransit = dataToUse.filter(i => i.pipelineStatus === "In Transit").length
     const deliveryProblem = dataToUse.filter(i => i.pipelineStatus === "Delivery Problem").length
-    const noPost = dataToUse.filter(i => i.pipelineStatus === "Content Pending").length
+    // Awaiting post = Delivered plus No post · Late: still expected, so a late
+    // post moves it to Posted without changing the loss count. Only
+    // No post · Lost (90+ days, set by the 90-day rule) is a loss (INS-015).
+    const isAwaitingPost = (s: string) => s === "Content Pending" || s === "Late"
+    const noPost = dataToUse.filter(i => isAwaitingPost(i.pipelineStatus)).length
+    const lost = dataToUse.filter(i => i.pipelineStatus === "Lost").length
     const posted = dataToUse.filter(i => i.pipelineStatus === "Posted").length
     // Plain UGC: outside post rate.
     const ugcDeals = dataToUse.filter(i => i.pipelineStatus === "UGC").length
     const closedCollaborations = closed
-    const receivedProduct = noPost + posted
+    const receivedProduct = noPost + posted + lost
     const postRate = receivedProduct > 0 ? (posted / receivedProduct) * 100 : 0
 
     const platformStats = {
@@ -996,7 +1001,7 @@ function AnalyticsPageContent() {
           platformStats[p].likes += i.likes || 0
           platformStats[p].comments += i.comments || 0
         }
-        if (i.pipelineStatus === 'Posted' || i.pipelineStatus === 'Content Pending') {
+        if (i.pipelineStatus === 'Posted' || isAwaitingPost(i.pipelineStatus) || i.pipelineStatus === 'Lost') {
           platformStats[p].received++
         }
       }
@@ -1041,7 +1046,7 @@ function AnalyticsPageContent() {
     const adCodesGiven = dataToUse.filter(i => i.pipelineStatus === "Posted" && i.adCode === true).length
 
     // Aging data for Awaiting post
-    const noPostItems = dataToUse.filter(i => i.pipelineStatus === 'Content Pending' && i.deliveredDaysAgo)
+    const noPostItems = dataToUse.filter(i => isAwaitingPost(i.pipelineStatus) && i.deliveredDaysAgo)
     // Every bucket previously reported percentage: 25 and percent: "—", i.e. four
     // identical bars regardless of the data. Both are now derived from the counts.
     const agingBuckets = [
@@ -1060,7 +1065,7 @@ function AnalyticsPageContent() {
     return {
       totalOutreach, responded, closed, completed, notInterested, responseRate, closingRate,
       reasonsBreakdown, hardTotal, softTotal, otherTotal, noOrderYet, inTransit, deliveryProblem,
-      noPost, posted, ugcDeals, closedCollaborations, receivedProduct, postRate, platformStats,
+      noPost, lost, posted, ugcDeals, closedCollaborations, receivedProduct, postRate, platformStats,
       platformEMV, totalViews, totalLikes, totalComments, engagementRate, totalEMV,
       totalClicks, totalSalesQty, totalRevenue, conversionRate, aov, avgSalePerInfluencer,
       influencersWithSales, totalProductCost, totalFeesPaid, totalCommPaid, totalSpend,
@@ -1209,7 +1214,7 @@ function AnalyticsPageContent() {
     section('POST SUMMARY')
     header('Metric', 'Value', 'Basis')
     row('Closed collaborations', metrics.closedCollaborations, 'agreed to work')
-    row('Received product', metrics.receivedProduct, `posted (${metrics.posted}) + awaiting post (${metrics.noPost})`)
+    row('Received product', metrics.receivedProduct, `posted (${metrics.posted}) + awaiting post (${metrics.noPost}) + lost (${metrics.lost})`)
     row('Posted', metrics.posted, `of ${metrics.receivedProduct} who received`)
     row('Post rate', `${Math.round(metrics.postRate)}%`, 'posted ÷ received product')
 
@@ -1218,7 +1223,8 @@ function AnalyticsPageContent() {
     row('No Order Yet', metrics.noOrderYet, pctOf(metrics.noOrderYet, metrics.totalOutreach))
     row('In Transit', metrics.inTransit, pctOf(metrics.inTransit, metrics.totalOutreach))
     row('Delivery Problem', metrics.deliveryProblem, pctOf(metrics.deliveryProblem, metrics.totalOutreach))
-    row('Awaiting post', metrics.noPost, pctOf(metrics.noPost, metrics.totalOutreach))
+    row('Awaiting post (incl. No post · Late)', metrics.noPost, pctOf(metrics.noPost, metrics.totalOutreach))
+    row('Lost (no post 90+ days)', metrics.lost, pctOf(metrics.lost, metrics.totalOutreach))
     row('Posted', metrics.posted, pctOf(metrics.posted, metrics.totalOutreach))
 
     section('NO-POST AGEING (since delivery)')
@@ -1718,8 +1724,8 @@ function AnalyticsPageContent() {
                 info="The same closed collaborations as the Campaign Summary: influencers who agreed and entered the post-collaboration flow. This is where the funnel continues — from a closed deal to a published post."
               />
               <MetricCard
-                label="Received product" value={metrics.receivedProduct} subLabel={`posted (${metrics.posted}) + awaiting post (${metrics.noPost})`}
-                info="Influencers whose product has arrived, so a post is now expected: Posted plus Awaiting post (delivered but not posted yet). Influencers with no order yet, in transit, or with a delivery problem are excluded, and it is the denominator of Post rate."
+                label="Received product" value={metrics.receivedProduct} subLabel={`posted (${metrics.posted}) + awaiting post (${metrics.noPost}) + lost (${metrics.lost})`}
+                info="Influencers whose product has arrived, so a post is now expected: Posted, Awaiting post (delivered but not posted yet, including No post · Late) and Lost (no post 90+ days after delivery). Influencers with no order yet, in transit, or with a delivery problem are excluded, and it is the denominator of Post rate."
               />
               <MetricCard
                 label="Posted" value={metrics.posted} subLabel={`of ${metrics.receivedProduct} who received`} isGreen
@@ -1734,12 +1740,13 @@ function AnalyticsPageContent() {
             <div className="grid items-stretch gap-4 md:grid-cols-2">
               <SectionCard
                 title="Pipeline status breakdown"
-                footnote="% is each state's share of all influencers in view — these stages are mutually exclusive. Post rate uses received (Posted + Awaiting post) as its base."
+                footnote="% is each state's share of all influencers in view — these stages are mutually exclusive. Awaiting post includes No post · Late; only Lost (no post 90+ days after delivery) counts as a loss. Post rate uses received (Posted + Awaiting post + Lost) as its base."
               >
                 <PipelineItem status="No Order Yet" count={metrics.noOrderYet} total={metrics.totalOutreach} color="#B4B2A9" />
                 <PipelineItem status="In Transit" count={metrics.inTransit} total={metrics.totalOutreach} color="#2C8EC4" />
                 <PipelineItem status="Delivery Problem" count={metrics.deliveryProblem} total={metrics.totalOutreach} color="#E24B4A" />
                 <PipelineItem status="Awaiting post" count={metrics.noPost} total={metrics.totalOutreach} color="#F4B740" agingData={metrics.agingData} />
+                <PipelineItem status="Lost" count={metrics.lost} total={metrics.totalOutreach} color="#9CA3AF" />
                 <PipelineItem status="Posted" count={metrics.posted} total={metrics.totalOutreach} color="#1FAE5B" />
                 {metrics.ugcDeals > 0 && <PipelineItem status="UGC (no post required)" count={metrics.ugcDeals} total={metrics.totalOutreach} color="#9B7FD4" />}
               </SectionCard>
@@ -1758,6 +1765,7 @@ function AnalyticsPageContent() {
                     segments={[
                       { label: 'Posted', value: metrics.posted, color: '#1FAE5B' },
                       { label: 'Awaiting post', value: metrics.noPost, color: '#F4B740' },
+                      { label: 'Lost', value: metrics.lost, color: '#9CA3AF' },
                       { label: 'No Order Yet', value: metrics.noOrderYet, color: '#B4B2A9' },
                       { label: 'In Transit', value: metrics.inTransit, color: '#2C8EC4' },
                       { label: 'Delivery Problem', value: metrics.deliveryProblem, color: '#E24B4A' },
