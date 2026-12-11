@@ -157,6 +157,7 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
       return `via ${details.method ?? "manual"}${details.platform ? ` on ${details.platform}` : ""}`
     case "posttracker.stage_changed":
     case "posttracker.auto_no_post":
+    case "posttracker.no_post_lost":
     case "influencer.identity_changed":
       return `${details.from} → ${details.to}`
     case "outreach.auto_followup_sent":

@@ -24,6 +24,7 @@ export const STAGE_MOVE_ACTIONS = [
   "pipeline.stage_changed",
   "posttracker.stage_changed",
   "posttracker.auto_no_post",
+  "posttracker.no_post_lost",
 ] as const
 
 // Pipeline entries store raw contact_status / stage values; two values can be

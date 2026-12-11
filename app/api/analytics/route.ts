@@ -27,6 +27,7 @@
 //   usage rights / content saved   lib/deliverables ugcStatus
 
 import { NextResponse } from "next/server"
+import { isNoPostLost, noPostClockStart } from "@/lib/post-tracker/no-post"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
@@ -170,6 +171,8 @@ export async function GET(req: Request) {
     const rows = records.map((r) => {
       const productDetails = safeJSONParse(r.product_details)
       const posts = metricsByInfluencer.get(r.id)
+      const pipelineStatus = resolveAnalyticsStatus(r, productDetails)
+      const isNoPostCard = pipelineStatus === "Late" || pipelineStatus === "Lost"
 
       // Detected posts are the truth when they exist; the Post Tracker's manual
       // likes_count/comments_count covers rows that were never auto-detected.
@@ -185,7 +188,7 @@ export async function GET(req: Request) {
         location:         r.influencer?.location ?? "PH",
         createdAt:        r.created_at.toISOString(),
 
-        pipelineStatus:   resolveAnalyticsStatus(r, productDetails),
+        pipelineStatus,
         // Marked completed in Post Tracker (all deliverables posted) — the same
         // product_details flag the Completed column reads.
         completed:        productDetails.closedStatus === "Posted" && productDetails.completed === true,
@@ -233,8 +236,10 @@ export async function GET(req: Request) {
             )
           ),
 
-        rejectionReason:  r.approval_notes ?? null,
-        rejectionBucket:  resolveRejectionBucket(r.approval_notes),
+        // A No post card isn't a decline (INS-015), even an older manual one
+        // that still carries "No content published - exited".
+        rejectionReason:  isNoPostCard ? null : r.approval_notes ?? null,
+        rejectionBucket:  isNoPostCard ? null : resolveRejectionBucket(r.approval_notes),
 
         // Detected posts first, same as likes/comments; otherwise the views
         // fetched from (or typed against) the Post Tracker's post link.
@@ -260,7 +265,7 @@ export async function GET(req: Request) {
         contentSaved: ugcStatus(productDetails).saved,
         adCode:       Boolean(r.attribution?.spark_ads?.trim()),
 
-        deliveredDaysAgo: resolveDeliveredDaysAgo(r.delivered_at),
+        deliveredDaysAgo: resolveDeliveredDaysAgo(noPostClockStart(productDetails, r.delivered_at)),
       }
     })
 
@@ -485,13 +490,14 @@ function resolveAnalyticsStatus(
       case "In-Transit":         return "In Transit"
       case "Delivered":          return "Content Pending"
       case "Posted":             return "Posted"
-      // deriveClosedStatus also returns "No post" for a decline / Not
-      // Interested — those stay "Rejected". Only a card the Post Tracker
-      // itself holds in No post is a closed deal that did not publish.
+      // A card the Post Tracker holds in No post is Late (still awaiting a
+      // post) or Lost (90+ days, counted as a loss) — INS-015. Only Lost is a
+      // loss, so a late post doesn't change a number the client already saw.
+      // deriveClosedStatus also returns "No post" for a Pipeline decline with
+      // no Post Tracker stage saved: that stays "Rejected".
       case "No post":
-        return r.approval_status === "Declined" || r.contact_status === "not_interested"
-          ? "Rejected"
-          : "No Content"
+        if (productDetails.closedStatus === "No post") return isNoPostLost(productDetails) ? "Lost" : "Late"
+        return "Rejected"
       // Post Tracker's Issues column — a stalled delivery, a returned package,
       // a wrong address. Analytics already had a "Delivery Problem" bucket
       // that nothing ever wrote to; this is what it was for.

@@ -1,8 +1,8 @@
 import crypto from "crypto"
 import { NextRequest, NextResponse } from "next/server"
-import { runAutoNoPost } from "@/lib/post-tracker/auto-no-post"
+import { runAutoNoPost, runNoPostLost } from "@/lib/post-tracker/auto-no-post"
 
-// Daily auto No post. VPS crontab:
+// Daily auto No post (10 days after delivery) and the 90-day Late → Lost rule. VPS crontab:
 //   0 5 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$CRON_URL/api/cron/auto-no-post" >> /root/auto-no-post.log
 
 export const dynamic = "force-dynamic"
@@ -20,5 +20,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   const summary = await runAutoNoPost()
-  return NextResponse.json({ success: true, ...summary })
+  const lost = await runNoPostLost()
+  return NextResponse.json({ success: true, ...summary, lostRule: lost })
 }
