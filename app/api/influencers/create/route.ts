@@ -3,10 +3,8 @@ import { prisma } from "@/lib/prisma"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { canAddInfluencer } from "@/lib/subscription-limits"
-import { logActivity } from "@/lib/activity-log"
-import { fillSourcedBy } from "@/lib/researcher-code"
-import { persistAvatarUrl } from "@/lib/avatar-storage"
 import { newDraftHandle } from "@/lib/influencer-draft"
+import { findOrCreateInfluencer, linkInfluencerToBrand } from "@/lib/influencers/add-to-workspace"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 
@@ -98,104 +96,25 @@ export async function POST(req: Request) {
       }
     }
 
-    let influencer = await prisma.influencer.findUnique({
-      where: { handle_platform: { handle, platform } },
-    })
-
-    const isNew = !influencer
-
-    if (!influencer) {
-      influencer = await prisma.influencer.create({
-        data: {
-          handle,
-          platform,
-          full_name: data.full_name || null,
-          email: data.email || null,
-          gender: data.gender || null,
-          niche: data.niche || null,
-          location: data.location || null,
-          bio: data.bio || null,
-          profile_image_url: null, // stored below, once the row has an id
-          social_link: data.social_link || null,
-          follower_count: data.follower_count || 0,
-          engagement_rate: data.engagement_rate || 0,
-          avg_likes: data.avg_likes || 0,
-          avg_comments: data.avg_comments || 0,
-          avg_views: data.avg_views || 0,
-        },
-      })
-
-      // The avatar arrives as an Instagram/TikTok CDN link, which expires. It is
-      // downloaded and stored on Cloudinary so what the database holds is a
-      // permanent URL — see lib/avatar-storage. Done after the create because
-      // the stored asset is keyed by the influencer's id; a failure here leaves
-      // the influencer saved with no avatar rather than failing the create.
-      const storedAvatar = await persistAvatarUrl(data.profile_image_url, influencer.id)
-      if (storedAvatar) {
-        influencer = await prisma.influencer.update({
-          where: { id: influencer.id },
-          data: { profile_image_url: storedAvatar },
-        })
-      }
-    }
+    // Shared with the Chrome extension's add — see lib/influencers/add-to-workspace.
+    // An existing influencer is reused untouched (no stats refresh) here, as
+    // the manual add always has.
+    const { influencer, isNew } = await findOrCreateInfluencer({ ...data, handle, platform })
 
     if (data.brandId) {
       try {
-        // ── Membership is UPSERTED, not checked-then-created ────────────────
-        // The previous shape was `findFirst` then `create`, which is not atomic:
-        // two adds of the same influencer landing together both saw "no link"
-        // and both inserted, so the unique index rejected the loser and the user
-        // got a failure for an add that should simply have been a no-op.
-        //
-        // `upsert` on the (brand_id, influencer_id) unique key lets the DATABASE
-        // arbitrate. Re-adding an influencer that is already on the list is
-        // therefore idempotent rather than an error, and a membership deleted
-        // earlier is recreated cleanly — the global Influencer record is reused
-        // untouched, which is what keeps brand membership separate from the
-        // global directory.
-        //
-        // `update: {}` is deliberate: an existing membership keeps its stage,
-        // status, notes and history. Re-adding must not reset someone's pipeline
-        // position.
-        const beforeUpsert = await prisma.brandInfluencer.findUnique({
-          where: {
-            brand_id_influencer_id: { brand_id: data.brandId, influencer_id: influencer.id },
-          },
-          select: { id: true },
+        // Upserted on (brand_id, influencer_id): re-adding is a no-op that keeps
+        // the existing stage, status and notes; only a new membership logs
+        // "influencer.added" and fills Sourced By.
+        await linkInfluencerToBrand({
+          brandId: data.brandId,
+          influencerId: influencer.id,
+          userId: session.user.id,
+          method: data.method ?? "manual",
+          handle,
+          platform,
+          isNewGlobal: isNew,
         })
-
-        const brandInfluencer = await prisma.brandInfluencer.upsert({
-          where: {
-            brand_id_influencer_id: { brand_id: data.brandId, influencer_id: influencer.id },
-          },
-          create: {
-            brand_id: data.brandId,
-            influencer_id: influencer.id,
-            contact_status: "not_contacted",
-            stage: 1,
-          },
-          update: {},
-        })
-
-        // Logged only for a membership that did not exist a moment ago, so
-        // re-adding an existing one does not add a second "added" entry.
-        if (!beforeUpsert) {
-          // Awaited: the next save reads this log.
-          await logActivity({
-            brandId: data.brandId,
-            userId: session.user.id,
-            action: "influencer.added",
-            entityType: "brand_influencer",
-            entityId: brandInfluencer.id,
-            details: {
-              method: data.method ?? "manual",
-              handle,
-              platform,
-              is_new_global: isNew,
-            },
-          }).catch(console.error)
-          await fillSourcedBy(data.brandId, brandInfluencer.id, session.user.id)
-        }
       } catch (brandLinkError) {
         console.error(
           `Failed to link influencer ${influencer.id} to brand ${data.brandId}:`,
