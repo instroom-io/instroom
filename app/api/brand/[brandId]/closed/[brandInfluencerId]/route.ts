@@ -9,6 +9,8 @@ import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type Close
 import { getDeliverables, getDeliverableProgress, isUgcOnly, contentReviewed } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import { postKey } from "@/lib/post-tracker/apply"
+import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
+import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
 import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 
@@ -253,8 +255,17 @@ export async function PATCH(
 
     // ✅ Merge JSON updates (no overwrite loss)
     if (closedStatus !== undefined) {
-      // A manual move ends an auto No post; entering Delivered restarts the 10 days.
-      delete productDetails.autoNoPost
+      // A move out of No post clears Late/Lost; a move into it starts the
+      // 90-day clock from the delivery date (INS-015). Re-saving the same
+      // column keeps them. Entering Delivered restarts the 10 days.
+      updateNoPostMarkers(
+        productDetails,
+        closedStatus,
+        deliveredClockStart(
+          typeof deliveredAt === "string" && deliveredAt ? new Date(deliveredAt) : record.delivered_at,
+          productDetails
+        )
+      )
       if (closedStatus === "Delivered") {
         if (productDetails.closedStatus !== "Delivered") {
           productDetails.deliveredSince = new Date().toISOString()

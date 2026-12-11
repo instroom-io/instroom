@@ -2,6 +2,7 @@
 // FIXED: removed NOT clause that conflicted with OR and blocked for_order_creation records
 
 import { NextRequest, NextResponse } from "next/server"
+import { noPostClockStart } from "@/lib/post-tracker/no-post"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
@@ -313,6 +314,10 @@ export async function GET(
         completed:       productDetails.completed === true,
         needsReview:     productDetails.needsReview === true && productDetails.completed !== true,
         autoNoPostAt:    closedStatus === "No post" && productDetails.autoNoPost?.at ? String(productDetails.autoNoPost.at) : null,
+        // Late vs Lost (INS-015): Lost is stored by the 90-day rule; the clock
+        // start lets the card show "Late · day N".
+        noPostLostAt:    closedStatus === "No post" && productDetails.noPostLost?.at ? String(productDetails.noPostLost.at) : null,
+        noPostSince:     closedStatus === "No post" ? noPostClockStart(productDetails, row.delivered_at)?.toISOString() ?? null : null,
 
         internalRating:  row.internal_rating ? Number(row.internal_rating) : null,
         lastContact:     row.updated_at.toISOString(),

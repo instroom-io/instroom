@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
+import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
+import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
@@ -243,6 +245,8 @@ export async function PATCH(req: NextRequest) {
       productDetails.completed = false
     }
 
+    // Late/Lost markers and the 90-day clock (INS-015).
+    updateNoPostMarkers(productDetails, postTrackerTarget, deliveredClockStart(existingBi.delivered_at, productDetails))
     productDetails.closedStatus = postTrackerTarget
     dbFields = {
       ...mapClosedToPipelineFields(postTrackerTarget, existingBi),

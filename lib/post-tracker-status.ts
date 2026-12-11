@@ -172,21 +172,29 @@ export function mapClosedToPipelineFields(
         approval_status: "Approved",
       }
 
-    case "No post":
+    // Not an exit (INS-015): No post is Late or Lost, and a post still moves
+    // it to Posted. Like the 10-day rule, the card stays in the Post Tracker
+    // with its order dates, so detection keeps watching it and the 90-day
+    // clock knows when it was delivered. It used to write not_interested /
+    // stage 0 / Declined and clear the dates, which also dropped the creator
+    // into the Pipeline's Not Interested column.
+    case "No post": {
+      const stage = Number(currentRecord.stage)
       return {
-        contact_status: "not_interested",
-        stage: 0,
-        order_status: null,
+        contact_status: "for_order_creation",
+        stage: stage === 6 || stage === 7 || stage === 9
+          ? stage
+          : currentRecord.delivered_at ? 7 : currentRecord.shipped_at ? 6 : 5,
 
-        shipped_at: null,
-        delivered_at: null,
+        shipped_at: currentRecord.shipped_at || null,
+        delivered_at: currentRecord.delivered_at || null,
 
         content_posted: false,
         posted_at: null,
 
-        approval_status: "Declined",
-        approval_notes: "No content published - exited",
+        approval_status: "Approved",
       }
+    }
 
     // Delivery problems: a failed or returned delivery, a wrong address, a
     // damaged item, or any other campaign issue that has stalled the row.
@@ -242,6 +250,10 @@ export function clearPostTrackerState(productDetails: string | null | undefined)
       const details = JSON.parse(productDetails)
       if (details && typeof details === "object" && "closedStatus" in details) {
         delete details.closedStatus
+        // No post Late/Lost markers (INS-015) mean nothing outside Post Tracker.
+        delete details.autoNoPost
+        delete details.noPostLost
+        delete details.noPostSince
         fields.product_details = JSON.stringify(details)
       }
     } catch {
