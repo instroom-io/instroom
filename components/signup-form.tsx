@@ -54,6 +54,12 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
   const onboardingUrl = plan
     ? `/onboarding?plan=${encodeURIComponent(plan)}${cycle ? `&cycle=${encodeURIComponent(cycle)}` : ""}`
     : "/onboarding"
+  // Invited users join an existing workspace: they never go through
+  // onboarding. After signing up they come back to the invite page, which
+  // accepts the invite (or shows why it can't) and opens the workspace.
+  const invitationUrl = invitationToken
+    ? `/auth/accept-invitation?token=${encodeURIComponent(invitationToken)}`
+    : null
 
   const [step, setStep] = useState<'form' | 'otp'>('form')
   const [isLoading, setIsLoading] = useState(false)
@@ -256,9 +262,11 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
             router.push(`/dashboard?brandId=${inviteData.brandId}`)
             return
           }
-        } catch (inviteError) {
-          // Continue to onboarding if invitation acceptance fails
+        } catch {
+          // Fall through to the invite page, which shows the reason.
         }
+        router.push(invitationUrl!)
+        return
       }
 
       router.push(onboardingUrl)
@@ -304,7 +312,9 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
       // First, check if email already exists with email/password signup
       // We need to get the email from Google first or show an intermediate step
       // For now, proceed with Google signup and let the callback handle it
-      await signIn("google", { callbackUrl: onboardingUrl })
+      // An invite must be accepted first, or onboarding would treat the new
+      // account as a workspace admin with no brand.
+      await signIn("google", { callbackUrl: invitationUrl ?? onboardingUrl })
     } catch (err) {
       setError("Google signup failed. Please try again.")
     } finally {
