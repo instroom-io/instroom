@@ -189,6 +189,16 @@ function AcceptInvitationContent() {
                   >
                     Sign Up to Accept Invitation
                   </Button>
+                  <Button
+                    onClick={() => {
+                      const back = `/auth/accept-invitation?token=${encodeURIComponent(token ?? "")}`
+                      router.push(`/login?callbackUrl=${encodeURIComponent(back)}`)
+                    }}
+                    variant="outline"
+                    className="w-full"
+                  >
+                    I already have an account — Log in
+                  </Button>
                 </div>
               </div>
             </div>
