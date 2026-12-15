@@ -27,7 +27,8 @@ import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
 import { clearNoPostMarkers } from "./no-post"
-import { isUgcDeal, openSlotForPost } from "@/lib/deal-posts"
+import { openSlotForPost } from "@/lib/deal-posts"
+import { collabTypeOf } from "@/lib/collab-types"
 import { ALL_POSTS_DELIVERED_SOURCE, postsProgress } from "./completion"
 import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, contentReviewed, isUgcOnly, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { notifyPostLanded } from "./notify"
@@ -238,7 +239,7 @@ export async function recordPostOnInfluencer(
   const autoCompleted =
     details.closedStatus === "Posted" &&
     details.completed !== true &&
-    postsProgress(details.paidCollab, finalPostUrl, isUgcOnly(details.campaignType as string | null | undefined) || isUgcDeal(details.campaignType), String(details.driveLink ?? "")).complete
+    postsProgress(details.paidCollab, finalPostUrl, isUgcOnly(collabTypeOf(details)), String(details.driveLink ?? "")).complete
   if (autoCompleted) details.completed = true
   data.product_details = JSON.stringify(details)
 

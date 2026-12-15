@@ -26,6 +26,7 @@
 //   spend             product cost, fees (paid, else agreed rate), commission_paid
 //   usage rights / content saved   lib/deliverables ugcStatus
 
+import { collabOf } from "@/lib/collab-types"
 import { NextResponse } from "next/server"
 import { isNoPostLost, noPostClockStart } from "@/lib/post-tracker/no-post"
 import { getServerSession } from "next-auth"
@@ -481,8 +482,9 @@ function resolveAnalyticsStatus(
     (productDetails.closedStatus as string) ?? null
   )
 
-  // Plain UGC needs no post: keep out of post rate.
-  if ((closed === "Delivered" || closed === "Posted") && productDetails.campaignType === "ugc") return "UGC"
+  // UGC without Affiliate needs no post: keep out of post rate.
+  const collab = collabOf(productDetails)
+  if ((closed === "Delivered" || closed === "Posted") && collab?.type === "ugc" && !collab.affiliate) return "UGC"
 
   if (closed) {
     switch (closed) {

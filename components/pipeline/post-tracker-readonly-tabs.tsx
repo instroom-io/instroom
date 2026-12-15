@@ -9,8 +9,6 @@ import { orderProductsOf, productCostOf, type OrderProduct } from "@/lib/pipelin
 // Read-only copies of Post Tracker's Order, Post and Paid collab tabs for the
 // Pipeline drawer. Editing stays in Post Tracker; layout mirrors its drawer.
 
-/** Same list as Post Tracker's page, which shows Paid collab details only for these. */
-export const PAID_COLLAB_TYPES = new Set(["paid", "paid-affiliate", "ugc-paid", "tiktok-shop-paid"])
 
 const STAGE_TO_ORDER_STATUS: Record<string, string> = {
   "For Order Creation": "Pending",

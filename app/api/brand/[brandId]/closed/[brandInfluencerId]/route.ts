@@ -1,5 +1,6 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
+import { collabOf, collabTypeOf, isCollabType, LEGACY_COLLAB, parseCollab } from "@/lib/collab-types"
 import { NextRequest, NextResponse, after } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
@@ -11,7 +12,7 @@ import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import { postKey } from "@/lib/post-tracker/apply"
 import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
 import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
-import { dealNeedsPosts, dealSummary, deliverablesForDeal, isUgcDeal, parseDeal, readDeal, type Deal } from "@/lib/deal-posts"
+import { dealNeedsPosts, dealSummary, deliverablesForDeal, parseDeal, readDeal, type Deal } from "@/lib/deal-posts"
 import { logActivity } from "@/lib/activity-log"
 import { ALL_POSTS_DELIVERED_SOURCE, completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
@@ -163,7 +164,7 @@ export async function PATCH(
     // "Edit deal" — validated before anything is written.
     let newDeal: Deal | undefined
     if (deal !== undefined) {
-      const parsed = parseDeal(deal, dealNeedsPosts(campaignType !== undefined ? campaignType : productDetails.campaignType))
+      const parsed = parseDeal(deal, dealNeedsPosts(collabTypeOf(productDetails)))
       if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
       newDeal = parsed.deal
     }
@@ -188,7 +189,7 @@ export async function PATCH(
     const deliverablesForCheck = getDeliverables(
       paidCollabData !== undefined ? paidCollabData : productDetails.paidCollab
     )
-    const ugcOnly = isUgcOnly(campaignType !== undefined ? campaignType : productDetails.campaignType)
+    const ugcOnly = isUgcOnly(collabTypeOf(productDetails))
     const singleDriveLink = String(driveLink !== undefined ? driveLink : productDetails.driveLink ?? "").trim()
     const hasDeliverableLink = deliverablesForCheck.some((d) =>
       Boolean((d.postUrl ?? "").trim()) || (ugcOnly && Boolean((d.driveLink ?? "").trim()))
@@ -312,8 +313,14 @@ export async function PATCH(
       }
       if (dealChange.from === dealChange.to) dealChange = null
     }
+    // The type is set on the Deal Agreed pop-up (INS-038); an old id sent here
+    // is mapped to the new type + add-ons.
     if (campaignType !== undefined) {
-      productDetails.campaignType = campaignType
+      const current = collabOf(productDetails) ?? { type: "gifting" as const, paid: false, affiliate: null }
+      const next = isCollabType(campaignType) ? parseCollab({ ...current, type: campaignType }) : LEGACY_COLLAB[String(campaignType)]
+      if (!next) return NextResponse.json({ error: "Invalid campaignType" }, { status: 400 })
+      productDetails.collab = next
+      productDetails.campaignType = next.type
     }
     if (note !== undefined) {
       productDetails.note = note
@@ -342,7 +349,7 @@ export async function PATCH(
     // the brand accepted 2 of 3. Leaving Posted clears it.
     const effectiveStatus = closedStatus ?? storedStatus
     const legacyUrl = typeof postUrl === "string" ? postUrl : record.post_url
-    const progress = postsProgress(productDetails.paidCollab, legacyUrl, ugcOnly || isUgcDeal(productDetails.campaignType), singleDriveLink)
+    const progress = postsProgress(productDetails.paidCollab, legacyUrl, ugcOnly, singleDriveLink)
     const reason = typeof completedReason === "string" ? completedReason.trim().slice(0, 300) : ""
     let autoCompleted = false
     if (completed === true) {
@@ -376,7 +383,7 @@ export async function PATCH(
       const before = safeParse(record.product_details)
       const wasComplete = storedStatus === "Posted" && postsProgress(
         before.paidCollab, record.post_url,
-        isUgcOnly(before.campaignType) || isUgcDeal(before.campaignType), String(before.driveLink ?? "")
+        isUgcOnly(collabTypeOf(before)), String(before.driveLink ?? "")
       ).complete
       if (!wasComplete) {
         productDetails.completed = true
