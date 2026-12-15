@@ -23,11 +23,17 @@ import {
   IconLayoutList, IconLink, IconArrowRight, IconAlertTriangle, IconCircleCheck,
 } from "@tabler/icons-react"
 import { completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
+import {
+  DEAL_PLATFORMS, MAX_PER_FORMAT, dealPlatformFor, dealProgress, dealTotal, deliverablesForDeal, formatProgressLine, isUgcDeal,
+  type DealInput,
+} from "@/lib/deal-posts"
+import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
+import { createPortal } from "react-dom"
 import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
-  getDeliverables, getDeliverableProgress, deliverablePostUrl, blankDeliverable, MAX_DELIVERABLES,
+  getDeliverables, deliverablePostUrl,
   effectiveUsageRights, isUgcOnly, isNoPostRequired, type CampaignDeliverable,
 } from "@/lib/deliverables"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
@@ -750,6 +756,112 @@ function NoPostBadge({ inf }: { inf: ClosedInfluencer }) {
   )
 }
 
+// ─── Posts progress (INS-036) ─────────────────────────────────────────────────
+// "Posts: 2 of 5" with a bar and each format, counted from the deal's slots.
+// Older deals (no deal saved) count their deliverables, or 1, and show "Check
+// post count" until someone confirms them through Edit deal.
+function postsView(inf: ClosedInfluencer) {
+  const ugc = isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)
+  if (inf.deal && dealTotal(inf.deal) > 0) {
+    const p = dealProgress(inf.deal, inf.paidCollabData, ugc)
+    return { ugc, required: p.required, delivered: p.delivered, detail: formatProgressLine(p.lines), unchecked: !inf.deal.confirmed }
+  }
+  const p = postsProgress(inf.paidCollabData, inf.postUrl, ugc, inf.driveLink)
+  return { ugc, required: p.required, delivered: p.delivered, detail: "", unchecked: !inf.deal }
+}
+
+function PostsProgress({ inf, compact = false }: { inf: ClosedInfluencer; compact?: boolean }) {
+  if (isNoPostRequired(inf.campaignType)) {
+    return (
+      <span className="text-[10px] text-gray-600 bg-gray-100 rounded-full px-2 py-0.5 inline-block font-medium" title="Seeding: no post is owed.">
+        No post required
+      </span>
+    )
+  }
+  const v = postsView(inf)
+  const pct = v.required ? Math.min(100, Math.round((v.delivered / v.required) * 100)) : 0
+  const done = v.delivered >= v.required
+  return (
+    <div className={compact ? "w-full" : ""} style={compact ? undefined : { display: "flex", flexDirection: "column", gap: 4 }}>
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className={`${compact ? "text-[10px]" : "text-xs"} font-semibold ${done ? "text-[#0F6B3E]" : "text-gray-700"}`}>
+          {v.ugc ? "Content" : "Posts"}: {v.delivered} of {v.required}
+        </span>
+        {v.unchecked && (
+          <span
+            className="text-[10px] text-[#7a5300] bg-[#F4B740]/20 border border-[#F4B740] rounded-full px-1.5 py-px font-semibold"
+            title="This count comes from before posts were set per format. Open the creator's Post tab and use Edit deal to confirm it."
+          >
+            Check post count
+          </span>
+        )}
+      </div>
+      <div className={`${compact ? "mt-1 h-1" : "h-1.5"} w-full rounded-full bg-gray-100 overflow-hidden`} role="progressbar" aria-valuenow={v.delivered} aria-valuemin={0} aria-valuemax={v.required}>
+        <div className={`h-full rounded-full ${done ? "bg-[#1FAE5B]" : "bg-[#F4B740]"}`} style={{ width: `${pct}%` }} />
+      </div>
+      {v.detail && <p className={`${compact ? "mt-1 text-[10px]" : "text-[11px]"} text-gray-500 leading-snug`}>{v.detail}</p>}
+    </div>
+  )
+}
+
+/** The deal to start Edit deal from: the saved one, or older data mapped onto the creator's platform. */
+function initialDeal(inf: ClosedInfluencer): DealInput {
+  if (inf.deal) return { platforms: inf.deal.platforms, posts: inf.deal.posts }
+  const platform = dealPlatformFor(inf.platform) ?? "instagram"
+  if (isNoPostRequired(inf.campaignType)) return { platforms: [platform], posts: {} }
+  const required = postsProgress(inf.paidCollabData, inf.postUrl).required
+  const firstFormat = DEAL_PLATFORMS.find((p) => p.id === platform)!.formats[0].id
+  return { platforms: [platform], posts: { [platform]: { [firstFormat]: Math.min(required, MAX_PER_FORMAT) } } }
+}
+
+function EditDealDialog({ inf, onSave, onCancel }: {
+  inf: ClosedInfluencer
+  onSave: (deal: DealInput) => Promise<boolean>
+  onCancel: () => void
+}) {
+  const [deal, setDeal] = useState<DealInput>(() => initialDeal(inf))
+  const [saving, setSaving] = useState(false)
+  const needsPosts = !isNoPostRequired(inf.campaignType)
+  const blocked = dealBlockReason(deal, needsPosts)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel() }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onCancel])
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3 sm:p-4" onClick={onCancel}>
+      <div className="bg-white rounded-2xl shadow-2xl w-[640px] max-w-[calc(100vw-2rem)] max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between px-4 sm:px-6 pt-5 pb-4 border-b border-gray-100">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">Edit deal · {inf.influencer}</h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              The posts this creator owes. Posts already logged are kept. The change is saved in History.
+            </p>
+          </div>
+          <button onClick={onCancel} className="text-gray-400 hover:text-gray-600 transition ml-4 mt-0.5" aria-label="Close"><IconX size={18} /></button>
+        </div>
+        <div className="pt-4">
+          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)} />
+        </div>
+        <div className="sticky bottom-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-3 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
+          <p className={`text-[11px] ${blocked ? "text-amber-600 font-medium" : "text-gray-400"}`}>{blocked ?? "Completed moves only once every post is in."}</p>
+          <div className="flex items-center justify-end gap-2">
+            <button onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 rounded-lg border border-gray-200 bg-white transition">Cancel</button>
+            <button
+              onClick={async () => { setSaving(true); const ok = await onSave(deal); setSaving(false); if (ok) onCancel() }}
+              disabled={Boolean(blocked) || saving}
+              title={blocked ?? undefined}
+              className="px-5 py-2 text-sm font-medium text-white bg-green-500 rounded-lg hover:bg-green-600 transition disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {saving ? "Saving…" : "Save deal"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInfluencers }: {
   inf: ClosedInfluencer
   onOpen: (inf: ClosedInfluencer) => void
@@ -772,10 +884,8 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
   // stage, unlike "No post" which only makes sense once the product landed.
   // Not offered from Issues itself (already there) or the terminal stages.
   const showIssues = !isTerminal && !isIssue
-  // Posted column tracks campaign deliverables: "x/N deliverables" until every
-  // one has a post link, then "Completed". Rows without deliverables keep the
-  // original "Content live" pill.
-  const progress = getDeliverableProgress(inf.paidCollabData, inf.postUrl, isUgcOnly(inf.campaignType))
+  // "Mark as completed" for a Posted card that isn't Completed yet; its
+  // progress shows as "Posts: x of N" below (INS-036).
   const showComplete = inf.closedStatus === "Posted" && !inf.completed
 
   return (
@@ -849,16 +959,6 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
               👀 Needs review
             </span>
           )}
-          {showComplete && progress.total > 0 && (
-            <span className="text-[10px] text-amber-600 bg-amber-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
-              <IconLink size={10}/> {progress.posted}/{progress.total} deliverables
-            </span>
-          )}
-          {showComplete && progress.total === 0 && (inf.postUrl || hasUgcContent(inf)) && (
-            <span className="text-[10px] text-green-600 bg-green-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
-              <IconLink size={10}/> {inf.postUrl ? "Content live" : "Content delivered"}
-            </span>
-          )}
           {isExit && <NoPostBadge inf={inf} />}
           {isIssue && (
             <span className="text-[10px] text-purple-600 bg-purple-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
@@ -866,6 +966,11 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
             </span>
           )}
         </div>
+        {/* Posts owed and delivered (INS-036). Completed cards already say so;
+            Seeding says "No post required" in Delivered above. */}
+        {!inf.completed && !(isNoPostRequired(inf.campaignType) && inf.closedStatus === "Delivered") && (
+          <div className="mt-1.5"><PostsProgress inf={inf} compact /></div>
+        )}
       </div>
 
       {/* Stage action buttons — the shared StageActionButton, same component the
@@ -1006,7 +1111,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onCollabTypeChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onCollabTypeChange, onDealChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -1021,6 +1126,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
   onNotify: (msg: string, type?: "success" | "error") => void
   onStageSelect: (id: string, stage: StageView) => Promise<boolean>
   onCollabTypeChange: (id: string, type: string) => Promise<boolean>
+  /** "Edit deal" (INS-036). */
+  onDealChange: (id: string, deal: DealInput) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
   onRefreshMetrics: (id: string) => Promise<PostMetricsResult>
@@ -1127,12 +1234,15 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
   // edited here and saved by the Post tab's Update; the row-level Post URL
   // (which predates deliverables) seeds the first one.
   const buildDeliverableDrafts = () => {
-    const list = getDeliverables(inf.paidCollabData).map((d, i) => ({ ...d, postUrl: deliverablePostUrl(d, i, inf.postUrl) }))
+    // Deal slots (INS-036) carry their own links: the row-level Post URL may be
+    // a bonus post, so it only seeds the first entry of an older deal.
+    const tagged = getDeliverables(inf.paidCollabData).some(d => d.platform)
+    const list = getDeliverables(inf.paidCollabData).map((d, i) => ({ ...d, postUrl: tagged ? (d.postUrl ?? "") : deliverablePostUrl(d, i, inf.postUrl) }))
     // Rows saved before per-deliverable metrics kept them on the row only. Like
     // the legacy Post URL, those belong to the first deliverable, so the total
     // does not drop to zero the first time the form is saved.
     const hasOwnMetrics = list.some(d => d.likes != null || d.comments != null || d.views != null)
-    if (list.length && !hasOwnMetrics && (inf.likesCount || inf.commentsCount || inf.viewsCount)) {
+    if (list.length && !tagged && !hasOwnMetrics && (inf.likesCount || inf.commentsCount || inf.viewsCount)) {
       list[0] = {
         ...list[0],
         likes: inf.likesCount || null,
@@ -1151,7 +1261,6 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
   const deliverableDraftsRef = useRef(deliverableDrafts)
   deliverableDraftsRef.current = deliverableDrafts
   const hasDeliverables = deliverableDrafts.length > 0
-  const postedDeliverables = deliverableDrafts.filter(d => (d.postUrl ?? "").trim()).length
   // Collapsible cards: on open, only the first unposted one is expanded; ones added later start open.
   const [deliverableView] = useState(() => ({
     initialIds: new Set(deliverableDrafts.map(d => d.id)),
@@ -1162,14 +1271,14 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
     deliverableToggles[id] ?? (id === deliverableView.openId || !deliverableView.initialIds.has(id))
   const setDeliverableOpen = (id: number, open: boolean) =>
     setDeliverableToggles(t => ({ ...t, [id]: open }))
-  const setDeliverableCount = (n: number) => setDeliverableDrafts(ds => {
-    const maxId = ds.reduce((m, d) => Math.max(m, Number(d.id) || 0), 0)
-    // A first deliverable added to a row that already has a Post URL inherits
-    // it, so defining deliverables never discards the post already recorded.
-    return Array.from({ length: n }, (_, i) =>
-      ds[i] ?? { ...blankDeliverable(maxId + i + 1), postUrl: i === 0 ? (inf.postUrl ?? "") : "" }
-    )
-  })
+  // "Edit deal" rebuilds the slots; links typed here but not saved yet stay
+  // in theirs (same rule as the server, lib/deal-posts).
+  const [editDealOpen, setEditDealOpen] = useState(false)
+  const saveDeal = async (deal: DealInput) => {
+    const ok = await onDealChange(inf.id, deal)
+    if (ok) setDeliverableDrafts(ds => deliverablesForDeal(ds, deal, null))
+    return ok
+  }
   const updateDeliverableLink = (index: number, url: string) =>
     setDeliverableDrafts(ds => ds.map((d, i) => (i === index ? { ...d, postUrl: url } : d)))
   // Each deliverable is its own post, so it carries its own date and metrics.
@@ -1842,24 +1951,21 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
 
               {canTrackPost(inf) && (
                 <>
-              {/* Campaign deliverables — one expected post each, defined on the
-                  Pipeline hand-over. Each gets its own post link; Post Tracker
-                  shows "x/N deliverables" until all are linked, then Completed. */}
+              {/* Posts owed, set on the deal (INS-036). The count changes only
+                  through Edit deal; each slot below takes one post link. */}
               <div className="pfg">
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <div className="pfl">
-                    Deliverables{hasDeliverables ? ` · ${postedDeliverables}/${deliverableDrafts.length} posted` : ""}
-                  </div>
-                  <select
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}><PostsProgress inf={inf} /></div>
+                  <button
+                    type="button"
                     className="pfi"
-                    style={{ width: "auto", padding: "4px 8px" }}
-                    value={deliverableDrafts.length}
-                    onChange={e => setDeliverableCount(parseInt(e.target.value, 10))}
+                    style={{ width: "auto", padding: "4px 10px", cursor: canApproveInfluencers ? "pointer" : "not-allowed", opacity: canApproveInfluencers ? 1 : 0.5, whiteSpace: "nowrap" }}
+                    disabled={!canApproveInfluencers}
+                    title={canApproveInfluencers ? "Change the platforms and posts required" : "Only Owners and Managers can edit the deal"}
+                    onClick={() => setEditDealOpen(true)}
                   >
-                    {Array.from({ length: MAX_DELIVERABLES + 1 }, (_, i) => i).map(v => (
-                      <option key={v} value={v}>{v === 0 ? "None" : v}</option>
-                    ))}
-                  </select>
+                    Edit deal
+                  </button>
                 </div>
                 {deliverableDrafts.map((d, i) => {
                   const link = (d.postUrl ?? "").trim()
@@ -2067,6 +2173,10 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
           )}
 
         </DrawerBody>
+        {editDealOpen && createPortal(
+          <EditDealDialog inf={inf} onSave={saveDeal} onCancel={() => setEditDealOpen(false)} />,
+          document.body
+        )}
 
         <style jsx>{`
           /* Fixed width, not min-width: a native select otherwise resizes to fit
@@ -2138,7 +2248,7 @@ function PostTrackerContent() {
   // feature for free-tier users. A cached answer resolves on mount instead.
   const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
 
-  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateCampaignType, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
+  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateCampaignType, updateDeal, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
 
   // Same approach and constant as the Pipeline board (kanban/kanban-board.tsx)
   // — see there for why it's measured rather than a flat vh, and why this
@@ -2268,9 +2378,10 @@ function PostTrackerContent() {
     // Same rule as the server: open the dialog straight away rather than
     // flashing the card into Completed and back.
     if (inf) {
-      const progress = postsProgress(inf.paidCollabData, inf.postUrl, isUgcOnly(inf.campaignType), inf.driveLink)
+      const ugc = isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)
+      const progress = postsProgress(inf.paidCollabData, inf.postUrl, ugc, inf.driveLink)
       if (inf.closedStatus === "Posted" && !progress.complete) {
-        setCompleteEarly({ inf, message: completionBlockedMessage(progress) })
+        setCompleteEarly({ inf, message: completionBlockedMessage(progress, ugc) })
         return
       }
     }
@@ -2595,6 +2706,24 @@ function PostTrackerContent() {
     return ok
   }, [updateCampaignType, canApprove])
 
+  const handleDealChange = useCallback(async (id: string, deal: DealInput): Promise<boolean> => {
+    if (!canApprove) {
+      showToast("Only Owners and Managers can edit the deal")
+      return false
+    }
+    const ok = await updateDeal(id, deal)
+    if (ok) {
+      setSelectedInf(p => {
+        if (p?.id !== id) return p
+        const deliverables = deliverablesForDeal(p.paidCollabData?.deliverables, deal, p.postUrl)
+        return { ...p, deal: { ...deal, confirmed: true }, paidCollabData: { ...(p.paidCollabData ?? {}), deliverables } as typeof p.paidCollabData }
+      })
+      showToast("Posts required updated")
+      refetch()
+    } else showToast("Failed to update the deal", "error")
+    return ok
+  }, [updateDeal, canApprove, refetch])
+
   const handleColumnClick = (column: typeof COLUMNS[0]) => {
     setSelectedColumnStatus(column.key)
     setView("list")
@@ -2736,7 +2865,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onStageSelect={handleStageSelect} onCollabTypeChange={handleCollabTypeChange}
+          onStageSelect={handleStageSelect} onCollabTypeChange={handleCollabTypeChange} onDealChange={handleDealChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}

@@ -65,7 +65,8 @@ import { BoardSkeleton } from "@/components/shared/skeletons"
 import { DeclineModal } from "@/components/shared/decline-modal"
 import { StageActionButton } from "@/components/shared/stage-action-button"
 import { InfoTooltip } from "@/components/shared/anchored-tooltip"
-import { DELIVERABLE_COLLAB_TYPES, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { dealNeedsPosts, dealPlatformFor, isUgcDeal, type DealInput } from "@/lib/deal-posts"
+import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { PAID_COLLAB_TYPES } from "@/components/pipeline/post-tracker-readonly-tabs"
 
 /** Commission-based types; the hand-over asks for the rate. */
@@ -105,7 +106,7 @@ type MoveExtra = {
   niReason?: string
   declineNotes?: string
   collaborationType?: string
-  campaignDeliverables?: string[]
+  deal?: DealInput
   agreedRate?: number
   commissionRate?: number
 }
@@ -518,7 +519,7 @@ function TagSelect({ label, options, selected, onChange, colorClass = "bg-[#1FAE
 interface CollabTypeModalProps {
   influencer: PipelineInfluencer
   /** agreedRate for paid types; commissionRate (%) for commission types. */
-  onConfirm: (collabType: CollabType, deliverables?: string[], agreedRate?: number, commissionRate?: number) => void
+  onConfirm: (collabType: CollabType, deal: DealInput, agreedRate?: number, commissionRate?: number) => void
   onCancel: () => void
   /** Set when the modal drives a bulk move — one collab type applies to all. */
   bulkCount?: number
@@ -533,14 +534,17 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [onCancel])
-  // Campaign deliverables for Post Tracker — one entry per expected post.
-  const [deliverableNames, setDeliverableNames] = useState<string[]>([""])
+  // Platforms + posts required by format (INS-042/036). The creator's own
+  // platform starts ticked; no format has a default count.
+  const [deal, setDeal] = useState<DealInput>(() => {
+    const own = bulkCount ? null : dealPlatformFor(influencer.platform)
+    return { platforms: own ? [own] : [], posts: {} }
+  })
   const initials = influencer.influencer.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()
 
   const selectedCollab = COLLAB_TYPES.find((c) => c.id === selectedType)
-  const needsDeliverables = selectedType !== null && DELIVERABLE_COLLAB_TYPES.has(selectedType)
-  const setDeliverableCount = (n: number) =>
-    setDeliverableNames((prev) => Array.from({ length: n }, (_, i) => prev[i] ?? ""))
+  const needsPosts = selectedType !== null && dealNeedsPosts(selectedType)
+  const dealBlocked = selectedType ? dealBlockReason(deal, needsPosts) : null
 
   // Flat fee: required for paid types; not asked on bulk moves.
   const [flatFee, setFlatFee] = useState(influencer.agreedRate ? String(influencer.agreedRate) : "")
@@ -640,45 +644,10 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
           </div>
         </div>
 
-        {/* Campaign deliverables — saved to the influencer's record and used by
-            Post Tracker as the number of posts it expects. */}
-        {needsDeliverables && (
-          <div className="px-4 sm:px-6 pt-2 pb-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Campaign Deliverables</p>
-              <label className="flex items-center gap-2 text-[11px] text-gray-500">
-                How many?
-                <span className="relative inline-flex items-center">
-                  <select
-                    value={deliverableNames.length}
-                    onChange={(e) => setDeliverableCount(parseInt(e.target.value, 10))}
-                    className="appearance-none h-8 w-16 pl-3 pr-7 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-lg cursor-pointer hover:border-gray-300 focus:outline-none focus:border-green-500"
-                  >
-                    {Array.from({ length: MAX_DELIVERABLES }, (_, i) => i + 1).map((v) => (
-                      <option key={v} value={v}>{v}</option>
-                    ))}
-                  </select>
-                  <IconChevronDown size={14} className="pointer-events-none absolute right-2 text-gray-400" />
-                </span>
-              </label>
-            </div>
-            <div className="flex flex-col gap-2">
-              {deliverableNames.map((name, i) => (
-                <div key={i} className="flex items-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-lg">
-                  <span className="text-[11px] font-semibold text-gray-400 min-w-[16px]">{i + 1}</span>
-                  <input
-                    value={name}
-                    placeholder="e.g. 1x IG Reel, TikTok video… (optional)"
-                    onChange={(e) => setDeliverableNames((prev) => prev.map((n, idx) => (idx === i ? e.target.value : n)))}
-                    className="flex-1 text-xs text-gray-700 bg-transparent focus:outline-none"
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="text-[11px] text-gray-400 mt-2">
-              Each deliverable is one expected post. Post Tracker marks the influencer Completed once every deliverable has a post link.
-            </p>
-          </div>
+        {/* Platforms and posts required by format — Post Tracker counts the
+            creator's progress against these (lib/deal-posts). */}
+        {selectedType && (
+          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} />
         )}
 
         {(needsFee || needsCommission) && (
@@ -728,8 +697,8 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
 
         {/* Footer */}
         <div className="sticky bottom-0 z-10 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
-          <p className="text-[11px] text-gray-400">
-            This marks the deal agreed and moves the influencer to Post Tracker
+          <p className={`text-[11px] ${dealBlocked ? "text-amber-600 font-medium" : "text-gray-400"}`}>
+            {dealBlocked ?? "This marks the deal agreed and moves the influencer to Post Tracker"}
           </p>
           <div className="flex items-center justify-end gap-2">
             <button
@@ -741,12 +710,12 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
             <button
               onClick={() => selectedType && onConfirm(
                 selectedType,
-                needsDeliverables ? deliverableNames : undefined,
+                deal,
                 needsFee ? parsedFee : undefined,
                 needsCommission && !commissionBlank ? parsedCommission : undefined,
               )}
-              disabled={!selectedType || (needsFee && !feeValid) || (needsCommission && !commissionValid)}
-              title={needsFee && !feeValid ? "Enter the flat fee first" : undefined}
+              disabled={!selectedType || Boolean(dealBlocked) || (needsFee && !feeValid) || (needsCommission && !commissionValid)}
+              title={dealBlocked ?? (needsFee && !feeValid ? "Enter the flat fee first" : undefined)}
               className="px-4 sm:px-6 py-2 text-sm font-medium text-white bg-green-500 rounded-lg hover:bg-green-600 transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 whitespace-nowrap"
             >
               <IconArrowRight size={14} />
@@ -1400,12 +1369,12 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // Confirming a Collaboration Type is the single action that both marks the
   // deal agreed and moves the influencer into Post Tracker with its default
   // initial status — no separate "Move to Post Tracker" click needed anymore.
-  const handleCollabTypeConfirm = async (collabType: CollabType, deliverables?: string[], agreedRate?: number, commissionRate?: number) => {
+  const handleCollabTypeConfirm = async (collabType: CollabType, deal: DealInput, agreedRate?: number, commissionRate?: number) => {
     if (!pendingCollabId || !collabModalInfluencer) return
     const collabName = COLLAB_TYPES.find((c) => c.id === collabType)?.title ?? collabType
     scheduleMove(
       [{ id: pendingCollabId, newStatus: "Deal Agreed", name: collabModalInfluencer.influencer,
-         extra: { collaborationType: collabType, campaignDeliverables: deliverables, agreedRate, commissionRate } }],
+         extra: { collaborationType: collabType, deal, agreedRate, commissionRate } }],
       `${collabModalInfluencer.influencer} moved to Post Tracker · ${collabName}`,
       { stageTitle: "Post Tracker" }
     )
@@ -1637,7 +1606,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // Two at a time leaves a connection free for whatever the user does next.
   const runBulkUpdate = async (
     newStatus: string,
-    extra?: { niReason?: string; declineNotes?: string; collaborationType?: string; campaignDeliverables?: string[] },
+    extra?: { niReason?: string; declineNotes?: string; collaborationType?: string; deal?: DealInput },
     confirmed = false
   ): Promise<void> => {
     const selected = data.filter((d) => selectedIds.has(d.id))
@@ -1711,12 +1680,12 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     await runBulkUpdate("Not Interested", { niReason: reason, declineNotes })
   }
 
-  const handleBulkCollabConfirm = async (collabType: CollabType, deliverables?: string[]) => {
+  const handleBulkCollabConfirm = async (collabType: CollabType, deal: DealInput) => {
     setBulkCollabOpen(false)
     // Still sent as "Deal Agreed" + a collaboration type: that is the pair the
     // PATCH route turns into the cascade to stage 5 (see
     // pipelineStatusToFields). Only the menu entry that reaches this changed.
-    await runBulkUpdate("Deal Agreed", { collaborationType: collabType, campaignDeliverables: deliverables })
+    await runBulkUpdate("Deal Agreed", { collaborationType: collabType, deal })
   }
 
   const openSidebar = useCallback((inf: PipelineInfluencer) => {

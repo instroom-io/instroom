@@ -1,6 +1,7 @@
 // app/api/brand/[brandId]/closed/route.ts
 // FIXED: removed NOT clause that conflicted with OR and blocked for_order_creation records
 
+import { readDeal } from "@/lib/deal-posts"
 import { NextRequest, NextResponse } from "next/server"
 import { noPostClockStart } from "@/lib/post-tracker/no-post"
 import { getServerSession } from "next-auth/next"
@@ -289,6 +290,7 @@ export async function GET(
 
         campaignType:    productDetails.campaignType     || null,
         productDetails:  row.product_details,
+        deal:            readDeal(productDetails),
 
         shippedAt:       row.shipped_at?.toISOString()   || null,
         deliveredAt:     row.delivered_at?.toISOString() || null,
