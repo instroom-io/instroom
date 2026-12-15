@@ -39,6 +39,8 @@ const EMPTY_CLOSED: ClosedInfluencer[] = []
 export type { ClosedColumn } from "@/lib/post-tracker-status"
 import { CLOSED_COLUMNS, type ClosedColumn } from "@/lib/post-tracker-status"
 
+export type UsageRightsPatch = { usageRights?: "granted" | "not_granted"; usageRightsPeriod?: string }
+
 export interface ClosedInfluencer {
   id: string
   influencerId: string
@@ -85,6 +87,10 @@ export interface ClosedInfluencer {
   campaignType: string | null
   /** Type + Paid / Affiliate add-ons. */
   collab: Collab | null
+  /** Usage rights "For how long?" (INS-040); "" = not discussed yet. */
+  usageRightsPeriod?: string
+  /** When UGC content first arrived; the period counts from it if nothing is posted. */
+  contentReceivedAt?: string | null
 
   productDetails: string | null
   /** Platforms + posts required by format (INS-036); null on older deals. */
@@ -230,8 +236,8 @@ interface UseClosedDataReturn {
   updateCampaignType: (id: string, campaignType: string) => Promise<boolean>
   /** "Edit deal": platforms + posts required by format (INS-036). */
   updateDeal: (id: string, deal: DealInput) => Promise<boolean>
-  /** Usage rights Yes / No for the whole deal (INS-039). */
-  updateUsageRights: (id: string, usageRights: "granted" | "not_granted") => Promise<boolean>
+  /** Usage rights Yes / No (INS-039) and "For how long?" (INS-040) for the whole deal. */
+  updateUsageRights: (id: string, patch: UsageRightsPatch) => Promise<boolean>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
   /**
@@ -891,7 +897,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
   // ── Usage rights (optimistic) ─────────────────────────────────────────────
   // The deal's Yes / No; per-post overrides are dropped, as the route does.
   const updateUsageRights = useCallback(
-    async (id: string, usageRights: "granted" | "not_granted"): Promise<boolean> => {
+    async (id: string, patch: UsageRightsPatch): Promise<boolean> => {
       if (!brandId) return false
       const writeSeq = cacheKey ? beginRowWrite(cacheKey, id) : 0
       beginWrite()
@@ -900,10 +906,11 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
         previous = prev.find((item) => item.id === id)
         return prev.map((item) => {
           if (item.id !== id) return item
+          if (!patch.usageRights) return { ...item, ...patch }
           const deliverables = item.paidCollabData?.deliverables && withoutPostUsageRights(item.paidCollabData.deliverables)
           return {
             ...item,
-            usageRights,
+            ...patch,
             ...(deliverables ? { paidCollabData: { ...item.paidCollabData, deliverables } as PaidCollabData } : {}),
           }
         })
@@ -919,7 +926,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
         const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
           method:  "PATCH",
           headers: { "Content-Type": "application/json" },
-          body:    JSON.stringify({ usageRights }),
+          body:    JSON.stringify(patch),
         })
         if (!res.ok) { rollback(); return false }
         invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])

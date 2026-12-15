@@ -37,6 +37,8 @@ export interface PipelineInfluencer {
   collab?: Collab | null
   /** product_details.usageRights: "granted" (Yes) / "not_granted" (No); older deals may hold "pending". */
   usageRights?: string | null
+  /** Usage rights "For how long?" (INS-040); "" = not discussed yet. */
+  usageRightsPeriod?: string
   campaignId: string | null
   campaignName: string | null
   influencer: string
@@ -124,6 +126,8 @@ interface UsePipelineDataReturn {
     addons?: CollabAddons
     /** Usage rights answered on the hand-over: "granted" (Yes) / "not_granted" (No). */
     usageRights?: "granted" | "not_granted"
+    /** "For how long?" with Yes (INS-040). */
+    usageRightsPeriod?: string
     /** Flat fee (agreed rate) from the hand-over. */
     agreedRate?: number
     /** Commission rate (%) entered on the hand-over. */
@@ -162,6 +166,7 @@ function mapItem(item: any): PipelineInfluencer {
     collabType:      item.collabType || undefined,
     collab:          item.collab ?? null,
     usageRights:     item.usageRights ?? null,
+    usageRightsPeriod: item.usageRightsPeriod ?? "",
     campaignId:      item.campaignId,
     campaignName:    item.campaignName,
     influencer:      item.influencer,
@@ -644,6 +649,8 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         addons?: CollabAddons
         /** Usage rights answered on the hand-over: "granted" (Yes) / "not_granted" (No). */
         usageRights?: "granted" | "not_granted"
+        /** "For how long?" with Yes (INS-040). */
+        usageRightsPeriod?: string
         /** Flat fee (agreed rate) from the hand-over. */
         agreedRate?: number
         /** Commission rate (%) entered on the hand-over. */
@@ -789,6 +796,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
             ...(extra?.deal ? { deal: extra.deal } : {}),
             ...(extra?.addons ? { addons: extra.addons } : {}),
             ...(extra?.usageRights ? { usageRights: extra.usageRights } : {}),
+            ...(extra?.usageRightsPeriod !== undefined ? { usageRightsPeriod: extra.usageRightsPeriod } : {}),
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
           }),

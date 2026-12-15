@@ -9,8 +9,9 @@
 "use client"
 
 import {
-  collabLabel, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_YES_TIP,
-  type UsageRightsAnswer,
+  collabLabel, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
+  usageRightsTimelineText, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
+  type UsageRightsTimeline,
 } from "@/lib/collab-types"
 import { useState, useCallback, useMemo, useRef, Suspense, useEffect, memo, type CSSProperties } from "react"
 import { useSearchParams } from "next/navigation"
@@ -34,7 +35,7 @@ import {
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
 import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
-import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult } from "@/hooks/useClosedData"
+import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
   getDeliverables, deliverablePostUrl,
@@ -745,6 +746,40 @@ const OFFSCREEN_SKIP: CSSProperties = {
 // Late / Lost badge for a No post card (INS-015). Always the word plus the
 // colour: brand amber for Late (still watched), grey for Lost (a loss, not an
 // error, so not red).
+// ─── Usage rights period (INS-040) ────────────────────────────────────────────
+function rightsTimelineOf(inf: ClosedInfluencer) {
+  return usageRightsTimeline(inf.usageRights, inf.usageRightsPeriod, usageRightsStart({
+    postedAt: inf.postedAt,
+    deliverables: getDeliverables(inf.paidCollabData),
+    contentReceivedAt: inf.contentReceivedAt,
+  }))
+}
+
+/** Card: only when it needs action — ending within 7 days, or ended. */
+function UsageRightsBadge({ inf }: { inf: ClosedInfluencer }) {
+  const t = rightsTimelineOf(inf)
+  if (!t || (t.kind !== "ending" && t.kind !== "ended")) return null
+  return t.kind === "ended" ? (
+    <span title={usageRightsTimelineText(t)} className="text-[10px] text-gray-700 bg-gray-100 border border-gray-300 rounded-full px-2 py-0.5 inline-block font-semibold">
+      Rights ended
+    </span>
+  ) : (
+    <span title={usageRightsTimelineText(t)} className="text-[10px] text-[#7a5300] bg-[#F4B740]/20 border border-[#F4B740] rounded-full px-2 py-0.5 inline-block font-semibold">
+      Rights end {t.daysLeft === 0 ? "today" : `in ${t.daysLeft}d`}
+    </span>
+  )
+}
+
+/** Profile: the end date, or a reminder while "Not discussed yet". */
+function UsageRightsNotice({ t }: { t: UsageRightsTimeline }) {
+  const warn = t.kind === "not-set" || t.kind === "ending" || t.kind === "ended"
+  return (
+    <div style={{ marginTop: 8, fontSize: 11, fontWeight: 500, color: warn ? "#7a5300" : "#4b5563", background: warn ? "#FEF6E4" : undefined, border: warn ? "1px solid #F4B740" : undefined, borderRadius: 8, padding: warn ? "4px 10px" : 0, display: "inline-block" }}>
+      {usageRightsTimelineText(t)}
+    </div>
+  )
+}
+
 function NoPostBadge({ inf }: { inf: ClosedInfluencer }) {
   if (inf.noPostLostAt) {
     return (
@@ -967,6 +1002,7 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
             </span>
           )}
           {isExit && <NoPostBadge inf={inf} />}
+          <UsageRightsBadge inf={inf} />
           {isIssue && (
             <span className="text-[10px] text-purple-600 bg-purple-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
               <IconAlertTriangle size={10}/> Needs attention
@@ -1135,7 +1171,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   /** "Edit deal" (INS-036). */
   onDealChange: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039). */
-  onUsageRightsChange: (id: string, v: UsageRightsAnswer) => Promise<boolean>
+  onUsageRightsChange: (id: string, patch: UsageRightsPatch) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
   onRefreshMetrics: (id: string) => Promise<PostMetricsResult>
@@ -1179,6 +1215,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   }, [focusPostUrl])
 
   const avgs = useMissingAverages(brandId, inf.id, inf.avgLikes, inf.avgComments, inf.avgViews)
+  const rightsTimeline = rightsTimelineOf(inf)
   // Payment only with the Paid add-on (INS-038).
   const showPaidCollabTab = inf.collab?.paid === true
 
@@ -1695,7 +1732,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               <select
                 className="csel"
                 value={inf.usageRights === "granted" || inf.usageRights === "not_granted" ? inf.usageRights : ""}
-                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, v) }}
+                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, { usageRights: v }) }}
                 disabled={!canApproveInfluencers || usageRightsLocked(inf.collab?.type)}
                 title={usageRightsLocked(inf.collab?.type) ? "Always included with UGC" : !canApproveInfluencers ? "Only Owners and Managers can change usage rights" : USAGE_RIGHTS_LINE}
                 style={{ opacity: canApproveInfluencers ? undefined : 0.5 }}
@@ -1705,6 +1742,21 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                 )}
                 <option value="granted" title={USAGE_RIGHTS_YES_TIP}>Yes, with usage rights</option>
                 <option value="not_granted" title={USAGE_RIGHTS_NO_TIP}>No usage rights</option>
+              </select>
+            </DrawerControl>
+            )}
+            {/* For how long? (INS-040), only with Yes. */}
+            {inf.usageRights === "granted" && (
+            <DrawerControl label="For how long?">
+              <select
+                className="csel"
+                value={inf.usageRightsPeriod ?? ""}
+                onChange={(e) => void onUsageRightsChange(inf.id, { usageRightsPeriod: e.target.value })}
+                disabled={!canApproveInfluencers}
+                title="Counted from the post or content-received date. The team is alerted 7 days before it ends."
+                style={{ opacity: canApproveInfluencers ? undefined : 0.5 }}
+              >
+                {USAGE_RIGHTS_PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
               </select>
             </DrawerControl>
             )}
@@ -1719,12 +1771,15 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               </div>
             </DrawerControl>
           </>}
-          notice={inf.closedStatus === "No post" && (
+          notice={<>
+            {inf.closedStatus === "No post" && (
             <div style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 11, color: "#4b5563", fontWeight: 500 }}>
               <NoPostBadge inf={inf} />
               <span>{inf.noPostLostAt ? LOST_TOOLTIP : LATE_TOOLTIP}</span>
             </div>
-          )}
+            )}
+            {rightsTimeline && <UsageRightsNotice t={rightsTimeline} />}
+          </>}
         />
 
         <DrawerTabs
@@ -2720,19 +2775,22 @@ function PostTrackerContent() {
   }, [updateOrderDetails])
 
 
-  const handleUsageRightsChange = useCallback(async (id: string, v: UsageRightsAnswer): Promise<boolean> => {
+  const handleUsageRightsChange = useCallback(async (id: string, patch: UsageRightsPatch): Promise<boolean> => {
     if (!canApprove) {
       showToast("Only Owners and Managers can change usage rights")
       return false
     }
-    const ok = await updateUsageRights(id, v)
+    const ok = await updateUsageRights(id, patch)
     if (ok) {
       setSelectedInf(p => {
         if (p?.id !== id) return p
+        if (!patch.usageRights) return { ...p, ...patch }
         const deliverables = p.paidCollabData?.deliverables && withoutPostUsageRights(p.paidCollabData.deliverables)
-        return { ...p, usageRights: v, ...(deliverables ? { paidCollabData: { ...p.paidCollabData, deliverables } as typeof p.paidCollabData } : {}) }
+        return { ...p, ...patch, ...(deliverables ? { paidCollabData: { ...p.paidCollabData, deliverables } as typeof p.paidCollabData } : {}) }
       })
-      showToast(`Usage rights: ${usageRightsLabel(v)}`)
+      showToast(patch.usageRights
+        ? `Usage rights: ${usageRightsLabel(patch.usageRights)}`
+        : `Usage rights period: ${usageRightsPeriodLabel(patch.usageRightsPeriod)}`)
     } else showToast("Failed to update usage rights", "error")
     return ok
   }, [updateUsageRights, canApprove])

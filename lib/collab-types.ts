@@ -113,3 +113,84 @@ export function usageRightsLabel(v: unknown): string {
   if (v === "pending") return "Pending"
   return "Not answered"
 }
+
+// ─── Usage rights period (INS-040) ───────────────────────────────────────────
+// "For how long?" when usage rights = Yes. Stored as
+// product_details.usageRightsPeriod ("" = not discussed yet). Counted from the
+// first post date, or from when content was received (contentReceivedAt) if
+// nothing is posted yet. The team is alerted ALERT_DAYS before it ends.
+
+export type UsageRightsPeriod = "" | "30" | "60" | "90" | "180" | "365" | "none"
+
+export const USAGE_RIGHTS_PERIODS: { value: UsageRightsPeriod; label: string }[] = [
+  { value: "",     label: "Not discussed yet (update later)" },
+  { value: "30",   label: "30 days" },
+  { value: "60",   label: "60 days" },
+  { value: "90",   label: "90 days" },
+  { value: "180",  label: "180 days" },
+  { value: "365",  label: "365 days" },
+  { value: "none", label: "No end date" },
+]
+export const USAGE_RIGHTS_ALERT_DAYS = 7
+
+export const isUsageRightsPeriod = (v: unknown): v is UsageRightsPeriod =>
+  USAGE_RIGHTS_PERIODS.some((p) => p.value === v)
+
+export const usageRightsPeriodLabel = (v: unknown) =>
+  USAGE_RIGHTS_PERIODS.find((p) => p.value === (v ?? ""))?.label.replace(" (update later)", "") ?? "Not discussed yet"
+
+const DAY = 86_400_000
+const toDate = (v: unknown): Date | null => {
+  if (!v) return null
+  const d = new Date(String(v).length === 10 ? `${v}T00:00:00Z` : String(v))
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** When the period starts: the first post date, else when content was received. */
+export function usageRightsStart(input: {
+  postedAt?: unknown
+  deliverables?: { postDate?: unknown; postUrl?: unknown }[] | null
+  contentReceivedAt?: unknown
+}): Date | null {
+  const posts = [toDate(input.postedAt), ...(input.deliverables ?? []).filter((d) => String(d.postUrl ?? "").trim()).map((d) => toDate(d.postDate))]
+    .filter((d): d is Date => d !== null)
+  if (posts.length) return new Date(Math.min(...posts.map((d) => d.getTime())))
+  return toDate(input.contentReceivedAt)
+}
+
+export type UsageRightsTimeline =
+  | { kind: "not-set" }                       // Yes, but "Not discussed yet"
+  | { kind: "no-end" }
+  | { kind: "not-started"; days: number }     // period set, nothing posted / received yet
+  | { kind: "active" | "ending" | "ended"; end: Date; daysLeft: number }
+
+/** Where the period stands today. Null when usage rights aren't Yes. */
+export function usageRightsTimeline(
+  rights: unknown,
+  period: unknown,
+  start: Date | null,
+  now: Date = new Date()
+): UsageRightsTimeline | null {
+  if (rights !== "granted") return null
+  if (!period) return { kind: "not-set" }
+  if (period === "none") return { kind: "no-end" }
+  const days = Number(period)
+  if (!start) return { kind: "not-started", days }
+  const end = new Date(start.getTime() + days * DAY)
+  const daysLeft = Math.ceil((end.getTime() - now.getTime()) / DAY)
+  return { kind: daysLeft < 0 ? "ended" : daysLeft <= USAGE_RIGHTS_ALERT_DAYS ? "ending" : "active", end, daysLeft }
+}
+
+const fmtDay = (d: Date) => d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+
+/** One line for the profile, e.g. "Usage rights end 12 Jan 2027 (in 5 days)". */
+export function usageRightsTimelineText(t: UsageRightsTimeline): string {
+  switch (t.kind) {
+    case "not-set": return "Usage rights period not discussed yet. Set \"For how long?\" once agreed."
+    case "no-end": return "Usage rights have no end date."
+    case "not-started": return `Usage rights run ${t.days} days from the first post or content received.`
+    case "ended": return `Usage rights ended ${fmtDay(t.end)}. Stop reusing this content.`
+    case "ending": return `Usage rights end ${fmtDay(t.end)} (${t.daysLeft === 0 ? "today" : `in ${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"}`}).`
+    case "active": return `Usage rights end ${fmtDay(t.end)}.`
+  }
+}

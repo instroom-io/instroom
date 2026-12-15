@@ -175,6 +175,7 @@ function formatDetails(
     case "posttracker.deal_changed":
     case "influencer.collab_type_migrated":
     case "influencer.usage_rights_changed":
+    case "influencer.usage_rights_period_changed":
       // Completed early (INS-037) carries why, e.g. "Accepted with 2 of 3: …".
       return `${details.from} → ${details.to}${details.reason ? ` · ${details.reason}` : ""}`
     default:

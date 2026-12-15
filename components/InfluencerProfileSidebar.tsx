@@ -1,7 +1,7 @@
 "use client"
 
 import {
-  collabLabel, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_YES_TIP,
+  collabLabel, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
   type Collab, type UsageRightsAnswer,
 } from "@/lib/collab-types"
 import { useState, useEffect } from "react"
@@ -90,6 +90,8 @@ export interface Partner {
   collab?: Collab | null
   /** product_details.usageRights (INS-039). */
   usageRights?: string | null
+  /** Usage rights "For how long?" (INS-040). */
+  usageRightsPeriod?: string
   /** Basic tab's free-text notes — BrandInfluencer.notes. */
   notes?: string
 }
@@ -169,6 +171,7 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
     case "posttracker.deal_changed":
     case "influencer.collab_type_migrated":
     case "influencer.usage_rights_changed":
+    case "influencer.usage_rights_period_changed":
     case "influencer.identity_changed":
       // Completed early (INS-037) carries why, e.g. "Accepted with 2 of 3: …".
       return `${details.from} → ${details.to}${details.reason ? ` · ${details.reason}` : ""}`
@@ -380,24 +383,29 @@ export default function InfluencerProfileSidebar({
   // Saved through the same Post Tracker route, which logs it in History.
   const [usageRights, setUsageRights] = useState(partner.usageRights ?? "")
   useEffect(() => { setUsageRights(partner.usageRights ?? "") }, [partner.usageRights])
+  const [rightsPeriod, setRightsPeriod] = useState(partner.usageRightsPeriod ?? "")
+  useEffect(() => { setRightsPeriod(partner.usageRightsPeriod ?? "") }, [partner.usageRightsPeriod])
   const [savingRights, setSavingRights] = useState(false)
-  const handleUsageRightsChange = async (v: UsageRightsAnswer) => {
+  const saveRights = async (patch: { usageRights?: UsageRightsAnswer; usageRightsPeriod?: string }) => {
     if (!partner.brandId || !partner.brandInfluencerId) return
-    const prev = usageRights
-    setUsageRights(v)
+    const prev = { usageRights, rightsPeriod }
+    if (patch.usageRights) setUsageRights(patch.usageRights)
+    if (patch.usageRightsPeriod !== undefined) setRightsPeriod(patch.usageRightsPeriod)
     setSavingRights(true)
+    const rollback = () => { setUsageRights(prev.usageRights); setRightsPeriod(prev.rightsPeriod) }
     try {
       const res = await fetch(`/api/brand/${partner.brandId}/closed/${partner.brandInfluencerId}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usageRights: v }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
       })
-      if (!res.ok) setUsageRights(prev)
+      if (!res.ok) rollback()
       else onUsageRightsSaved?.()
     } catch {
-      setUsageRights(prev)
+      rollback()
     } finally {
       setSavingRights(false)
     }
   }
+  const handleUsageRightsChange = (v: UsageRightsAnswer) => saveRights({ usageRights: v })
 
   // Notes uses the same pipeline route the Stage/Collaboration Type dropdowns use.
   const [notesValue, setNotesValue] = useState(partner.notes ?? "")
@@ -553,6 +561,19 @@ export default function InfluencerProfileSidebar({
                 )}
                 <option value="granted" title={USAGE_RIGHTS_YES_TIP}>Yes, with usage rights</option>
                 <option value="not_granted" title={USAGE_RIGHTS_NO_TIP}>No usage rights</option>
+              </select>
+            </DrawerControl>
+            )}
+            {partner.collab && usageRights === "granted" && (
+            <DrawerControl label="For how long?">
+              <select
+                className="csel"
+                value={rightsPeriod}
+                onChange={(e) => void saveRights({ usageRightsPeriod: e.target.value })}
+                disabled={savingRights}
+                title="Counted from the post or content-received date. The team is alerted 7 days before it ends."
+              >
+                {USAGE_RIGHTS_PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
               </select>
             </DrawerControl>
             )}

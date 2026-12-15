@@ -1,6 +1,8 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
-import { collabOf, collabTypeOf, isCollabType, LEGACY_COLLAB, parseCollab, usageRightsLabel } from "@/lib/collab-types"
+import {
+  collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
+} from "@/lib/collab-types"
 import { NextRequest, NextResponse, after } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
@@ -92,6 +94,8 @@ export async function PATCH(
       completedReason,
       // "Edit deal": platforms + posts required by format (INS-036).
       deal,
+      // Usage rights "For how long?" (INS-040).
+      usageRightsPeriod,
       // No-deliverable case only.
       usageRights, driveLink,
       agreedRate, // null clears
@@ -115,6 +119,9 @@ export async function PATCH(
 
     if (usageRights !== undefined && !["", "granted", "pending", "not_granted"].includes(usageRights)) {
       return NextResponse.json({ error: "Invalid usageRights" }, { status: 400 })
+    }
+    if (usageRightsPeriod !== undefined && !isUsageRightsPeriod(usageRightsPeriod)) {
+      return NextResponse.json({ error: "Invalid usageRightsPeriod" }, { status: 400 })
     }
     if (driveLink !== undefined && typeof driveLink !== "string") {
       return NextResponse.json({ error: "Invalid driveLink" }, { status: 400 })
@@ -490,6 +497,22 @@ export async function PATCH(
       .map((k) => (newDeliverables.length <= 1 ? k : `${k} (${approved[k].join(", ")})`))
       .join(" and ")
 
+    // ── Usage rights period (INS-040) ─────────────────────────────────────
+    let periodChange: { from: string; to: string } | null = null
+    if (usageRightsPeriod !== undefined && usageRightsPeriod !== (productDetails.usageRightsPeriod ?? "")) {
+      periodChange = { from: usageRightsPeriodLabel(productDetails.usageRightsPeriod), to: usageRightsPeriodLabel(usageRightsPeriod) }
+      if (usageRightsPeriod) productDetails.usageRightsPeriod = usageRightsPeriod
+      else delete productDetails.usageRightsPeriod
+      delete productDetails.usageRightsAlertFor
+    }
+    // Content received (UGC): the period counts from it when nothing is posted.
+    if (!productDetails.contentReceivedAt && (
+      String(productDetails.driveLink ?? "").trim() ||
+      getDeliverables(productDetails.paidCollab).some((d) => (d.driveLink ?? "").trim())
+    )) {
+      productDetails.contentReceivedAt = new Date().toISOString()
+    }
+
     // ✅ Base update payload
     let updateData: any = {
       product_details: JSON.stringify(productDetails),
@@ -633,6 +656,12 @@ export async function PATCH(
       }).catch(console.error)
     }
 
+    if (periodChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.usage_rights_period_changed",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: periodChange,
+      }).catch(console.error)
+    }
     if (usageRightsChange) {
       logActivity({
         brandId, userId: session.user.id, action: "influencer.usage_rights_changed",

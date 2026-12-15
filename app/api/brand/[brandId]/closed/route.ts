@@ -299,6 +299,8 @@ export async function GET(
         deliveredAt:     row.delivered_at?.toISOString() || null,
         trackingNumber:  productDetails.trackingNumber   || null,
         usageRights:     productDetails.usageRights      || null,
+        usageRightsPeriod: typeof productDetails.usageRightsPeriod === "string" ? productDetails.usageRightsPeriod : "",
+        contentReceivedAt: typeof productDetails.contentReceivedAt === "string" ? productDetails.contentReceivedAt : null,
         driveLink:       productDetails.driveLink        || null,
 
         postUrl:         row.post_url,
