@@ -17,7 +17,7 @@ import { useSearchParams } from "next/navigation"
 import { IconSearch, IconX, IconExternalLink, IconBrandGoogleDrive, IconPhoto, IconEye, IconHeart, IconMessageCircle } from "@tabler/icons-react"
 import { useClosedData, type ClosedInfluencer } from "@/hooks/useClosedData"
 import { useCachedFetch } from "@/lib/data-cache"
-import { getDeliverables, deliverablePostUrl } from "@/lib/deliverables"
+import { getDeliverables, deliverablePostUrl, effectiveUsageRights } from "@/lib/deliverables"
 import { PlatformIcon } from "@/components/table-sheet/ui-atoms"
 import { getPlatformLabel } from "@/components/table-sheet/utils"
 import { DataSyncStatus } from "@/components/data-sync-status"
@@ -48,6 +48,32 @@ type ContentRow = {
   comments: number | null
   driveLink: string
   thumbnail: string | null
+  /** Usage rights for this post: "granted" | "pending" | "not_granted" | "" (not discussed). */
+  rights: UsageRights
+}
+
+// ─── Usage rights (INS-025) ───────────────────────────────────────────────────
+// Shown on every card so nobody reshares or boosts a post without rights. Same
+// values and words as the Usage rights dropdown in the creator's Post tab,
+// which stays the place to edit them. Word + colour, never colour alone.
+type UsageRights = "granted" | "pending" | "not_granted" | ""
+const RIGHTS: { value: UsageRights; label: string; className: string; hint: string }[] = [
+  { value: "granted",     label: "Granted",       className: "bg-green-50 text-green-700 border-green-200", hint: "You may reuse this post (reshare or run as an ad)." },
+  { value: "pending",     label: "Pending",       className: "bg-amber-50 text-amber-800 border-amber-200", hint: "Usage rights asked for but not confirmed yet. Don't reuse it yet." },
+  { value: "not_granted", label: "Not granted",   className: "bg-red-50 text-red-700 border-red-200",       hint: "The creator didn't grant usage rights. Don't reuse this post." },
+  { value: "",            label: "Not discussed", className: "bg-gray-100 text-gray-600 border-gray-200",   hint: "Usage rights not discussed yet. Agree them before reusing this post." },
+]
+const rightsOf = (v: unknown): UsageRights =>
+  v === "granted" || v === "pending" || v === "not_granted" ? v : ""
+
+function RightsBadge({ rights }: { rights: UsageRights }) {
+  const r = RIGHTS.find(x => x.value === rights)!
+  return (
+    <span title={`${r.hint} Edit it in the creator's Post tab.`}
+      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${r.className}`}>
+      Rights: {r.label}
+    </span>
+  )
 }
 
 /** Same post, however the link was pasted: Instagram by shortcode, else the bare URL. */
@@ -84,7 +110,7 @@ function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[])
 
   for (const inf of influencers) {
     const list = getDeliverables(inf.paidCollabData)
-    const add = (postUrl: string, d: Partial<{ postDate: string; views: number | null; likes: number | null; comments: number | null; driveLink: string }>, first: boolean) => {
+    const add = (postUrl: string, d: Partial<{ postDate: string; views: number | null; likes: number | null; comments: number | null; driveLink: string; usageRights: string }>, first: boolean) => {
       const key = postKey(postUrl)
       if (!key || !isHttp(postUrl) || rows.has(key)) return
       // A single post's numbers may only exist at row level (typed before deliverables).
@@ -98,6 +124,8 @@ function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[])
         comments: num(d.comments) ?? (single ? num(inf.commentsCount) : null),
         driveLink: isHttp(drive) ? drive : "",
         thumbnail: null,
+        // Per-deliverable rights first, then the creator's own.
+        rights: rightsOf(effectiveUsageRights({ usageRights: d.usageRights } as Parameters<typeof effectiveUsageRights>[0], inf.usageRights)),
       })
     }
     if (list.length === 0) {
@@ -129,6 +157,7 @@ function buildRows(influencers: ClosedInfluencer[], detected: DetectedContent[])
       key, inf, postUrl: p.postUrl, postedAt: p.publishedAt,
       views: num(p.views), likes: num(p.likes), comments: num(p.comments),
       driveLink: driveLinkOf(p.media), thumbnail: thumbnailOf(p.media),
+      rights: rightsOf(inf.usageRights),
     })
   }
 
@@ -185,6 +214,7 @@ function ContentList() {
   const [search, setSearch] = useState("")
   const [platforms, setPlatforms] = useState<string[]>([])
   const [types, setTypes] = useState<string[]>([])
+  const [rightsFilter, setRightsFilter] = useState<UsageRights[]>([])
   const [range, setRange] = useState<DateRange>("all")
   const [from, setFrom] = useState("")
   const [to, setTo] = useState("")
@@ -206,6 +236,7 @@ function ContentList() {
       if (q && !r.inf.influencer.toLowerCase().includes(q) && !r.inf.handle.toLowerCase().includes(q)) return false
       if (platforms.length && !platforms.includes(getPlatformLabel(r.inf.platform))) return false
       if (types.length && !types.includes(r.inf.campaignType || "gifting")) return false
+      if (rightsFilter.length && !rightsFilter.includes(r.rights)) return false
       if (fromT != null || toT != null) {
         const t = Date.parse(r.postedAt ?? "")
         if (Number.isNaN(t)) return false
@@ -214,16 +245,16 @@ function ContentList() {
       }
       return true
     })
-  }, [rows, search, platforms, types, range, from, to])
+  }, [rows, search, platforms, types, rightsFilter, range, from, to])
 
   if (!brandId) return <div className="flex items-center justify-center h-64 text-sm text-gray-500">Select a brand to see its content.</div>
   if (isLoading) return <BoardSkeleton label="Fetching data..." />
   if (hasGivenUp && influencers.length === 0) return <div className="flex flex-col items-center justify-center h-64 gap-3"><p className="text-gray-600 text-sm">{error}</p><button onClick={refetch} className="text-[13px] px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 transition">Retry</button></div>
 
   const inputClass = "h-9 px-3 border border-[#0F6B3E]/20 rounded-lg outline-none focus:ring-2 focus:ring-[#1FAE5B] text-sm bg-white"
-  const hasFilters = Boolean(search || platforms.length || types.length || range !== "all")
+  const hasFilters = Boolean(search || platforms.length || types.length || rightsFilter.length || range !== "all")
   const toggle = (list: string[], value: string) => list.includes(value) ? list.filter(v => v !== value) : [...list, value]
-  const clearAll = () => { setSearch(""); setPlatforms([]); setTypes([]); setRange("all"); setFrom(""); setTo("") }
+  const clearAll = () => { setSearch(""); setPlatforms([]); setTypes([]); setRightsFilter([]); setRange("all"); setFrom(""); setTo("") }
 
   return (
     <SubscriptionGate isSubscribed={isSubscribed} status={subscriptionStatus} featureName="Content">
@@ -264,6 +295,15 @@ function ContentList() {
                   </label>
                 </div>
               )}
+            </FilterGroup>
+
+            <FilterGroup title="Usage rights">
+              {RIGHTS.map(r => (
+                <FilterOption key={r.value || "none"} checked={rightsFilter.includes(r.value)} onToggle={() => setRightsFilter(l => l.includes(r.value) ? l.filter(v => v !== r.value) : [...l, r.value])}>
+                  {r.label}
+                  <span className="ml-auto text-xs text-gray-400">{rows.filter(x => x.rights === r.value).length}</span>
+                </FilterOption>
+              ))}
             </FilterGroup>
 
             {typeOptions.length > 1 && (
@@ -372,7 +412,10 @@ function GalleryView({ rows, brandId }: { rows: ContentRow[]; brandId: string })
               <span className="text-xs text-gray-500 whitespace-nowrap">{fmtDate(r.postedAt)}</span>
               <DriveLink url={r.driveLink} />
             </div>
-            <div><CampaignBadge type={r.inf.campaignType} /></div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <RightsBadge rights={r.rights} />
+              <CampaignBadge type={r.inf.campaignType} />
+            </div>
           </div>
         </div>
       ))}
