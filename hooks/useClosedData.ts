@@ -26,7 +26,7 @@ import {
 } from "@/lib/data-cache"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
 import { parseMetricInput } from "@/lib/post-tracker-status"
-import { contentReviewed, isUgcOnly, type CampaignDeliverable } from "@/lib/deliverables"
+import { contentReviewed, isUgcOnly, withoutPostUsageRights, type CampaignDeliverable } from "@/lib/deliverables"
 import type { PayStructure, OrderProduct } from "@/lib/pipeline-transitions"
 import { mutationErrorMessage } from "@/lib/user-facing-error"
 
@@ -230,6 +230,8 @@ interface UseClosedDataReturn {
   updateCampaignType: (id: string, campaignType: string) => Promise<boolean>
   /** "Edit deal": platforms + posts required by format (INS-036). */
   updateDeal: (id: string, deal: DealInput) => Promise<boolean>
+  /** Usage rights Yes / No for the whole deal (INS-039). */
+  updateUsageRights: (id: string, usageRights: "granted" | "not_granted") => Promise<boolean>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
   /**
@@ -886,6 +888,52 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     [brandId, cacheKey, setDataCached, beginWrite, endWrite]
   )
 
+  // ── Usage rights (optimistic) ─────────────────────────────────────────────
+  // The deal's Yes / No; per-post overrides are dropped, as the route does.
+  const updateUsageRights = useCallback(
+    async (id: string, usageRights: "granted" | "not_granted"): Promise<boolean> => {
+      if (!brandId) return false
+      const writeSeq = cacheKey ? beginRowWrite(cacheKey, id) : 0
+      beginWrite()
+      let previous: ClosedInfluencer | undefined
+      setDataCached((prev) => {
+        previous = prev.find((item) => item.id === id)
+        return prev.map((item) => {
+          if (item.id !== id) return item
+          const deliverables = item.paidCollabData?.deliverables && withoutPostUsageRights(item.paidCollabData.deliverables)
+          return {
+            ...item,
+            usageRights,
+            ...(deliverables ? { paidCollabData: { ...item.paidCollabData, deliverables } as PaidCollabData } : {}),
+          }
+        })
+      })
+      let writeOk = true
+      const rollback = () => {
+        writeOk = false
+        if (cacheKey && !isLatestRowWrite(cacheKey, id, writeSeq)) return
+        if (!previous) return
+        setDataCached((prev) => prev.map((item) => (item.id === id ? previous! : item)))
+      }
+      try {
+        const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
+          method:  "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify({ usageRights }),
+        })
+        if (!res.ok) { rollback(); return false }
+        invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
+        return true
+      } catch {
+        rollback()
+        return false
+      } finally {
+        endWrite(writeOk)
+      }
+    },
+    [brandId, cacheKey, setDataCached, beginWrite, endWrite]
+  )
+
   // ── Update Post URL (optimistic) ──────────────────────────────────────────
   // Evidence that a post exists — the Posted stage requires it for manual moves.
   const updatePostUrl = useCallback(
@@ -1236,6 +1284,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     markCompleted,
     updateCampaignType,
     updateDeal,
+    updateUsageRights,
     updatePostUrl,
     updateOrderDetails,
     updatePostDetails,

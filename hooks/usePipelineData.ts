@@ -35,6 +35,8 @@ export interface PipelineInfluencer {
   collabType?: string
   /** Type + Paid / Affiliate add-ons; null before Deal Agreed. */
   collab?: Collab | null
+  /** product_details.usageRights: "granted" (Yes) / "not_granted" (No); older deals may hold "pending". */
+  usageRights?: string | null
   campaignId: string | null
   campaignName: string | null
   influencer: string
@@ -120,6 +122,8 @@ interface UsePipelineDataReturn {
     deal?: DealInput
     /** Paid / Affiliate on top of the type (lib/collab-types). */
     addons?: CollabAddons
+    /** Usage rights answered on the hand-over: "granted" (Yes) / "not_granted" (No). */
+    usageRights?: "granted" | "not_granted"
     /** Flat fee (agreed rate) from the hand-over. */
     agreedRate?: number
     /** Commission rate (%) entered on the hand-over. */
@@ -157,6 +161,7 @@ function mapItem(item: any): PipelineInfluencer {
     influencerId:    item.influencerId,
     collabType:      item.collabType || undefined,
     collab:          item.collab ?? null,
+    usageRights:     item.usageRights ?? null,
     campaignId:      item.campaignId,
     campaignName:    item.campaignName,
     influencer:      item.influencer,
@@ -290,7 +295,7 @@ const POST_TRACKER_ENTRY = "For Order Creation"
  * The background revalidation that follows replaces this with the server's own
  * mapping either way, so this only has to be right for the seconds in between.
  */
-function toClosedRow(item: PipelineInfluencer, collaborationType?: string, deliverableNames?: string[], deal?: DealInput, addons?: CollabAddons): ClosedInfluencer {
+function toClosedRow(item: PipelineInfluencer, collaborationType?: string, deliverableNames?: string[], deal?: DealInput, addons?: CollabAddons, usageRights?: string): ClosedInfluencer {
   return {
     id:              item.id,
     influencerId:    item.influencerId,
@@ -329,6 +334,7 @@ function toClosedRow(item: PipelineInfluencer, collaborationType?: string, deliv
 
     campaignType:    collaborationType ?? item.collabType ?? null,
     collab:          withCollab(item, collaborationType, addons).collab ?? null,
+    usageRights:     usageRights ?? item.usageRights ?? null,
     productDetails:  null,
 
     shippedAt:       null,
@@ -636,6 +642,8 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         deal?: DealInput
         /** Paid / Affiliate on top of the type (lib/collab-types). */
         addons?: CollabAddons
+        /** Usage rights answered on the hand-over: "granted" (Yes) / "not_granted" (No). */
+        usageRights?: "granted" | "not_granted"
         /** Flat fee (agreed rate) from the hand-over. */
         agreedRate?: number
         /** Commission rate (%) entered on the hand-over. */
@@ -713,7 +721,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         const closedRows = getCachedData<ClosedInfluencer[]>(closedKey)
         if (closedRows && !closedRows.some((row) => row.id === id)) {
           markCacheWrite(closedKey)
-          setCachedData(closedKey, [...closedRows, toClosedRow(extra?.agreedRate !== undefined ? { ...previous, agreedRate: extra.agreedRate } : previous, extra?.collaborationType, extra?.campaignDeliverables, extra?.deal, extra?.addons)])
+          setCachedData(closedKey, [...closedRows, toClosedRow(extra?.agreedRate !== undefined ? { ...previous, agreedRate: extra.agreedRate } : previous, extra?.collaborationType, extra?.campaignDeliverables, extra?.deal, extra?.addons, extra?.usageRights)])
           // NOT invalidated here — that is what made the seeded card disappear.
           //
           // invalidateCache sets updatedAt = 0, so the entry read as stale the
@@ -780,6 +788,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
             ...(extra?.campaignDeliverables ? { campaignDeliverables: extra.campaignDeliverables } : {}),
             ...(extra?.deal ? { deal: extra.deal } : {}),
             ...(extra?.addons ? { addons: extra.addons } : {}),
+            ...(extra?.usageRights ? { usageRights: extra.usageRights } : {}),
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
           }),

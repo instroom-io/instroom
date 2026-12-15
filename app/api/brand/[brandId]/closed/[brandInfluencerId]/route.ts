@@ -1,13 +1,13 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
-import { collabOf, collabTypeOf, isCollabType, LEGACY_COLLAB, parseCollab } from "@/lib/collab-types"
+import { collabOf, collabTypeOf, isCollabType, LEGACY_COLLAB, parseCollab, usageRightsLabel } from "@/lib/collab-types"
 import { NextRequest, NextResponse, after } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
 import { hasBrandCapability } from "@/lib/permissions"
 import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, isUgcOnly, contentReviewed } from "@/lib/deliverables"
+import { getDeliverables, isUgcOnly, contentReviewed, withoutPostUsageRights } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import { postKey } from "@/lib/post-tracker/apply"
 import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
@@ -333,9 +333,24 @@ export async function PATCH(
     if (trackingNumber !== undefined) {
       productDetails.trackingNumber = trackingNumber
     }
+    // Usage rights (INS-039): UGC is always Yes. Every change is in History.
+    let usageRightsChange: { from: string; to: string } | null = null
     if (usageRights !== undefined) {
+      if (collabTypeOf(productDetails) === "ugc" && usageRights !== "granted") {
+        return NextResponse.json({ error: "UGC always includes usage rights." }, { status: 400 })
+      }
+      const prevRights = typeof productDetails.usageRights === "string" ? productDetails.usageRights : ""
+      if (usageRights !== prevRights) usageRightsChange = { from: usageRightsLabel(prevRights), to: usageRightsLabel(usageRights) }
       if (usageRights) productDetails.usageRights = usageRights
       else delete productDetails.usageRights
+      // A new answer for the deal applies to every post: per-post overrides
+      // are dropped, unless this same save sends the posts.
+      if (usageRightsChange && paidCollabData === undefined && productDetails.paidCollab?.deliverables) {
+        productDetails.paidCollab = {
+          ...productDetails.paidCollab,
+          deliverables: withoutPostUsageRights(getDeliverables(productDetails.paidCollab)),
+        }
+      }
     }
     if (driveLink !== undefined) {
       if (driveLink.trim()) productDetails.driveLink = driveLink.trim()
@@ -618,6 +633,12 @@ export async function PATCH(
       }).catch(console.error)
     }
 
+    if (usageRightsChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.usage_rights_changed",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: usageRightsChange,
+      }).catch(console.error)
+    }
     if (dealChange) {
       logActivity({
         brandId,

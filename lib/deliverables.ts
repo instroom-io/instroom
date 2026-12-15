@@ -137,3 +137,12 @@ export function ugcStatus(productDetails: { usageRights?: unknown; driveLink?: u
   const grantedItems = list.filter(d => effectiveUsageRights(d, rights) === "granted")
   return { granted: grantedItems.length > 0, saved: grantedItems.some(d => Boolean((d.driveLink ?? "").trim())) }
 }
+
+/** The deliverables with no per-post usage rights, so the deal's answer applies to every post (INS-039). */
+export function withoutPostUsageRights<T extends { usageRights?: string }>(list: T[]): T[] {
+  return list.map((d) => {
+    const copy = { ...d }
+    delete copy.usageRights
+    return copy
+  })
+}

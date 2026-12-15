@@ -8,7 +8,10 @@
 
 "use client"
 
-import { collabLabel } from "@/lib/collab-types"
+import {
+  collabLabel, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_YES_TIP,
+  type UsageRightsAnswer,
+} from "@/lib/collab-types"
 import { useState, useCallback, useMemo, useRef, Suspense, useEffect, memo, type CSSProperties } from "react"
 import { useSearchParams } from "next/navigation"
 import { useSession } from "next-auth/react"
@@ -35,7 +38,7 @@ import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDeta
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
   getDeliverables, deliverablePostUrl,
-  effectiveUsageRights, isUgcOnly, isNoPostRequired, type CampaignDeliverable,
+  effectiveUsageRights, isUgcOnly, isNoPostRequired, withoutPostUsageRights, type CampaignDeliverable,
 } from "@/lib/deliverables"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
 import { DataSyncStatus } from "@/components/data-sync-status"
@@ -610,7 +613,9 @@ const UGC_LABEL: React.CSSProperties = { fontSize: 10, fontWeight: 600, color: "
 // brand's Google Drive (lib/post-tracker/raw-files.ts); it can still be typed.
 // Shown only while rights are Granted — content without rights has no raw files.
 function UgcFields({ driveLink, onDriveLink, rights, onRights, brandId, driveConnected }: {
-  driveLink: string; onDriveLink: (v: string) => void; rights: string; onRights: (v: string) => void
+  driveLink: string; onDriveLink: (v: string) => void; rights: string
+  /** Per-post override; without it the deal's answer (profile header) is shown only. */
+  onRights?: (v: string) => void
   brandId?: string; driveConnected: boolean | null
 }) {
   const link = driveLink.trim()
@@ -631,8 +636,9 @@ function UgcFields({ driveLink, onDriveLink, rights, onRights, brandId, driveCon
       </div>
     </div>
     )}
+    {onRights && (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <div style={UGC_LABEL}>Usage rights</div>
+      <div style={UGC_LABEL}>Usage rights for this post</div>
       <select value={rights} onChange={e => onRights(e.target.value)} style={UGC_INPUT}>
         <option value="">Not discussed</option>
         <option value="granted">Granted</option>
@@ -640,6 +646,7 @@ function UgcFields({ driveLink, onDriveLink, rights, onRights, brandId, driveCon
         <option value="not_granted">Not granted</option>
       </select>
     </div>
+    )}
     </div>
     {rights === "granted" && driveConnected === false && (
       <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 mt-1.5">
@@ -1111,7 +1118,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -1127,6 +1134,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   onStageSelect: (id: string, stage: StageView) => Promise<boolean>
   /** "Edit deal" (INS-036). */
   onDealChange: (id: string, deal: DealInput) => Promise<boolean>
+  /** Usage rights Yes / No (INS-039). */
+  onUsageRightsChange: (id: string, v: UsageRightsAnswer) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
   onRefreshMetrics: (id: string) => Promise<PostMetricsResult>
@@ -1474,7 +1483,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
         comments: totalOr("comments", postData.comments),
         views: totalOr("views", postData.views),
         internalRating: postData.internalRating,
-        ...(!hasDeliverables ? { usageRights: postData.usageRights, driveLink: postData.driveLink } : {}),
+        // Usage rights are set in the profile header (INS-039), not here.
+        ...(!hasDeliverables ? { driveLink: postData.driveLink } : {}),
         ...(sendDeliverables
           ? {
               paidCollabData: {
@@ -1483,7 +1493,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                   ...d,
                   postUrl: (d.postUrl ?? "").trim(),
                   driveLink: (d.driveLink ?? "").trim(),
-                  usageRights: effectiveUsageRights(d, postData.usageRights),
+                  // Only a post's own override; otherwise the deal's answer applies.
+                  usageRights: d.usageRights || undefined,
                   ...(scriptChanged ? { scriptStatus: postData.scriptStatus } : {}),
                   ...(contentChanged ? { contentStatus: postData.contentStatus } : {}),
                 })),
@@ -1677,6 +1688,26 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                 ))}
               </select>
             </DrawerControl>
+            {/* Usage rights (INS-039): changeable any time; UGC is always Yes,
+                Seeding isn't asked. Saved straight away and logged in History. */}
+            {inf.collab?.type !== "seeding" && (
+            <DrawerControl label="Usage rights">
+              <select
+                className="csel"
+                value={inf.usageRights === "granted" || inf.usageRights === "not_granted" ? inf.usageRights : ""}
+                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, v) }}
+                disabled={!canApproveInfluencers || usageRightsLocked(inf.collab?.type)}
+                title={usageRightsLocked(inf.collab?.type) ? "Always included with UGC" : !canApproveInfluencers ? "Only Owners and Managers can change usage rights" : USAGE_RIGHTS_LINE}
+                style={{ opacity: canApproveInfluencers ? undefined : 0.5 }}
+              >
+                {inf.usageRights !== "granted" && inf.usageRights !== "not_granted" && (
+                  <option value="" disabled>{usageRightsLabel(inf.usageRights)}: answer Yes or No</option>
+                )}
+                <option value="granted" title={USAGE_RIGHTS_YES_TIP}>Yes, with usage rights</option>
+                <option value="not_granted" title={USAGE_RIGHTS_NO_TIP}>No usage rights</option>
+              </select>
+            </DrawerControl>
+            )}
             <DrawerControl label="Collaboration Type">
               {/* Set once on the Pipeline's Deal Agreed pop-up (INS-038). */}
               <div
@@ -2012,7 +2043,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                       </div>
                       <UgcFields
                         driveLink={d.driveLink ?? ""} onDriveLink={v => updateDeliverable(i, { driveLink: v })}
-                        rights={effectiveUsageRights(d, postData.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
+                        rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
                         brandId={brandId} driveConnected={driveConnected}
                       />
                       {/* This post's own date and metrics — each deliverable is a different post. */}
@@ -2081,7 +2112,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                 ) : null}
                 <UgcFields
                   driveLink={postData.driveLink} onDriveLink={v => setPostData(d => ({ ...d, driveLink: v }))}
-                  rights={postData.usageRights} onRights={v => setPostData(d => ({ ...d, usageRights: v }))}
+                  rights={inf.usageRights || ""}
                   brandId={brandId} driveConnected={driveConnected}
                 />
               </div>
@@ -2241,7 +2272,7 @@ function PostTrackerContent() {
   // feature for free-tier users. A cached answer resolves on mount instead.
   const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
 
-  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
+  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
 
   // Same approach and constant as the Pipeline board (kanban/kanban-board.tsx)
   // — see there for why it's measured rather than a flat vh, and why this
@@ -2689,6 +2720,23 @@ function PostTrackerContent() {
   }, [updateOrderDetails])
 
 
+  const handleUsageRightsChange = useCallback(async (id: string, v: UsageRightsAnswer): Promise<boolean> => {
+    if (!canApprove) {
+      showToast("Only Owners and Managers can change usage rights")
+      return false
+    }
+    const ok = await updateUsageRights(id, v)
+    if (ok) {
+      setSelectedInf(p => {
+        if (p?.id !== id) return p
+        const deliverables = p.paidCollabData?.deliverables && withoutPostUsageRights(p.paidCollabData.deliverables)
+        return { ...p, usageRights: v, ...(deliverables ? { paidCollabData: { ...p.paidCollabData, deliverables } as typeof p.paidCollabData } : {}) }
+      })
+      showToast(`Usage rights: ${usageRightsLabel(v)}`)
+    } else showToast("Failed to update usage rights", "error")
+    return ok
+  }, [updateUsageRights, canApprove])
+
   const handleDealChange = useCallback(async (id: string, deal: DealInput): Promise<boolean> => {
     if (!canApprove) {
       showToast("Only Owners and Managers can edit the deal")
@@ -2848,7 +2896,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onStageSelect={handleStageSelect} onDealChange={handleDealChange}
+          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onDealChange={handleDealChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}

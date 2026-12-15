@@ -61,7 +61,10 @@ import { StageActionButton } from "@/components/shared/stage-action-button"
 import { InfoTooltip } from "@/components/shared/anchored-tooltip"
 import { dealNeedsPosts, dealPlatformFor, isUgcDeal, type DealInput } from "@/lib/deal-posts"
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
-import { AFFILIATE_METHODS, COLLAB_TYPE_INFO, collabLabel, type AffiliateMethod, type CollabAddons } from "@/lib/collab-types"
+import {
+  AFFILIATE_METHODS, COLLAB_TYPE_INFO, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_YES_TIP, asksUsageRights, collabLabel,
+  type AffiliateMethod, type CollabAddons, type UsageRightsAnswer,
+} from "@/lib/collab-types"
 
 /** Commission-based types; the hand-over asks for the rate. */
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
@@ -101,6 +104,7 @@ type MoveExtra = {
   collaborationType?: string
   deal?: DealInput
   addons?: CollabAddons
+  usageRights?: UsageRightsAnswer
   agreedRate?: number
   commissionRate?: number
 }
@@ -355,6 +359,7 @@ function influencerToPartner(inf: PipelineInfluencer, brandId?: string): Partner
     brandInfluencerId:  inf.id,
     collabType:         inf.collabType,
     collab:             inf.collab ?? null,
+    usageRights:        inf.usageRights ?? null,
     notes:              inf.notes,
     agreedRate:         inf.agreedRate,
     internalRating:     inf.internalRating,
@@ -436,7 +441,7 @@ function TagSelect({ label, options, selected, onChange, colorClass = "bg-[#1FAE
 interface CollabTypeModalProps {
   influencer: PipelineInfluencer
   /** agreedRate with Paid; commissionRate (%) with Affiliate. */
-  onConfirm: (collabType: CollabType, deal: DealInput, addons: CollabAddons, agreedRate?: number, commissionRate?: number) => void
+  onConfirm: (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, agreedRate?: number, commissionRate?: number) => void
   onCancel: () => void
   /** Set when the modal drives a bulk move — one collab type applies to all. */
   bulkCount?: number
@@ -468,6 +473,13 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
   const [paid, setPaid] = useState(() => !bulkCount && influencer.collab?.paid === true)
   const [affiliate, setAffiliate] = useState<AffiliateMethod | null>(() => (bulkCount ? null : influencer.collab?.affiliate ?? null))
   const showAddons = selectedType !== null && selectedType !== "seeding"
+
+  // Usage rights (INS-039): a required Yes / No for Gifting, nothing
+  // pre-selected. UGC is always Yes; Seeding isn't asked.
+  const [rights, setRights] = useState<UsageRightsAnswer | null>(null)
+  const usageRights: UsageRightsAnswer | undefined =
+    selectedType === "ugc" ? "granted" : selectedType && asksUsageRights(selectedType) ? rights ?? undefined : undefined
+  const rightsMissing = selectedType !== null && asksUsageRights(selectedType) && rights === null
   const addons: CollabAddons = showAddons ? { paid, affiliate } : { paid: false, affiliate: null }
 
   // Flat fee: required for paid types; not asked on bulk moves.
@@ -487,7 +499,8 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
   const blockedReason = !selectedType
     ? "Choose a collaboration type to continue"
     : dealBlocked
-      ?? (needsFee && !feeValid ? "Enter the fee amount to continue"
+      ?? (rightsMissing ? "Answer usage rights (Yes or No) to continue"
+      : needsFee && !feeValid ? "Enter the fee amount to continue"
       : needsCommission && !commissionValid ? "Enter a commission between 0 and 100% to continue"
       : null)
 
@@ -580,6 +593,40 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
             creator's progress against these (lib/deal-posts). */}
         {selectedType && (
           <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} />
+        )}
+
+        {selectedType && selectedType !== "seeding" && (
+          <div className="px-4 sm:px-6 pt-2 pb-4">
+            <div className="flex items-center gap-2 mb-1">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Usage rights</p>
+              {rightsMissing && (
+                <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-1.5 py-px">Required</span>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-500 mb-2.5">{USAGE_RIGHTS_LINE}</p>
+            {selectedType === "ugc" ? (
+              <p className="text-xs font-medium text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2 inline-block" title={USAGE_RIGHTS_YES_TIP}>
+                ✓ Yes, with usage rights · always included with UGC
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {([["granted", "Yes, with usage rights", USAGE_RIGHTS_YES_TIP], ["not_granted", "No usage rights", USAGE_RIGHTS_NO_TIP]] as const).map(([value, label, tip]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    title={tip}
+                    aria-pressed={rights === value}
+                    onClick={() => setRights(value)}
+                    className={`px-3 h-9 rounded-lg border text-xs font-medium transition ${
+                      rights === value ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                    }`}
+                  >
+                    {rights === value ? "✓ " : ""}{label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {showAddons && (
@@ -683,6 +730,7 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
                 selectedType,
                 deal,
                 addons,
+                usageRights,
                 needsFee ? parsedFee : undefined,
                 needsCommission && !commissionBlank ? parsedCommission : undefined,
               )}
@@ -1338,12 +1386,12 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // Confirming a Collaboration Type is the single action that both marks the
   // deal agreed and moves the influencer into Post Tracker with its default
   // initial status — no separate "Move to Post Tracker" click needed anymore.
-  const handleCollabTypeConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons, agreedRate?: number, commissionRate?: number) => {
+  const handleCollabTypeConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, agreedRate?: number, commissionRate?: number) => {
     if (!pendingCollabId || !collabModalInfluencer) return
     const collabName = collabLabel({ type: collabType, ...addons })
     scheduleMove(
       [{ id: pendingCollabId, newStatus: "Deal Agreed", name: collabModalInfluencer.influencer,
-         extra: { collaborationType: collabType, deal, addons, agreedRate, commissionRate } }],
+         extra: { collaborationType: collabType, deal, addons, usageRights, agreedRate, commissionRate } }],
       `${collabModalInfluencer.influencer} moved to Post Tracker · ${collabName}`,
       { stageTitle: "Post Tracker" }
     )
@@ -1561,7 +1609,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // Two at a time leaves a connection free for whatever the user does next.
   const runBulkUpdate = async (
     newStatus: string,
-    extra?: { niReason?: string; declineNotes?: string; collaborationType?: string; deal?: DealInput; addons?: CollabAddons },
+    extra?: { niReason?: string; declineNotes?: string; collaborationType?: string; deal?: DealInput; addons?: CollabAddons; usageRights?: UsageRightsAnswer },
     confirmed = false
   ): Promise<void> => {
     const selected = data.filter((d) => selectedIds.has(d.id))
@@ -1635,12 +1683,12 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
     await runBulkUpdate("Not Interested", { niReason: reason, declineNotes })
   }
 
-  const handleBulkCollabConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons) => {
+  const handleBulkCollabConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined) => {
     setBulkCollabOpen(false)
     // Still sent as "Deal Agreed" + a collaboration type: that is the pair the
     // PATCH route turns into the cascade to stage 5 (see
     // pipelineStatusToFields). Only the menu entry that reaches this changed.
-    await runBulkUpdate("Deal Agreed", { collaborationType: collabType, deal, addons })
+    await runBulkUpdate("Deal Agreed", { collaborationType: collabType, deal, addons, usageRights })
   }
 
   const openSidebar = useCallback((inf: PipelineInfluencer) => {
@@ -1929,6 +1977,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
           allPartners={[]}
           onClose={() => setSidebarOpen(false)}
           onPipelineStatusChange={handlePipelineStatusChangeFromSidebar}
+          onUsageRightsSaved={refetch}
         />
       )}
 
