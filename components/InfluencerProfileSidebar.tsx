@@ -542,6 +542,9 @@ export default function InfluencerProfileSidebar({
                 ))}
               </select>
             </DrawerControl>
+            {/* Collaboration type only exists once a deal is agreed: moving to
+                Deal Agreed asks for it. Before that there's nothing to choose. */}
+            {(pipelineStatus === "Deal Agreed" || pipelineStatus === "For Order Creation") && (
             <DrawerControl label="Collaboration Type">
               <select
                 className="csel"
@@ -553,6 +556,7 @@ export default function InfluencerProfileSidebar({
                 ))}
               </select>
             </DrawerControl>
+            )}
           </>}
           notice={pipelineStatus === "Not Interested" && (
             <div style={{ marginTop: 8, padding: "6px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, fontSize: 11, color: "#dc2626", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
