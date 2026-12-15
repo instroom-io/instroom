@@ -1,6 +1,9 @@
 "use client"
 
-import { collabLabel, type Collab } from "@/lib/collab-types"
+import {
+  collabLabel, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_YES_TIP,
+  type Collab, type UsageRightsAnswer,
+} from "@/lib/collab-types"
 import { useState, useEffect } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getCachedHistory, loadHistory, prefetchHistory } from "@/lib/activity-history"
@@ -85,6 +88,8 @@ export interface Partner {
   collabType?: string
   /** Type + Paid / Affiliate add-ons (lib/collab-types). */
   collab?: Collab | null
+  /** product_details.usageRights (INS-039). */
+  usageRights?: string | null
   /** Basic tab's free-text notes — BrandInfluencer.notes. */
   notes?: string
 }
@@ -163,6 +168,7 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
     case "posttracker.no_post_lost":
     case "posttracker.deal_changed":
     case "influencer.collab_type_migrated":
+    case "influencer.usage_rights_changed":
     case "influencer.identity_changed":
       // Completed early (INS-037) carries why, e.g. "Accepted with 2 of 3: …".
       return `${details.from} → ${details.to}${details.reason ? ` · ${details.reason}` : ""}`
@@ -332,13 +338,15 @@ export default function InfluencerProfileSidebar({
   allPartners,
   onClose,
   onPipelineStatusChange,
+  onUsageRightsSaved,
 }: {
   partner:                  Partner
   campaigns:                Campaign[]
   allPartners:              Partner[]
   onClose:                  () => void
   onPipelineStatusChange?:  (biId: string, newStatus: string, niReason?: string, declineNotes?: string) => void
-  /** Optional: called when collab type is changed, so parent can persist the value */
+  /** Called after usage rights are saved here, so the board can refresh. */
+  onUsageRightsSaved?:      () => void
 }) {
   const [profileTab,     setProfileTab]     = useState(0)
   // Load the Stats tab in the background as the drawer opens, so it is ready
@@ -367,6 +375,29 @@ export default function InfluencerProfileSidebar({
     setPrevStatus(persisted)
   }, [partner.commSt])
 
+
+  // Usage rights (INS-039): Yes / No, changeable any time after the deal.
+  // Saved through the same Post Tracker route, which logs it in History.
+  const [usageRights, setUsageRights] = useState(partner.usageRights ?? "")
+  useEffect(() => { setUsageRights(partner.usageRights ?? "") }, [partner.usageRights])
+  const [savingRights, setSavingRights] = useState(false)
+  const handleUsageRightsChange = async (v: UsageRightsAnswer) => {
+    if (!partner.brandId || !partner.brandInfluencerId) return
+    const prev = usageRights
+    setUsageRights(v)
+    setSavingRights(true)
+    try {
+      const res = await fetch(`/api/brand/${partner.brandId}/closed/${partner.brandInfluencerId}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usageRights: v }),
+      })
+      if (!res.ok) setUsageRights(prev)
+      else onUsageRightsSaved?.()
+    } catch {
+      setUsageRights(prev)
+    } finally {
+      setSavingRights(false)
+    }
+  }
 
   // Notes uses the same pipeline route the Stage/Collaboration Type dropdowns use.
   const [notesValue, setNotesValue] = useState(partner.notes ?? "")
@@ -507,7 +538,24 @@ export default function InfluencerProfileSidebar({
             </DrawerControl>
             {/* Collaboration type only exists once a deal is agreed: moving to
                 Deal Agreed asks for it. Before that there's nothing to choose. */}
-            {(pipelineStatus === "Deal Agreed" || pipelineStatus === "For Order Creation") && (
+            {(pipelineStatus === "Deal Agreed" || pipelineStatus === "For Order Creation") && (<>
+            {partner.collab && partner.collab.type !== "seeding" && (
+            <DrawerControl label="Usage rights">
+              <select
+                className="csel"
+                value={usageRights === "granted" || usageRights === "not_granted" ? usageRights : ""}
+                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void handleUsageRightsChange(v) }}
+                disabled={savingRights || usageRightsLocked(partner.collab.type)}
+                title={usageRightsLocked(partner.collab.type) ? "Always included with UGC" : USAGE_RIGHTS_LINE}
+              >
+                {usageRights !== "granted" && usageRights !== "not_granted" && (
+                  <option value="" disabled>{usageRightsLabel(usageRights)}: answer Yes or No</option>
+                )}
+                <option value="granted" title={USAGE_RIGHTS_YES_TIP}>Yes, with usage rights</option>
+                <option value="not_granted" title={USAGE_RIGHTS_NO_TIP}>No usage rights</option>
+              </select>
+            </DrawerControl>
+            )}
             <DrawerControl label="Collaboration Type">
               {/* Set once on the Deal Agreed pop-up (INS-038). */}
               <div
@@ -518,7 +566,7 @@ export default function InfluencerProfileSidebar({
                 {collabLabel(partner.collab ?? null)}
               </div>
             </DrawerControl>
-            )}
+            </>)}
           </>}
           notice={pipelineStatus === "Not Interested" && (
             <div style={{ marginTop: 8, padding: "6px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, fontSize: 11, color: "#dc2626", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>

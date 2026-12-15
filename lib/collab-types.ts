@@ -91,3 +91,25 @@ export function collabLabel(c: Pick<Collab, "type" | "paid" | "affiliate"> | nul
 /** Seeding: no post is owed. */
 export const isSeeding = (type: unknown) => type === "seeding"
 export const isUgcType = (type: unknown) => type === "ugc"
+
+// ─── Usage rights (INS-039) ──────────────────────────────────────────────────
+// Stored as product_details.usageRights: "granted" (Yes) or "not_granted" (No).
+// Older deals may still hold "pending" or nothing. Content is saved to the
+// brand's Google Drive only when it's "granted".
+
+export type UsageRightsAnswer = "granted" | "not_granted"
+
+/** Asked on the pop-up for Gifting; UGC is always Yes; Seeding isn't asked. */
+export const asksUsageRights = (type: unknown) => type === "gifting"
+export const usageRightsLocked = (type: unknown) => type === "ugc"
+
+export const USAGE_RIGHTS_LINE = "The brand may download, save and reuse the creator's content."
+export const USAGE_RIGHTS_YES_TIP = "Instroom saves their content to your Google Drive."
+export const USAGE_RIGHTS_NO_TIP = "Content is not saved. Only the post link is kept."
+
+export function usageRightsLabel(v: unknown): string {
+  if (v === "granted") return "Yes"
+  if (v === "not_granted") return "No"
+  if (v === "pending") return "Pending"
+  return "Not answered"
+}

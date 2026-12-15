@@ -24,12 +24,13 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
 import { logStageMove } from "@/lib/stage-history"
+import { logActivity } from "@/lib/activity-log"
 import { sendNotification } from "@/lib/notifications"
 import type { NotifType } from "@/emails/notification"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import { hasBrandCapability } from "@/lib/permissions"
 import { parseDeliverableNames, applyDeliverableNames } from "@/lib/deliverables"
-import { isCollabType, LEGACY_COLLAB, parseCollab, type Collab } from "@/lib/collab-types"
+import { isCollabType, LEGACY_COLLAB, parseCollab, usageRightsLabel, type Collab } from "@/lib/collab-types"
 import { dealNeedsPosts, deliverablesForDeal, parseDeal, type Deal } from "@/lib/deal-posts"
 import {
   derivePipelineStage,
@@ -55,7 +56,7 @@ export async function PATCH(
     const { brandId, brandInfluencerId } = await params
 
     const body = await req.json()
-    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
+    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
       pipelineStatus?: string
       niReason?: string
       /** Free-text explanation, sent only with an "Others" decline. */
@@ -63,6 +64,8 @@ export async function PATCH(
       collaborationType?: string
       /** Paid / Affiliate on top of the type (INS-038) — see lib/collab-types. */
       addons?: { paid?: unknown; affiliate?: unknown }
+      /** Usage rights answered on the hand-over (INS-039): "granted" / "not_granted". */
+      usageRights?: unknown
       notes?: string
       /** Deliverable names chosen on the hand-over — see lib/deliverables. */
       campaignDeliverables?: unknown
@@ -103,6 +106,9 @@ export async function PATCH(
         : LEGACY_COLLAB[collaborationType]
       if (!parsed) return NextResponse.json({ error: "Invalid collaborationType" }, { status: 400 })
       collab = parsed
+    }
+    if (rawUsageRights !== undefined && rawUsageRights !== "granted" && rawUsageRights !== "not_granted") {
+      return NextResponse.json({ error: "Invalid usageRights" }, { status: 400 })
     }
     let deal: Deal | undefined
     if (rawDeal !== undefined && collab) {
@@ -217,14 +223,19 @@ export async function PATCH(
     //    that Post Tracker's own Collaboration Type dropdown writes to
     //    (product_details.campaignType) — one shared value everywhere.
     let productDetailsJson: string | undefined
+    let usageRightsChange: { from: string; to: string } | null = null
     if (collaborationType !== undefined) {
       let details: Record<string, unknown> = {}
       try { details = before?.product_details ? JSON.parse(before.product_details) : {} } catch { details = {} }
       details.collab = collab
       details.campaignType = collab!.type
-      // UGC grants usage rights by default.
-      if (collab!.type === "ugc" && !details.usageRights) {
-        details.usageRights = "granted"
+      // Usage rights (INS-039): UGC is always Yes; Gifting answers on the
+      // pop-up; Seeding isn't asked.
+      const prevRights = typeof details.usageRights === "string" ? details.usageRights : ""
+      if (collab!.type === "ugc") details.usageRights = "granted"
+      else if (rawUsageRights === "granted" || rawUsageRights === "not_granted") details.usageRights = rawUsageRights
+      if ((details.usageRights ?? "") !== prevRights) {
+        usageRightsChange = { from: usageRightsLabel(prevRights), to: usageRightsLabel(details.usageRights) }
       }
       // Campaign deliverables live in the same blob, in the array Post Tracker
       // and the Paid Collaboration editor already read (paidCollab.deliverables).
@@ -315,6 +326,14 @@ export async function PATCH(
     // produced here rather than by an exception.
     if (writeResult.count === 0) {
       return NextResponse.json({ error: "Record not found" }, { status: 404 })
+    }
+
+    // Every usage rights change is in History (INS-039).
+    if (usageRightsChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.usage_rights_changed",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: usageRightsChange,
+      }).catch(console.error)
     }
 
     if (handoffCommission !== undefined && before?.partner) {

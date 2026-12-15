@@ -271,6 +271,7 @@ export async function GET(
 
         let collabType: string | undefined
         let collab: Collab | null = null
+        let usageRights: string | null = null
         let completed = false
         if (bi.product_details) {
           try {
@@ -278,6 +279,7 @@ export async function GET(
             // The new type (INS-038); old values are mapped on read.
             collab = collabOf(details)
             collabType = collab?.type
+            usageRights = typeof details?.usageRights === "string" ? details.usageRights : null
             completed = details?.completed === true
           } catch { /* malformed — ignore */ }
         }
@@ -289,6 +291,7 @@ export async function GET(
           campaignName:  bi.campaign?.name ?? null,
           collabType,
           collab,
+          usageRights,
 
           influencer:      inf.full_name || inf.handle,
           instagramHandle: inf.platform === "instagram" ? `@${inf.handle}` : inf.handle,
