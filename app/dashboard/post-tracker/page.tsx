@@ -63,7 +63,7 @@ import { useMissingAverages } from "@/hooks/useMissingAverages"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const COLUMNS: { key: ClosedColumn; title: string; color: string; description: string; move?: string; terminal?: boolean }[] = [
+const COLUMNS: { key: ClosedColumn; title: string; color: string; description: string; move?: string }[] = [
   {
     key:   "For Order Creation",
     title: "For Order Creation",
@@ -89,8 +89,7 @@ const COLUMNS: { key: ClosedColumn; title: string; color: string; description: s
     key:      "Posted",
     title:    "Posted",
     color:    "bg-[#0F6B3E]",
-    description: "Content is live. Track engagement metrics, download content, and log the post link.",
-    terminal: true,
+    description: "Content is live. Moves here when a post is detected, or move it yourself after adding the post link.",
   },
   {
     key:      "No post",
@@ -619,6 +618,13 @@ function fromFormProducts(lines: FormProduct[], lenient = false): OrderProduct[]
 function fmtMoney(v: number | null | undefined) {
   return v ? "$" + Math.round(v).toLocaleString() : "—"
 }
+// Completed is Posted + completed, not a stored column, so its tooltip text
+// lives here. Interim wording until INS-037 makes Completed automatic.
+const COMPLETED_COLUMN_INFO = {
+  title: "Completed",
+  description: "Collaboration finished. All required posts delivered.",
+}
+
 // ─── Column Info Tooltip — identical pattern to pipeline ──────────────────────
 function ColumnInfoTooltip({ colKey, variant }: { colKey: ClosedColumn; variant: "dark" | "light" }) {
   const col = COLUMNS.find(c => c.key === colKey)
@@ -640,11 +646,6 @@ function ColumnInfoTooltip({ colKey, variant }: { colKey: ClosedColumn; variant:
       {col.move && (
         <p className="mt-1.5 text-gray-400 border-t border-gray-100 pt-1.5">
           <span className="font-medium text-gray-500">Next → </span>{col.move}
-        </p>
-      )}
-      {col.terminal && (
-        <p className="mt-1.5 text-[10px] font-medium text-red-500 border-t border-gray-100 pt-1.5 uppercase tracking-wide">
-          Terminal — cannot be moved
         </p>
       )}
     </InfoTooltip>
@@ -2817,7 +2818,13 @@ function PostTrackerContent() {
                     <div className="flex flex-col gap-2 h-full rounded-lg">
                       <div className="bg-[#1FAE5B] text-white rounded-lg px-3 py-1.5 text-[13px] font-semibold flex items-center justify-between">
                         <span className="flex-1 truncate mr-2">Completed</span>
-                        <span className="bg-white/20 text-white rounded-full px-2 py-0.5 text-xs flex-shrink-0">{items.length}</span>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <InfoTooltip iconClassName="border-white/60 text-white">
+                            <p className="font-semibold text-gray-900 mb-1 text-[11px]">{COMPLETED_COLUMN_INFO.title}</p>
+                            <p className="text-gray-600">{COMPLETED_COLUMN_INFO.description}</p>
+                          </InfoTooltip>
+                          <span className="bg-white/20 text-white rounded-full px-2 py-0.5 text-xs">{items.length}</span>
+                        </div>
                       </div>
                       <div className="flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto mt-2 pr-1">
                         {items.length===0?(
