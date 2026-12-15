@@ -414,7 +414,7 @@ function GalleryView({ rows, brandId }: { rows: ContentRow[]; brandId: string })
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <RightsBadge rights={r.rights} />
-              <CampaignBadge type={r.inf.campaignType} />
+              <CampaignBadge type={r.inf.campaignType} collab={r.inf.collab} />
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import { collabOf } from "@/lib/collab-types"
 import { getShopifyConnection } from "@/lib/shopify-connection"
 import { openOrder, sealOrder } from "@/lib/shopify-orders"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
@@ -59,7 +60,7 @@ export async function createShopifyOrderForInfluencer(params: {
   }
 
   const productDetails = safeParse(brandInfluencer.product_details)
-  const campaignType = productDetails.campaignType as string | undefined
+  const collab = collabOf(productDetails)
   const coupon = brandInfluencer.attribution?.coupon ?? null
 
   const { shopDomain, accessToken } = connection
@@ -86,7 +87,9 @@ export async function createShopifyOrderForInfluencer(params: {
     let draftId = await findOpenDraftOrderIdByTag(shopDomain, accessToken, tag)
     if (!draftId) {
       let priceOverride: string | undefined
-      if (campaignType === "gifting" || campaignType === "gifting-content") {
+      // Seeding or Gifting with no Paid / Affiliate add-on: the product is free
+      // (the old "Gifting – No Obligation" and "Gifting with Content").
+      if (collab && collab.type !== "ugc" && !collab.paid && !collab.affiliate) {
         priceOverride = "0.00"
       } else if (coupon) {
         const discount = await getShopifyDiscountByCode(shopDomain, accessToken, coupon)

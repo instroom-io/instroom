@@ -8,6 +8,7 @@
 //   5. updatePaidCollab / updateCampaignType: same pattern
 
 import { deliverablesForDeal, isUgcDeal, type Deal, type DealInput } from "@/lib/deal-posts"
+import type { Collab } from "@/lib/collab-types"
 import { postsProgress } from "@/lib/post-tracker/completion"
 import { useCallback, useRef, useState } from "react"
 import {
@@ -80,7 +81,10 @@ export interface ClosedInfluencer {
   deadline: string | null
   notes: string
 
+  /** Seeding / Gifting / UGC (lib/collab-types); old values are mapped by the route. */
   campaignType: string | null
+  /** Type + Paid / Affiliate add-ons. */
+  collab: Collab | null
 
   productDetails: string | null
   /** Platforms + posts required by format (INS-036); null on older deals. */

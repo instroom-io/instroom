@@ -49,11 +49,6 @@ export function sumDeliverableMetric(
 export const MAX_DELIVERABLES = 10
 const MAX_NAME_LENGTH = 200
 
-/** Collaboration types whose deliverables are defined on the hand-over. */
-export const DELIVERABLE_COLLAB_TYPES = new Set([
-  "gifting", "gifting-content", "paid", "paid-affiliate", "ugc-paid", "tiktok-shop-paid",
-  "ambassador",
-])
 
 /** Same blank shape the closed PATCH route's placeholder deliverable uses. */
 export function blankDeliverable(id: number, name = ""): CampaignDeliverable {
@@ -112,9 +107,12 @@ export function deliverablePostUrl(d: CampaignDeliverable, index: number, legacy
   return index === 0 ? (legacyPostUrl ?? "").trim() : ""
 }
 
-/** Plain UGC: a Drive link counts as delivered. */
-export const isUgcOnly = (campaignType: unknown) => campaignType === "ugc"
-export const isNoPostRequired = (campaignType: unknown) => campaignType === "gifting"
+// These take the collaboration TYPE (lib/collab-types: seeding / gifting /
+// ugc), never a raw stored campaignType — the old "gifting" id meant Seeding.
+/** UGC: delivered content (a Drive link) counts, posted or not. */
+export const isUgcOnly = (collabType: unknown) => collabType === "ugc"
+/** Seeding: no post is owed. */
+export const isNoPostRequired = (collabType: unknown) => collabType === "seeding"
 
 export function getDeliverableProgress(paidCollab: unknown, legacyPostUrl?: string | null, driveLinkCounts = false) {
   const list = getDeliverables(paidCollab)

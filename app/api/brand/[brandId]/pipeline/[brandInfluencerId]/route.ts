@@ -29,6 +29,7 @@ import type { NotifType } from "@/emails/notification"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import { hasBrandCapability } from "@/lib/permissions"
 import { parseDeliverableNames, applyDeliverableNames } from "@/lib/deliverables"
+import { isCollabType, LEGACY_COLLAB, parseCollab, type Collab } from "@/lib/collab-types"
 import { dealNeedsPosts, deliverablesForDeal, parseDeal, type Deal } from "@/lib/deal-posts"
 import {
   derivePipelineStage,
@@ -54,12 +55,14 @@ export async function PATCH(
     const { brandId, brandInfluencerId } = await params
 
     const body = await req.json()
-    const { pipelineStatus, niReason, declineNotes, collaborationType, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
+    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
       pipelineStatus?: string
       niReason?: string
       /** Free-text explanation, sent only with an "Others" decline. */
       declineNotes?: string
       collaborationType?: string
+      /** Paid / Affiliate on top of the type (INS-038) — see lib/collab-types. */
+      addons?: { paid?: unknown; affiliate?: unknown }
       notes?: string
       /** Deliverable names chosen on the hand-over — see lib/deliverables. */
       campaignDeliverables?: unknown
@@ -92,9 +95,18 @@ export async function PATCH(
     if (deliverableNames === null) {
       return NextResponse.json({ error: "Invalid campaignDeliverables" }, { status: 400 })
     }
+    // Seeding / Gifting / UGC + add-ons. An old type id (11 types) is mapped.
+    let collab: Collab | undefined
+    if (collaborationType !== undefined) {
+      const parsed = isCollabType(collaborationType)
+        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate })
+        : LEGACY_COLLAB[collaborationType]
+      if (!parsed) return NextResponse.json({ error: "Invalid collaborationType" }, { status: 400 })
+      collab = parsed
+    }
     let deal: Deal | undefined
-    if (rawDeal !== undefined && collaborationType !== undefined) {
-      const parsed = parseDeal(rawDeal, dealNeedsPosts(collaborationType))
+    if (rawDeal !== undefined && collab) {
+      const parsed = parseDeal(rawDeal, dealNeedsPosts(collab.type))
       if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
       deal = parsed.deal
     }
@@ -208,9 +220,10 @@ export async function PATCH(
     if (collaborationType !== undefined) {
       let details: Record<string, unknown> = {}
       try { details = before?.product_details ? JSON.parse(before.product_details) : {} } catch { details = {} }
-      details.campaignType = collaborationType
+      details.collab = collab
+      details.campaignType = collab!.type
       // UGC grants usage rights by default.
-      if ((collaborationType === "ugc" || collaborationType === "ugc-paid") && !details.usageRights) {
+      if (collab!.type === "ugc" && !details.usageRights) {
         details.usageRights = "granted"
       }
       // Campaign deliverables live in the same blob, in the array Post Tracker
@@ -410,7 +423,7 @@ export async function PATCH(
 
     return NextResponse.json({
       success: true,
-      data: { ...updated, collabType: collaborationType },
+      data: { ...updated, collabType: collab?.type ?? collaborationType, ...(collab ? { collab } : {}) },
     })
 
   } catch (error: unknown) {

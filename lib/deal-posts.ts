@@ -51,10 +51,10 @@ export const MAX_DEAL_POSTS = 40
 const platformDef = (id: string) => DEAL_PLATFORMS.find((p) => p.id === id)
 export const isDealPlatform = (id: string): id is DealPlatformId => Boolean(platformDef(id))
 
-/** Seeding (Gifting – No Obligation): no post is owed, so no count is asked. */
-export const dealNeedsPosts = (campaignType: unknown) => campaignType !== "gifting"
-/** UGC types count content pieces, posted or not. */
-export const isUgcDeal = (campaignType: unknown) => campaignType === "ugc" || campaignType === "ugc-paid"
+/** Seeding: no post is owed, so no count is asked. Takes the collab type (lib/collab-types). */
+export const dealNeedsPosts = (collabType: unknown) => collabType !== "seeding"
+/** UGC counts content pieces, posted or not. */
+export const isUgcDeal = (collabType: unknown) => collabType === "ugc"
 
 /** Map a creator's profile platform ("Instagram", "tiktok", …) to a deal platform. */
 export function dealPlatformFor(profilePlatform: unknown): DealPlatformId | null {

@@ -8,6 +8,7 @@
 
 "use client"
 
+import { collabLabel } from "@/lib/collab-types"
 import { useState, useCallback, useMemo, useRef, Suspense, useEffect, memo, type CSSProperties } from "react"
 import { useSearchParams } from "next/navigation"
 import { useSession } from "next-auth/react"
@@ -276,7 +277,6 @@ const NEXT_STAGE: Record<ClosedColumn, ClosedColumn | null> = {
 
 // Collaboration types with a paid component — only these show the
 // "Paid collab details" tab. Gifting / Affiliate / UGC / TikTok Shop don't.
-const PAID_COLLAB_TYPES = new Set(["paid", "paid-affiliate", "ugc-paid", "tiktok-shop-paid"])
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function getAvatarColor(name: string) {
@@ -933,7 +933,7 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
             spacing, the pills keep their own styling, and it wraps rather than
             overflowing on a narrow column. */}
         <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-          <CampaignBadge type={inf.campaignType} />
+          <CampaignBadge type={inf.campaignType} collab={inf.collab} />
           {inf.closedStatus === "Delivered" && !inf.postedAt && (isNoPostRequired(inf.campaignType) ? (
             <span
               className="text-[10px] text-gray-600 bg-gray-100 rounded-full px-2 py-0.5 inline-block font-medium"
@@ -1111,7 +1111,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onCollabTypeChange, onDealChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -1125,7 +1125,6 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
    */
   onNotify: (msg: string, type?: "success" | "error") => void
   onStageSelect: (id: string, stage: StageView) => Promise<boolean>
-  onCollabTypeChange: (id: string, type: string) => Promise<boolean>
   /** "Edit deal" (INS-036). */
   onDealChange: (id: string, deal: DealInput) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
@@ -1170,9 +1169,9 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
     return () => clearTimeout(t)
   }, [focusPostUrl])
 
-  const campaignType = inf.campaignType ?? "gifting"
   const avgs = useMissingAverages(brandId, inf.id, inf.avgLikes, inf.avgComments, inf.avgViews)
-  const showPaidCollabTab = PAID_COLLAB_TYPES.has(campaignType)
+  // Payment only with the Paid add-on (INS-038).
+  const showPaidCollabTab = inf.collab?.paid === true
 
   // If the collab type changes (from Pipeline) while this tab is open and it's
   // no longer a paid type, fall back to Basic instead of showing an empty tab.
@@ -1296,7 +1295,9 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
 
   // ── Shopify push flow (self-contained — doesn't depend on the manual
   // Order tab fields above) ──────────────────────────────────────────────────
-  const isGifting = campaignType === "gifting" || campaignType === "gifting-content"
+  // Free product: Seeding or Gifting with no Paid / Affiliate add-on (the old
+  // "No Obligation" and "Gifting with Content"), as lib/shopify-create-order.
+  const isGifting = Boolean(inf.collab && inf.collab.type !== "ugc" && !inf.collab.paid && !inf.collab.affiliate)
   const savedShippingAddress = savedProductDetails?.shippingAddress || null
   const [shopifyConnected, setShopifyConnected] = useState(false)
   const [shopifyProducts, setShopifyProducts] = useState<any[]>([])
@@ -1423,10 +1424,6 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
   const handleStageChange = async (newStage: StageView) => {
     const ok = await onStageSelect(inf.id, newStage)
     if (ok) showToast(`Moved to ${newStage}`)
-  }
-  const handleCollabTypeChange = async (newType: string) => {
-    const ok = await onCollabTypeChange(inf.id, newType)
-    if (ok) showToast("Collaboration type updated")
   }
   const handleSavePost = async () => {
     setSavingPost(true)
@@ -1681,18 +1678,14 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onColla
               </select>
             </DrawerControl>
             <DrawerControl label="Collaboration Type">
-              <select
+              {/* Set once on the Pipeline's Deal Agreed pop-up (INS-038). */}
+              <div
                 className="csel"
-                value={campaignType}
-                onChange={(e) => handleCollabTypeChange(e.target.value)}
-                disabled={!canApproveInfluencers}
-                title={!canApproveInfluencers ? "Only Owners and Managers can update collaboration type" : "Inherited from Pipeline — change here if the collaboration changes"}
-                style={{ opacity: canApproveInfluencers ? undefined : 0.5, cursor: canApproveInfluencers ? undefined : "not-allowed" }}
+                style={{ display: "flex", alignItems: "center", cursor: "default" }}
+                title="Set on the Deal Agreed pop-up from what was agreed. The type doesn't change later."
               >
-                {CAMPAIGN_TYPES.map((ct) => (
-                  <option key={ct.value} value={ct.value}>{ct.label}</option>
-                ))}
-              </select>
+                {collabLabel(inf.collab)}
+              </div>
             </DrawerControl>
           </>}
           notice={inf.closedStatus === "No post" && (
@@ -2248,7 +2241,7 @@ function PostTrackerContent() {
   // feature for free-tier users. A cached answer resolves on mount instead.
   const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
 
-  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateCampaignType, updateDeal, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
+  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
 
   // Same approach and constant as the Pipeline board (kanban/kanban-board.tsx)
   // — see there for why it's measured rather than a flat vh, and why this
@@ -2695,16 +2688,6 @@ function PostTrackerContent() {
     return ok
   }, [updateOrderDetails])
 
-  const handleCollabTypeChange = useCallback(async (id: string, type: string): Promise<boolean> => {
-    if (!canApprove) {
-      showToast("Only Owners and Managers can update collaboration type")
-      return false
-    }
-    const ok = await updateCampaignType(id, type)
-    if (ok) { setSelectedInf(p=>p?.id===id?{...p,campaignType:type}:p); showToast("Collaboration type updated") }
-    else showToast("Failed to update collaboration type")
-    return ok
-  }, [updateCampaignType, canApprove])
 
   const handleDealChange = useCallback(async (id: string, deal: DealInput): Promise<boolean> => {
     if (!canApprove) {
@@ -2865,7 +2848,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onStageSelect={handleStageSelect} onCollabTypeChange={handleCollabTypeChange} onDealChange={handleDealChange}
+          onStageSelect={handleStageSelect} onDealChange={handleDealChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}
@@ -3264,7 +3247,7 @@ function PostTrackerContent() {
                     <td className="px-3 py-2">{inf.followers}</td>
                     <td className="px-3 py-2">{inf.engagementRate||"—"}</td>
                     <td className="px-3 py-2"><span className="px-2 py-1 rounded text-xs bg-gray-100 text-gray-700">{inf.niche||"—"}</span></td>
-                    <td className="px-3 py-2"><CampaignBadge type={inf.campaignType}/></td>
+                    <td className="px-3 py-2"><CampaignBadge type={inf.campaignType} collab={inf.collab}/></td>
                     <td className="px-3 py-2 align-middle">
                       <div className="flex items-center" onClick={e=>e.stopPropagation()}>
                         <StageDropdown

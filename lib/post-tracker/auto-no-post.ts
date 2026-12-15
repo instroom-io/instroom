@@ -3,6 +3,7 @@ import "server-only"
 // Delivered 10+ days with no post → No post, as a follow-up: only the column
 // changes (stage 7 and dates kept), so detection still moves it to Posted.
 
+import { collabTypeOf } from "@/lib/collab-types"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { logStageMove } from "@/lib/stage-history"
 import { getDeliverables, isNoPostRequired, isUgcOnly } from "@/lib/deliverables"
@@ -27,7 +28,7 @@ export function deliveredClockStart(deliveredAt: Date | null, details: Record<st
 
 function hasPostOnCard(postUrl: string | null, details: Record<string, unknown>): boolean {
   if ((postUrl ?? "").trim()) return true
-  const ugcOnly = isUgcOnly(details.campaignType as string | null | undefined)
+  const ugcOnly = isUgcOnly(collabTypeOf(details))
   if (ugcOnly && String(details.driveLink ?? "").trim()) return true
   return getDeliverables(details.paidCollab).some(
     (d) => Boolean((d.postUrl ?? "").trim()) || (ugcOnly && Boolean((d.driveLink ?? "").trim()))
@@ -59,7 +60,7 @@ export async function runAutoNoPost(now: Date = new Date()): Promise<AutoNoPostS
     const details = parseDetails(row.product_details)
     if (!details) return []
     if (postTrackerColumn(row.stage, details) !== "Delivered") return []
-    if (isNoPostRequired(details.campaignType)) return []
+    if (isNoPostRequired(collabTypeOf(details))) return []
     const start = deliveredClockStart(row.delivered_at, details)
     if (!start || start > cutoff) return []
     return [{ row, details, start }]
@@ -150,7 +151,7 @@ export async function runNoPostLost(now: Date = new Date()): Promise<NoPostLostS
     const details = parseDetails(row.product_details)
     if (!details || details.closedStatus !== "No post" || isNoPostLost(details)) return []
     // No post is owed, so it can't be a loss.
-    if (isNoPostRequired(details.campaignType)) return []
+    if (isNoPostRequired(collabTypeOf(details))) return []
     const start = noPostClockStart(details, row.delivered_at)
     if (!start) {
       summary.noClock++

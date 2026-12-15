@@ -1,5 +1,6 @@
 "use client"
 
+import { collabLabel, type Collab } from "@/lib/collab-types"
 import { useState, useEffect } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getCachedHistory, loadHistory, prefetchHistory } from "@/lib/activity-history"
@@ -14,7 +15,7 @@ import { AttributionTab } from "@/components/shared/attribution-tab"
 import { InfluencerStatsTab, prefetchStats } from "@/components/shared/influencer-stats-tab"
 import { useClosedData } from "@/hooks/useClosedData"
 import {
-  PAID_COLLAB_TYPES, ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
+  ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
 } from "@/components/pipeline/post-tracker-readonly-tabs"
 import { allowedTransitions, formatDealRate } from "@/lib/pipeline-transitions"
 import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
@@ -82,6 +83,8 @@ export interface Partner {
   /** Collaboration Type — same value persisted in product_details.campaignType,
    *  shared with the Pipeline board and Post Tracker so all three stay in sync. */
   collabType?: string
+  /** Type + Paid / Affiliate add-ons (lib/collab-types). */
+  collab?: Collab | null
   /** Basic tab's free-text notes — BrandInfluencer.notes. */
   notes?: string
 }
@@ -159,6 +162,7 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
     case "posttracker.auto_no_post":
     case "posttracker.no_post_lost":
     case "posttracker.deal_changed":
+    case "influencer.collab_type_migrated":
     case "influencer.identity_changed":
       // Completed early (INS-037) carries why, e.g. "Accepted with 2 of 3: …".
       return `${details.from} → ${details.to}${details.reason ? ` · ${details.reason}` : ""}`
@@ -307,35 +311,6 @@ export function LastEditedBy({ brandId, biId }: { brandId?: string; biId?: strin
   )
 }
 
-// ─── Collaboration Types (from DTC "Final clean list") ────────────────────────
-const COLLAB_TYPES = [
-  { value: "Gifting – No Obligation", implied: "Product sent, no payment, no commission" },
-  { value: "Gifting with Content",    implied: "Product sent, no payment, no commission, content expected" },
-  { value: "Paid",               implied: "Product sent + flat fee" },
-  { value: "Affiliate – Commission Link", implied: "Product sent + commission link" },
-  { value: "Affiliate – Discount Code",   implied: "Product sent + discount code" },
-  { value: "UGC",                implied: "Product sent, brand owns content, no post required" },
-  { value: "TikTok Shop",        implied: "Product sent + in-app shop tagging + commission" },
-  { value: "Paid + Affiliate",   implied: "Product sent + flat fee + commission" },
-  { value: "UGC + Paid",         implied: "Product sent + flat fee + brand owns content" },
-  { value: "TikTok Shop + Paid", implied: "TikTok Shop + flat fee on top" },
-  { value: "Ambassador",         implied: "Product sent + multiple content" },
-]
-
-// The Pipeline board (and the persisted DB value) use short kebab-case ids
-// ("gifting", "tiktok-shop", ...) while this sidebar shows the nicer Title
-// Case label. Map between them at the read/write boundary so both surfaces
-// stay in sync against the same underlying value.
-const KANBAN_ID_TO_LABEL: Record<string, string> = {
-  "gifting": "Gifting – No Obligation", "gifting-content": "Gifting with Content", "paid": "Paid", "affiliate": "Affiliate – Commission Link", "affiliate-discount": "Affiliate – Discount Code", "ugc": "UGC",
-  "tiktok-shop": "TikTok Shop", "paid-affiliate": "Paid + Affiliate",
-  "ugc-paid": "UGC + Paid", "tiktok-shop-paid": "TikTok Shop + Paid",
-  "ambassador": "Ambassador",
-}
-const LABEL_TO_KANBAN_ID: Record<string, string> = Object.fromEntries(
-  Object.entries(KANBAN_ID_TO_LABEL).map(([id, label]) => [label, id])
-)
-
 // ─── NI Modal ────────────────────────────────────────────────────────────────
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function autoTier(rev: number) { return rev >= 10001 ? "Gold" : rev >= 2001 ? "Silver" : "Bronze" }
@@ -357,7 +332,6 @@ export default function InfluencerProfileSidebar({
   allPartners,
   onClose,
   onPipelineStatusChange,
-  onCollabTypeChange,
 }: {
   partner:                  Partner
   campaigns:                Campaign[]
@@ -365,7 +339,6 @@ export default function InfluencerProfileSidebar({
   onClose:                  () => void
   onPipelineStatusChange?:  (biId: string, newStatus: string, niReason?: string, declineNotes?: string) => void
   /** Optional: called when collab type is changed, so parent can persist the value */
-  onCollabTypeChange?:      (biId: string, newType: string) => void
 }) {
   const [profileTab,     setProfileTab]     = useState(0)
   // Load the Stats tab in the background as the drawer opens, so it is ready
@@ -375,9 +348,6 @@ export default function InfluencerProfileSidebar({
   // Collaboration type — initialized from the real persisted value (shared
   // with Pipeline + Post Tracker via product_details.campaignType) instead of
   // always resetting to "Gifting" regardless of what's actually saved.
-  const [collabType,     setCollabType]     = useState(
-    KANBAN_ID_TO_LABEL[partner.collabType ?? ""] ?? partner.collabType ?? "Gifting – No Obligation"
-  )
   const [showNIModal,    setShowNIModal]    = useState(false)
   const [prevStatus,     setPrevStatus]     = useState(partner.commSt || "For Outreach")
   const [showEmailModal, setShowEmailModal] = useState(false)
@@ -439,26 +409,18 @@ export default function InfluencerProfileSidebar({
   const tabDisabledReason = (idx: number): string | null => {
     if (idx !== 1 && idx !== 3 && idx !== 5) return null
     if (!inPostTracker) return "Available once this influencer is in Post Tracker"
-    if (idx === 5 && !PAID_COLLAB_TYPES.has(LABEL_TO_KANBAN_ID[collabType] ?? collabType)) return "Only for paid collaborations"
+    if (idx === 5 && !partner.collab?.paid) return "Only for paid collaborations"
     return null
   }
   // Hidden (not greyed) for non-paid types, as in Post Tracker.
   const drawerTabs: DrawerTab[] = TABS.map((label, id) => ({
     id, label,
     disabledReason: tabDisabledReason(id),
-    hidden: id === 5 && !PAID_COLLAB_TYPES.has(LABEL_TO_KANBAN_ID[collabType] ?? collabType),
+    hidden: id === 5 && !partner.collab?.paid,
   }))
   // Falls back to Basic if the open tab becomes unavailable (e.g. another influencer).
   const activeTab = resolveActiveTab(drawerTabs, profileTab)
 
-
-  // ── Collab type change handler ────────────────────────────────────────────
-  const handleCollabTypeChange = (newType: string) => {
-    setCollabType(newType)
-    if (onCollabTypeChange && partner.brandInfluencerId) {
-      onCollabTypeChange(partner.brandInfluencerId, LABEL_TO_KANBAN_ID[newType] ?? newType)
-    }
-  }
 
   // ── Pipeline dropdown change handler ─────────────────────────────────────
   const handlePipelineChange = (newStatus: string) => {
@@ -547,15 +509,14 @@ export default function InfluencerProfileSidebar({
                 Deal Agreed asks for it. Before that there's nothing to choose. */}
             {(pipelineStatus === "Deal Agreed" || pipelineStatus === "For Order Creation") && (
             <DrawerControl label="Collaboration Type">
-              <select
+              {/* Set once on the Deal Agreed pop-up (INS-038). */}
+              <div
                 className="csel"
-                value={collabType}
-                onChange={(e) => handleCollabTypeChange(e.target.value)}
+                style={{ display: "flex", alignItems: "center", cursor: "default" }}
+                title="Set on the Deal Agreed pop-up from what was agreed. The type doesn't change later."
               >
-                {COLLAB_TYPES.map((ct) => (
-                  <option key={ct.value} value={ct.value}>{ct.value}</option>
-                ))}
-              </select>
+                {collabLabel(partner.collab ?? null)}
+              </div>
             </DrawerControl>
             )}
           </>}
