@@ -54,7 +54,7 @@ export function DashboardPrefetcher() {
       try {
         const data = await fetchCached<BrandsMe>(BRANDS_ME_KEY, async () => {
           const res = await fetch(BRANDS_ME_KEY)
-          if (!res.ok) throw new Error(`Failed to fetch brands (${res.status})`)
+          if (!res.ok) throw new Error(`Failed to fetch workspaces (${res.status})`)
           return (await res.json()) as BrandsMe
         })
         return data?.defaultBrandId ?? data?.brands?.[0]?.id ?? null

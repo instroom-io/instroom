@@ -14,7 +14,7 @@ function PostDetectionSettings() {
   if (!brandId) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-muted-foreground">Please select a brand to set up post detection.</p>
+        <p className="text-sm text-muted-foreground">Please select a workspace to set up post detection.</p>
       </div>
     )
   }
@@ -24,7 +24,7 @@ function PostDetectionSettings() {
       <div className="mb-6">
         <h1 className="text-lg font-semibold text-foreground">Post Detection</h1>
         <p className="text-xs text-muted-foreground">
-          Find your creators&apos; posts automatically and move them to Posted. Applies to every creator of this brand.
+          Find your creators&apos; posts automatically and move them to Posted. Applies to every creator of this workspace.
         </p>
       </div>
       <AutoPostDetectionCard brandId={brandId} />

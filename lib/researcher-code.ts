@@ -38,7 +38,7 @@ export async function researcherCodeTaken(
   return Boolean(member || invite)
 }
 
-export const RESEARCHER_CODE_TAKEN = "Another team member in this brand already uses this code."
+export const RESEARCHER_CODE_TAKEN = "Another team member in this workspace already uses this code."
 
 export async function addedByUserId(brandId: string, brandInfluencerId: string) {
   const log = await prisma.activityLog.findFirst({

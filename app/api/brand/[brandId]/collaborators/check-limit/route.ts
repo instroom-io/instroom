@@ -23,7 +23,7 @@ export async function GET(
 
     if (!brand || brand.owner_id !== session.user.id) {
       return NextResponse.json(
-        { error: "Brand not found or you don't have permission" },
+        { error: "Workspace not found or you don't have permission" },
         { status: 403 }
       )
     }

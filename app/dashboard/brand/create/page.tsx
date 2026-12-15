@@ -239,7 +239,7 @@ export default function CreateBrandPage() {
       })
       const data = await response.json()
       if (!response.ok) {
-        setError(data.error || "Failed to create brand")
+        setError(data.error || "Failed to create workspace")
         setLoading(false)
         return
       }
@@ -334,7 +334,7 @@ export default function CreateBrandPage() {
               </div>
               <div className="text-xl font-bold text-gray-900 mb-1 leading-snug">Set up your workspace</div>
               <p className="text-[13px] text-gray-400 mb-5 leading-relaxed">
-                Tell us about your brand so we can configure your workspace correctly.
+                Tell us about this workspace so we can set it up correctly.
               </p>
 
               {error && (
@@ -346,7 +346,7 @@ export default function CreateBrandPage() {
 
               <div className="mb-4">
                 <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                  Brand name <span className="text-[#1FAE5B]">*</span>
+                  Workspace name <span className="text-[#1FAE5B]">*</span>
                 </div>
                 <Input
                   name="name"
@@ -361,7 +361,7 @@ export default function CreateBrandPage() {
                   disabled={loading}
                 />
                 {nameError && (
-                  <p className="text-[11px] text-[#E24B4A] mt-1">Brand name is required.</p>
+                  <p className="text-[11px] text-[#E24B4A] mt-1">Workspace name is required.</p>
                 )}
               </div>
 

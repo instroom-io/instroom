@@ -250,7 +250,7 @@ export default function BillingPage() {
     const brandsUnlimited = maxBrands === null || maxBrands > 100
 
     return [
-      { label: "Brands", used: brandCount, max: brandsUnlimited ? null : maxBrands },
+      { label: "Workspaces", used: brandCount, max: brandsUnlimited ? null : maxBrands },
       // Team members are unlimited on every plan.
       { label: "Team members", used: seatCount, max: null },
     ]

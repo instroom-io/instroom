@@ -72,7 +72,7 @@ export const SCENES: TourScene[] = [
     steps: [
       {
         target: "wizard-brand-name",
-        title: "Start with your brand name",
+        title: "Start with your workspace name",
         body: "This is how your workspace shows up everywhere in Instroom, so make it recognizable.",
         placement: "right",
         matchesRoute: isWizardRoute,
@@ -142,8 +142,8 @@ export const SCENES: TourScene[] = [
       },
       {
         target: "brand-selector",
-        title: "Switch brands anytime",
-        body: "Managing more than one brand? Switch between them here — everything else on this page updates with it.",
+        title: "Switch workspaces anytime",
+        body: "Managing more than one workspace? Switch between them here — everything else on this page updates with it.",
         placement: "bottom",
         matchesRoute: isDashboardRoute,
       },

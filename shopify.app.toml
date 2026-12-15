@@ -19,6 +19,10 @@ api_version = "2026-07"
 topics = [ "app/uninstalled" ]
 uri = "https://instroom.io/api/webhooks/shopify/app-uninstalled"
 
+[[webhooks.subscriptions]]
+topics = [ "app_subscriptions/update" ]
+uri = "https://instroom.io/api/webhooks/shopify/app-subscriptions-update"
+
 # Order webhooks are added per store on link.
 [[webhooks.subscriptions]]
 compliance_topics = [ "customers/data_request" ]

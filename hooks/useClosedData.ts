@@ -574,7 +574,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
         notes?: string
       }
     ): Promise<UpdateColumnResult> => {
-      if (!brandId) return { ok: false, error: "No brand selected" }
+      if (!brandId) return { ok: false, error: "No workspace selected" }
 
       // Claim this row's newest write and open the write window BEFORE the
       // optimistic change — see the note in usePipelineData.updateStatus.
@@ -663,7 +663,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
   // Same write pattern as updatePaidCollab below.
   const markCompleted = useCallback(
     async (id: string, completed: boolean, reason?: string): Promise<UpdateColumnResult> => {
-      if (!brandId) return { ok: false, error: "No brand selected" }
+      if (!brandId) return { ok: false, error: "No workspace selected" }
 
       const writeSeq = cacheKey ? beginRowWrite(cacheKey, id) : 0
       beginWrite()
@@ -1099,7 +1099,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
       fields: PostDetailsFields,
       options?: { markPosted?: boolean }
     ): Promise<UpdateColumnResult> => {
-      if (!brandId) return { ok: false, error: "No brand selected" }
+      if (!brandId) return { ok: false, error: "No workspace selected" }
 
       // Claim this row's newest write and open the write window BEFORE the
       // optimistic change — see the note in usePipelineData.updateStatus.
@@ -1222,7 +1222,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
   const refreshPostMetrics = useCallback(
     async (id: string): Promise<PostMetricsResult> => {
       const none = { likes: null, comments: null, views: null }
-      if (!brandId) return { ok: false, ...none, error: "No brand selected" }
+      if (!brandId) return { ok: false, ...none, error: "No workspace selected" }
       try {
         const res = await fetch("/api/post-tracker/metrics", {
           method: "POST",

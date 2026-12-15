@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
         select: { influencer: { select: { handle: true, platform: true } } },
       })
       if (!row?.influencer) {
-        return NextResponse.json({ error: "Influencer not found for this brand" }, { status: 404 })
+        return NextResponse.json({ error: "Influencer not found for this workspace" }, { status: 404 })
       }
       scope = {
         platform: (row.influencer.platform ?? "").trim().toLowerCase(),
@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
     }
     if (!addon.detectionEnabled) {
       return NextResponse.json(
-        { error: "Automatic Post Detection is switched off for this brand. Turn it on to run a check." },
+        { error: "Automatic Post Detection is switched off for this workspace. Turn it on to run a check." },
         { status: 409 }
       )
     }

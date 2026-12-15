@@ -32,7 +32,7 @@ export function getPlanFeatures(plan: any): ReactNode[] {
     return [
       "Everything in Solo, plus:",
       <><strong>{plan.max_influencers}</strong> new influencers / month</>,
-      <><strong>{plan.included_brands}</strong> workspaces <span className="muted">(add more anytime)</span></>,
+      <><strong>{plan.included_brands}</strong> workspaces</>, // INS-056 old: (add more anytime)
       "Priority support",
     ]
   }

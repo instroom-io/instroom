@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     })
 
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
     }
 
     if (body?.id === GOAFFPRO_KEY) {

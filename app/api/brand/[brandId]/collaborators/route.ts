@@ -40,14 +40,14 @@ export async function GET(
 
     if (!brand) {
       return NextResponse.json(
-        { error: "Brand not found" },
+        { error: "Workspace not found" },
         { status: 404 }
       )
     }
 
     if (brand.owner_id !== session.user.id && !isMember) {
       return NextResponse.json(
-        { error: "Brand not found or unauthorized" },
+        { error: "Workspace not found or unauthorized" },
         { status: 403 }
       )
     }

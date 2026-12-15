@@ -205,10 +205,10 @@ function BrandingContent() {
                 <circle cx="8" cy="8" r="6" />
                 <circle cx="8" cy="8" r="2" />
               </svg>
-              <p className="text-sm font-semibold text-foreground">No Brand Selected</p>
+              <p className="text-sm font-semibold text-foreground">No Workspace Selected</p>
             </div>
             <p className="text-xs text-muted-foreground">
-              Please select a brand to customize branding.
+              Please select a workspace to customize branding.
             </p>
           </CardContent>
         </Card>

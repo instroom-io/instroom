@@ -230,7 +230,7 @@ export function useInfluencerData(brandId: string | null): UseInfluencerDataRetu
     rows,
     customColumns,
     isLoading,
-    error: brandId ? error : "No brand selected",
+    error: brandId ? error : "No workspace selected",
     /**
      * True only once a read has failed AND no automatic retry is still coming.
      *

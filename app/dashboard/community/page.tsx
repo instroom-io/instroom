@@ -65,9 +65,9 @@ function CommunityContent() {
             </svg>
           </div>
           <div className="flex flex-col gap-1.5">
-            <h2 className="text-base font-semibold text-gray-900">No brand selected</h2>
+            <h2 className="text-base font-semibold text-gray-900">No workspace selected</h2>
             <p className="text-sm text-gray-500 leading-relaxed">
-              Choose a brand from the dropdown above to open its community.
+              Choose a workspace from the dropdown above to open its community.
             </p>
           </div>
         </div>

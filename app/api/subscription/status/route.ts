@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       const brand = await withDbRetry(() => prisma.brand.findUnique({ where: { id: brandId } }))
 
       if (!brand) {
-        return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+        return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
       }
 
       const isOwner = brand.owner_id === session.user.id

@@ -48,7 +48,7 @@ export async function createShopifyOrderForInfluencer(params: {
 
   const connection = await getShopifyConnection(brandId)
   if (!connection) {
-    throw new Error("Shopify is not connected for this brand")
+    throw new Error("Shopify is not connected for this workspace")
   }
 
   const brandInfluencer = await prisma.brandInfluencer.findFirst({

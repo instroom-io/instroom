@@ -62,7 +62,7 @@ export async function GET(req: Request) {
         currentExtraBrands: extraBrands,
         pricePerBrand: pricePerBrandNum,
         message: canBuyMore
-          ? `You've exceeded your ${includedBrands} included brands. Would you like to purchase extra brands?`
+          ? `You've exceeded your ${includedBrands} included workspaces. Would you like to purchase extra workspaces?`
           : undefined,
       })
     }
@@ -86,13 +86,13 @@ export async function GET(req: Request) {
       message: allowed
         ? undefined
         : canBuyMore
-          ? "You've reached your brand limit. Would you like to purchase extra brands?"
-          : "You've reached your brand limit. Unable to purchase more brands for your plan.",
+          ? "You've reached your workspace limit. Would you like to purchase extra workspaces?"
+          : `You've reached your workspace limit (${maxBrands}).`,
     })
   } catch (error) {
     if (isDatabaseCapacityError(error)) return databaseCapacityResponse()
     return NextResponse.json(
-      { error: "Failed to check brand limit" },
+      { error: "Failed to check workspace limit" },
       { status: 500 }
     )
   }
