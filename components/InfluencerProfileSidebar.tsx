@@ -159,7 +159,8 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
     case "posttracker.auto_no_post":
     case "posttracker.no_post_lost":
     case "influencer.identity_changed":
-      return `${details.from} → ${details.to}`
+      // Completed early (INS-037) carries why, e.g. "Accepted with 2 of 3: …".
+      return `${details.from} → ${details.to}${details.reason ? ` · ${details.reason}` : ""}`
     case "outreach.auto_followup_sent":
       return `Follow-up ${details.step ?? ""} to ${details.to}`
     case "outreach.auto_sent":

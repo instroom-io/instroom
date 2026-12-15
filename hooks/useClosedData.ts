@@ -149,6 +149,8 @@ export interface UpdateColumnResult {
   terminal?: boolean
   /** True when a reset was attempted without permission. */
   forbidden?: boolean
+  /** Completed refused: not every required post is delivered (INS-037). */
+  reasonRequired?: boolean
   error?: string
 }
 
@@ -215,7 +217,8 @@ interface UseClosedDataReturn {
   /** `agreedRate`: null clears. */
   updatePaidCollab: (id: string, paidCollabData: PaidCollabData, agreedRate?: number | null) => Promise<boolean>
   /** "Mark as completed" on a Posted row — moves it to the Completed column. */
-  markCompleted: (id: string, completed: boolean) => Promise<UpdateColumnResult>
+  /** `reason` marks Completed early, with fewer posts than owed (owners/managers). */
+  markCompleted: (id: string, completed: boolean, reason?: string) => Promise<UpdateColumnResult>
   updateCampaignType: (id: string, campaignType: string) => Promise<boolean>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
@@ -641,7 +644,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
   // ── Mark Completed (optimistic) ───────────────────────────────────────────
   // Same write pattern as updatePaidCollab below.
   const markCompleted = useCallback(
-    async (id: string, completed: boolean): Promise<UpdateColumnResult> => {
+    async (id: string, completed: boolean, reason?: string): Promise<UpdateColumnResult> => {
       if (!brandId) return { ok: false, error: "No brand selected" }
 
       const writeSeq = cacheKey ? beginRowWrite(cacheKey, id) : 0
@@ -665,12 +668,16 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
         const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
           method:  "PATCH",
           headers: { "Content-Type": "application/json" },
-          body:    JSON.stringify({ completed }),
+          body:    JSON.stringify(reason ? { completed, completedReason: reason } : { completed }),
         })
         if (!res.ok) {
           rollback()
           const body = await res.json().catch(() => ({}))
-          return { ok: false, error: mutationErrorMessage(res, body, "Failed to mark as completed") }
+          return {
+            ok: false,
+            reasonRequired: body?.reasonRequired === true,
+            error: mutationErrorMessage(res, body, "Failed to mark as completed"),
+          }
         }
         invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
         return { ok: true }

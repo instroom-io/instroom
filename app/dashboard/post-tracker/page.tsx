@@ -22,6 +22,7 @@ import {
   IconLayoutKanban, IconList, IconFilter, IconLocation,
   IconLayoutList, IconLink, IconArrowRight, IconAlertTriangle, IconCircleCheck,
 } from "@tabler/icons-react"
+import { completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
@@ -282,6 +283,68 @@ function getAvatarColor(name: string) {
 // Shown when the server refuses a move away from Posted (HTTP 409). Confirming
 // re-issues the same move with resetWorkflow, which the API only honours for
 // brand owners and managers.
+// Completed before every required post is in (INS-037): blocked, with the
+// count. Owners and managers may still complete it with a reason, e.g. the
+// brand accepted 2 of 3; History records the reason.
+function CompleteEarlyDialog({ influencerName, message, onConfirm, onCancel }: {
+  influencerName: string
+  message: string
+  onConfirm: (reason: string) => void
+  onCancel: () => void
+}) {
+  const [reason, setReason] = useState("")
+  return (
+    <div className="fixed inset-0 z-[500] flex items-center justify-center bg-black/50 p-4" onClick={onCancel}>
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="complete-early-title"
+        className="bg-white rounded-2xl shadow-2xl w-[440px] max-w-full overflow-hidden"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-3 px-6 pt-6 pb-4">
+          <div className="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center flex-shrink-0">
+            <IconAlertTriangle size={20} className="text-amber-600"/>
+          </div>
+          <div className="flex-1">
+            <h2 id="complete-early-title" className="text-base font-semibold text-gray-900">Not all posts delivered yet</h2>
+            <p className="text-sm text-gray-600 mt-2 leading-relaxed">
+              <span className="font-medium text-gray-900">{influencerName}</span>: {message}
+            </p>
+            <p className="text-sm text-gray-600 mt-3 leading-relaxed">
+              If the brand accepted fewer posts, you can complete it now. Say why; it&apos;s saved in History.
+            </p>
+            <textarea
+              autoFocus
+              value={reason}
+              onChange={e => setReason(e.target.value)}
+              maxLength={300}
+              rows={2}
+              placeholder="e.g. Brand accepted 2 of 3 posts"
+              className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[#1FAE5B]"
+            />
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2 px-6 py-4 bg-gray-50 border-t border-gray-100">
+          <button
+            onClick={onCancel}
+            className="px-4 py-1.5 text-sm font-medium text-gray-600 rounded-lg border border-gray-200 hover:bg-gray-100 transition focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-1"
+          >
+            Keep in Posted
+          </button>
+          <button
+            disabled={!reason.trim()}
+            onClick={() => onConfirm(reason.trim())}
+            className="px-4 py-1.5 text-sm font-medium bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-amber-600 focus:ring-offset-1"
+          >
+            Complete anyway
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function ResetWorkflowDialog({ influencerName, target, onConfirm, onCancel }: {
   influencerName: string
   target: ClosedColumn
@@ -712,9 +775,6 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
   // one has a post link, then "Completed". Rows without deliverables keep the
   // original "Content live" pill.
   const progress = getDeliverableProgress(inf.paidCollabData, inf.postUrl, isUgcOnly(inf.campaignType))
-  // Every deliverable linked (or, without deliverables, a Post URL) — same rule
-  // the PATCH route enforces for "completed".
-  const canComplete = progress.total > 0 ? progress.complete : hasPostUrl(inf) || hasUgcContent(inf)
   const showComplete = inf.closedStatus === "Posted" && !inf.completed
 
   return (
@@ -815,20 +875,22 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
           (advance, Issues, No post) and at a 240px column width three
           truncated labels are unreadable. They wrap to a second line instead,
           each staying wide enough to read. */}
-      {/* Posted → Completed is an explicit step, offered once every
-          deliverable has its post link. */}
+      {/* Posted → Completed happens automatically once every required post is
+          delivered (INS-037). This button is for a card that isn't there yet:
+          it shows how many posts are missing, and owners/managers can
+          complete it early with a reason. */}
       {showComplete && (
         <div className="flex flex-wrap gap-1.5 mt-2 pt-1.5 border-t border-gray-100">
           <StageActionButton
             destination="Completed"
             label="Mark as completed"
             tone="forward"
-            disabled={!canApproveInfluencers || !canComplete}
-            disabledReason={!canApproveInfluencers
-              ? "Only Owners and Managers can update post status"
-              : "Add a post link for every deliverable first"}
+            disabled={!canApproveInfluencers}
+            disabledReason="Only Owners and Managers can update post status"
             icon={<IconCircleCheck size={11} className="flex-shrink-0"/>}
-            onClick={e => { e.stopPropagation(); if (!canApproveInfluencers || !canComplete) return; onComplete(inf.id) }}
+            // Not every post in yet: the handler shows "N of M posts delivered"
+            // and only completes with a reason (INS-037).
+            onClick={e => { e.stopPropagation(); if (!canApproveInfluencers) return; onComplete(inf.id) }}
           />
         </div>
       )}
@@ -2131,6 +2193,8 @@ function PostTrackerContent() {
   // Move refused because the row is already Posted (terminal). Holds the
   // intended target so the reset can be confirmed and then re-applied.
   const [resetBlocked, setResetBlocked] = useState<{ inf: ClosedInfluencer; target: ClosedColumn; issueNote?: string } | null>(null)
+  // "N of M posts delivered" block with the reason override (INS-037).
+  const [completeEarly, setCompleteEarly] = useState<{ inf: ClosedInfluencer; message: string } | null>(null)
   // Move(s) into Issues waiting on the required note (single row or bulk).
   const [issuePending, setIssuePending] = useState<{ targets: ClosedInfluencer[]; resetWorkflow?: boolean; bulk?: boolean } | null>(null)
   // Set when the drawer is opened from the warning's "Go to Post Details"
@@ -2200,21 +2264,45 @@ function PostTrackerContent() {
       return
     }
     const inf = data.find(d=>d.id===id)
+    // Same rule as the server: open the dialog straight away rather than
+    // flashing the card into Completed and back.
+    if (inf) {
+      const progress = postsProgress(inf.paidCollabData, inf.postUrl, isUgcOnly(inf.campaignType), inf.driveLink)
+      if (inf.closedStatus === "Posted" && !progress.complete) {
+        setCompleteEarly({ inf, message: completionBlockedMessage(progress) })
+        return
+      }
+    }
     const res = await markCompleted(id, true)
     if (res.ok) {
       showToast(`${inf?.influencer} marked as completed`)
       setSelectedInf(p => p?.id===id ? {...p, completed: true} : p)
+    } else if (res.reasonRequired && inf) {
+      // Not every required post is in (INS-037): explain, and let an
+      // owner/manager complete it anyway with a reason.
+      setCompleteEarly({ inf, message: res.error || "Not every required post is delivered yet." })
     } else {
       showToast(res.error || "Failed to mark as completed", "error")
     }
   }, [data, markCompleted, canApprove])
+
+  const confirmCompleteEarly = useCallback(async (inf: ClosedInfluencer, reason: string) => {
+    setCompleteEarly(null)
+    const res = await markCompleted(inf.id, true, reason)
+    if (res.ok) {
+      showToast(`${inf.influencer} marked as completed`)
+      setSelectedInf(p => p?.id===inf.id ? {...p, completed: true} : p)
+    } else {
+      showToast(res.error || "Failed to mark as completed", "error")
+    }
+  }, [markCompleted])
 
   const handleStageSelect = useCallback(async (id: string, stage: StageView): Promise<boolean> => {
     const inf = data.find(d=>d.id===id)
     if (!inf || stage === stageView(inf)) return false
     if (stage === "Completed") {
       if (inf.closedStatus !== "Posted") {
-        showToast("Only a Posted creator with a post link for every deliverable can be completed", "error")
+        showToast("Only a Posted creator can be completed. It moves there after the last post.", "error")
         return false
       }
       await handleComplete(id)
@@ -2613,6 +2701,15 @@ function PostTrackerContent() {
             else void handleMove(pending.targets[0].id, "Issues", { resetWorkflow: pending.resetWorkflow, issueNote: note })
           }}
           onCancel={()=>setIssuePending(null)}
+        />
+      )}
+
+      {completeEarly&&(
+        <CompleteEarlyDialog
+          influencerName={completeEarly.inf.influencer}
+          message={completeEarly.message}
+          onConfirm={(reason)=>void confirmCompleteEarly(completeEarly.inf, reason)}
+          onCancel={()=>setCompleteEarly(null)}
         />
       )}
 
