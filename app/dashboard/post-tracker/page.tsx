@@ -51,7 +51,7 @@ import { BoardSkeleton } from "@/components/shared/skeletons"
 import { StageDropdown, type StageOption } from "@/components/shared/stage-dropdown"
 import { StageActionButton } from "@/components/shared/stage-action-button"
 import { InfoTooltip } from "@/components/shared/anchored-tooltip"
-import AutoPostDetectionCard from "./AutoPostDetection"
+import AutoPostDetectionCard, { DetectionNothingToWatchBanner } from "./AutoPostDetection"
 import { CAMPAIGN_TYPES, CampaignBadge } from "./campaign-types"
 import { readDroppedPostUrl, type DetectedPost } from "./DetectedPostsList"
 import { fetchCached } from "@/lib/data-cache"
@@ -2760,6 +2760,8 @@ function PostTrackerContent() {
   </button>
 </div>
       </div>
+
+      {brandId && <DetectionNothingToWatchBanner brandId={brandId} />}
 
       {/* ── KANBAN ── */}
       {view==="Board"&&(
