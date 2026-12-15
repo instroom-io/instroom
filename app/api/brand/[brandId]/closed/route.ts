@@ -1,6 +1,8 @@
 // app/api/brand/[brandId]/closed/route.ts
 // FIXED: removed NOT clause that conflicted with OR and blocked for_order_creation records
 
+import { collabOf } from "@/lib/collab-types"
+import { readDeal } from "@/lib/deal-posts"
 import { NextRequest, NextResponse } from "next/server"
 import { noPostClockStart } from "@/lib/post-tracker/no-post"
 import { getServerSession } from "next-auth/next"
@@ -287,13 +289,18 @@ export async function GET(
         deadline:        row.deadline?.toISOString()     || null,
         notes:           row.notes                       || "",
 
-        campaignType:    productDetails.campaignType     || null,
+        // The new type (INS-038); old values are mapped on read.
+        campaignType:    collabOf(productDetails)?.type ?? null,
+        collab:          collabOf(productDetails),
         productDetails:  row.product_details,
+        deal:            readDeal(productDetails),
 
         shippedAt:       row.shipped_at?.toISOString()   || null,
         deliveredAt:     row.delivered_at?.toISOString() || null,
         trackingNumber:  productDetails.trackingNumber   || null,
         usageRights:     productDetails.usageRights      || null,
+        usageRightsPeriod: typeof productDetails.usageRightsPeriod === "string" ? productDetails.usageRightsPeriod : "",
+        contentReceivedAt: typeof productDetails.contentReceivedAt === "string" ? productDetails.contentReceivedAt : null,
         driveLink:       productDetails.driveLink        || null,
 
         postUrl:         row.post_url,

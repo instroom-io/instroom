@@ -27,6 +27,9 @@ export interface CampaignDeliverable {
   driveLink?: string
   /** Unset falls back to the influencer-level value. */
   usageRights?: string
+  /** The deal slot this post fills (lib/deal-posts), e.g. instagram + story. */
+  platform?: string
+  format?: string
 }
 
 /** Sum one metric across deliverables; null when no deliverable has it. */
@@ -46,11 +49,6 @@ export function sumDeliverableMetric(
 export const MAX_DELIVERABLES = 10
 const MAX_NAME_LENGTH = 200
 
-/** Collaboration types whose deliverables are defined on the hand-over. */
-export const DELIVERABLE_COLLAB_TYPES = new Set([
-  "gifting", "gifting-content", "paid", "paid-affiliate", "ugc-paid", "tiktok-shop-paid",
-  "ambassador",
-])
 
 /** Same blank shape the closed PATCH route's placeholder deliverable uses. */
 export function blankDeliverable(id: number, name = ""): CampaignDeliverable {
@@ -109,9 +107,12 @@ export function deliverablePostUrl(d: CampaignDeliverable, index: number, legacy
   return index === 0 ? (legacyPostUrl ?? "").trim() : ""
 }
 
-/** Plain UGC: a Drive link counts as delivered. */
-export const isUgcOnly = (campaignType: unknown) => campaignType === "ugc"
-export const isNoPostRequired = (campaignType: unknown) => campaignType === "gifting"
+// These take the collaboration TYPE (lib/collab-types: seeding / gifting /
+// ugc), never a raw stored campaignType — the old "gifting" id meant Seeding.
+/** UGC: delivered content (a Drive link) counts, posted or not. */
+export const isUgcOnly = (collabType: unknown) => collabType === "ugc"
+/** Seeding: no post is owed. */
+export const isNoPostRequired = (collabType: unknown) => collabType === "seeding"
 
 export function getDeliverableProgress(paidCollab: unknown, legacyPostUrl?: string | null, driveLinkCounts = false) {
   const list = getDeliverables(paidCollab)
@@ -135,4 +136,13 @@ export function ugcStatus(productDetails: { usageRights?: unknown; driveLink?: u
   }
   const grantedItems = list.filter(d => effectiveUsageRights(d, rights) === "granted")
   return { granted: grantedItems.length > 0, saved: grantedItems.some(d => Boolean((d.driveLink ?? "").trim())) }
+}
+
+/** The deliverables with no per-post usage rights, so the deal's answer applies to every post (INS-039). */
+export function withoutPostUsageRights<T extends { usageRights?: string }>(list: T[]): T[] {
+  return list.map((d) => {
+    const copy = { ...d }
+    delete copy.usageRights
+    return copy
+  })
 }

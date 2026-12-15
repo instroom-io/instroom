@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
 import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
+import { completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { sendNotification } from "@/lib/notifications"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
-import { getDeliverableProgress } from "@/lib/deliverables"
 import {
   derivePipelineStage,
   isListDeclined,
@@ -232,11 +232,12 @@ export async function PATCH(req: NextRequest) {
 
     // Same rule as Post Tracker's "Mark as completed".
     if (stage === "COMPLETED") {
-      const progress = getDeliverableProgress(productDetails.paidCollab, existingBi.post_url)
-      const ready = progress.total > 0 ? progress.complete : Boolean(existingBi.post_url && existingBi.post_url.trim())
-      if (!ready) {
+      // Completed = every required post delivered (INS-037). The reason-based
+      // override lives in the Post Tracker, not here.
+      const progress = postsProgress(productDetails.paidCollab, existingBi.post_url)
+      if (!progress.complete) {
         return NextResponse.json(
-          { error: "Add a post link for every deliverable before marking this influencer completed." },
+          { error: completionBlockedMessage(progress) },
           { status: 409 },
         )
       }

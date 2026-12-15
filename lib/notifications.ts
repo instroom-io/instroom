@@ -60,6 +60,8 @@ export async function sendNotification({
     // preferences (NotificationPreference has no column for them), always on.
     refund_approved:  true,
     refund_denied:    true,
+    // Usage rights ending (INS-040): no preference column yet, always on.
+    usage_rights_ending: true,
   }
 
   // Only these types have a NotificationPreference column (influencer_reply,

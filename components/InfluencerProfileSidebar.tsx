@@ -1,5 +1,9 @@
 "use client"
 
+import {
+  collabLabel, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
+  type Collab, type UsageRightsAnswer,
+} from "@/lib/collab-types"
 import { useState, useEffect } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getCachedHistory, loadHistory, prefetchHistory } from "@/lib/activity-history"
@@ -14,7 +18,7 @@ import { AttributionTab } from "@/components/shared/attribution-tab"
 import { InfluencerStatsTab, prefetchStats } from "@/components/shared/influencer-stats-tab"
 import { useClosedData } from "@/hooks/useClosedData"
 import {
-  PAID_COLLAB_TYPES, ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
+  ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
 } from "@/components/pipeline/post-tracker-readonly-tabs"
 import { allowedTransitions, formatDealRate } from "@/lib/pipeline-transitions"
 import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
@@ -82,6 +86,12 @@ export interface Partner {
   /** Collaboration Type — same value persisted in product_details.campaignType,
    *  shared with the Pipeline board and Post Tracker so all three stay in sync. */
   collabType?: string
+  /** Type + Paid / Affiliate add-ons (lib/collab-types). */
+  collab?: Collab | null
+  /** product_details.usageRights (INS-039). */
+  usageRights?: string | null
+  /** Usage rights "For how long?" (INS-040). */
+  usageRightsPeriod?: string
   /** Basic tab's free-text notes — BrandInfluencer.notes. */
   notes?: string
 }
@@ -158,8 +168,13 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
     case "posttracker.stage_changed":
     case "posttracker.auto_no_post":
     case "posttracker.no_post_lost":
+    case "posttracker.deal_changed":
+    case "influencer.collab_type_migrated":
+    case "influencer.usage_rights_changed":
+    case "influencer.usage_rights_period_changed":
     case "influencer.identity_changed":
-      return `${details.from} → ${details.to}`
+      // Completed early (INS-037) carries why, e.g. "Accepted with 2 of 3: …".
+      return `${details.from} → ${details.to}${details.reason ? ` · ${details.reason}` : ""}`
     case "outreach.auto_followup_sent":
       return `Follow-up ${details.step ?? ""} to ${details.to}`
     case "outreach.auto_sent":
@@ -305,35 +320,6 @@ export function LastEditedBy({ brandId, biId }: { brandId?: string; biId?: strin
   )
 }
 
-// ─── Collaboration Types (from DTC "Final clean list") ────────────────────────
-const COLLAB_TYPES = [
-  { value: "Gifting – No Obligation", implied: "Product sent, no payment, no commission" },
-  { value: "Gifting with Content",    implied: "Product sent, no payment, no commission, content expected" },
-  { value: "Paid",               implied: "Product sent + flat fee" },
-  { value: "Affiliate – Commission Link", implied: "Product sent + commission link" },
-  { value: "Affiliate – Discount Code",   implied: "Product sent + discount code" },
-  { value: "UGC",                implied: "Product sent, brand owns content, no post required" },
-  { value: "TikTok Shop",        implied: "Product sent + in-app shop tagging + commission" },
-  { value: "Paid + Affiliate",   implied: "Product sent + flat fee + commission" },
-  { value: "UGC + Paid",         implied: "Product sent + flat fee + brand owns content" },
-  { value: "TikTok Shop + Paid", implied: "TikTok Shop + flat fee on top" },
-  { value: "Ambassador",         implied: "Product sent + multiple content" },
-]
-
-// The Pipeline board (and the persisted DB value) use short kebab-case ids
-// ("gifting", "tiktok-shop", ...) while this sidebar shows the nicer Title
-// Case label. Map between them at the read/write boundary so both surfaces
-// stay in sync against the same underlying value.
-const KANBAN_ID_TO_LABEL: Record<string, string> = {
-  "gifting": "Gifting – No Obligation", "gifting-content": "Gifting with Content", "paid": "Paid", "affiliate": "Affiliate – Commission Link", "affiliate-discount": "Affiliate – Discount Code", "ugc": "UGC",
-  "tiktok-shop": "TikTok Shop", "paid-affiliate": "Paid + Affiliate",
-  "ugc-paid": "UGC + Paid", "tiktok-shop-paid": "TikTok Shop + Paid",
-  "ambassador": "Ambassador",
-}
-const LABEL_TO_KANBAN_ID: Record<string, string> = Object.fromEntries(
-  Object.entries(KANBAN_ID_TO_LABEL).map(([id, label]) => [label, id])
-)
-
 // ─── NI Modal ────────────────────────────────────────────────────────────────
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function autoTier(rev: number) { return rev >= 10001 ? "Gold" : rev >= 2001 ? "Silver" : "Bronze" }
@@ -355,15 +341,15 @@ export default function InfluencerProfileSidebar({
   allPartners,
   onClose,
   onPipelineStatusChange,
-  onCollabTypeChange,
+  onUsageRightsSaved,
 }: {
   partner:                  Partner
   campaigns:                Campaign[]
   allPartners:              Partner[]
   onClose:                  () => void
   onPipelineStatusChange?:  (biId: string, newStatus: string, niReason?: string, declineNotes?: string) => void
-  /** Optional: called when collab type is changed, so parent can persist the value */
-  onCollabTypeChange?:      (biId: string, newType: string) => void
+  /** Called after usage rights are saved here, so the board can refresh. */
+  onUsageRightsSaved?:      () => void
 }) {
   const [profileTab,     setProfileTab]     = useState(0)
   // Load the Stats tab in the background as the drawer opens, so it is ready
@@ -373,9 +359,6 @@ export default function InfluencerProfileSidebar({
   // Collaboration type — initialized from the real persisted value (shared
   // with Pipeline + Post Tracker via product_details.campaignType) instead of
   // always resetting to "Gifting" regardless of what's actually saved.
-  const [collabType,     setCollabType]     = useState(
-    KANBAN_ID_TO_LABEL[partner.collabType ?? ""] ?? partner.collabType ?? "Gifting – No Obligation"
-  )
   const [showNIModal,    setShowNIModal]    = useState(false)
   const [prevStatus,     setPrevStatus]     = useState(partner.commSt || "For Outreach")
   const [showEmailModal, setShowEmailModal] = useState(false)
@@ -395,6 +378,34 @@ export default function InfluencerProfileSidebar({
     setPrevStatus(persisted)
   }, [partner.commSt])
 
+
+  // Usage rights (INS-039): Yes / No, changeable any time after the deal.
+  // Saved through the same Post Tracker route, which logs it in History.
+  const [usageRights, setUsageRights] = useState(partner.usageRights ?? "")
+  useEffect(() => { setUsageRights(partner.usageRights ?? "") }, [partner.usageRights])
+  const [rightsPeriod, setRightsPeriod] = useState(partner.usageRightsPeriod ?? "")
+  useEffect(() => { setRightsPeriod(partner.usageRightsPeriod ?? "") }, [partner.usageRightsPeriod])
+  const [savingRights, setSavingRights] = useState(false)
+  const saveRights = async (patch: { usageRights?: UsageRightsAnswer; usageRightsPeriod?: string }) => {
+    if (!partner.brandId || !partner.brandInfluencerId) return
+    const prev = { usageRights, rightsPeriod }
+    if (patch.usageRights) setUsageRights(patch.usageRights)
+    if (patch.usageRightsPeriod !== undefined) setRightsPeriod(patch.usageRightsPeriod)
+    setSavingRights(true)
+    const rollback = () => { setUsageRights(prev.usageRights); setRightsPeriod(prev.rightsPeriod) }
+    try {
+      const res = await fetch(`/api/brand/${partner.brandId}/closed/${partner.brandInfluencerId}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+      })
+      if (!res.ok) rollback()
+      else onUsageRightsSaved?.()
+    } catch {
+      rollback()
+    } finally {
+      setSavingRights(false)
+    }
+  }
+  const handleUsageRightsChange = (v: UsageRightsAnswer) => saveRights({ usageRights: v })
 
   // Notes uses the same pipeline route the Stage/Collaboration Type dropdowns use.
   const [notesValue, setNotesValue] = useState(partner.notes ?? "")
@@ -437,26 +448,18 @@ export default function InfluencerProfileSidebar({
   const tabDisabledReason = (idx: number): string | null => {
     if (idx !== 1 && idx !== 3 && idx !== 5) return null
     if (!inPostTracker) return "Available once this influencer is in Post Tracker"
-    if (idx === 5 && !PAID_COLLAB_TYPES.has(LABEL_TO_KANBAN_ID[collabType] ?? collabType)) return "Only for paid collaborations"
+    if (idx === 5 && !partner.collab?.paid) return "Only for paid collaborations"
     return null
   }
   // Hidden (not greyed) for non-paid types, as in Post Tracker.
   const drawerTabs: DrawerTab[] = TABS.map((label, id) => ({
     id, label,
     disabledReason: tabDisabledReason(id),
-    hidden: id === 5 && !PAID_COLLAB_TYPES.has(LABEL_TO_KANBAN_ID[collabType] ?? collabType),
+    hidden: id === 5 && !partner.collab?.paid,
   }))
   // Falls back to Basic if the open tab becomes unavailable (e.g. another influencer).
   const activeTab = resolveActiveTab(drawerTabs, profileTab)
 
-
-  // ── Collab type change handler ────────────────────────────────────────────
-  const handleCollabTypeChange = (newType: string) => {
-    setCollabType(newType)
-    if (onCollabTypeChange && partner.brandInfluencerId) {
-      onCollabTypeChange(partner.brandInfluencerId, LABEL_TO_KANBAN_ID[newType] ?? newType)
-    }
-  }
 
   // ── Pipeline dropdown change handler ─────────────────────────────────────
   const handlePipelineChange = (newStatus: string) => {
@@ -541,17 +544,50 @@ export default function InfluencerProfileSidebar({
                 ))}
               </select>
             </DrawerControl>
-            <DrawerControl label="Collaboration Type">
+            {/* Collaboration type only exists once a deal is agreed: moving to
+                Deal Agreed asks for it. Before that there's nothing to choose. */}
+            {(pipelineStatus === "Deal Agreed" || pipelineStatus === "For Order Creation") && (<>
+            {partner.collab && partner.collab.type !== "seeding" && (
+            <DrawerControl label="Usage rights">
               <select
                 className="csel"
-                value={collabType}
-                onChange={(e) => handleCollabTypeChange(e.target.value)}
+                value={usageRights === "granted" || usageRights === "not_granted" ? usageRights : ""}
+                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void handleUsageRightsChange(v) }}
+                disabled={savingRights || usageRightsLocked(partner.collab.type)}
+                title={usageRightsLocked(partner.collab.type) ? "Always included with UGC" : USAGE_RIGHTS_LINE}
               >
-                {COLLAB_TYPES.map((ct) => (
-                  <option key={ct.value} value={ct.value}>{ct.value}</option>
-                ))}
+                {usageRights !== "granted" && usageRights !== "not_granted" && (
+                  <option value="" disabled>{usageRightsLabel(usageRights)}: answer Yes or No</option>
+                )}
+                <option value="granted" title={USAGE_RIGHTS_YES_TIP}>Yes, with usage rights</option>
+                <option value="not_granted" title={USAGE_RIGHTS_NO_TIP}>No usage rights</option>
               </select>
             </DrawerControl>
+            )}
+            {partner.collab && usageRights === "granted" && (
+            <DrawerControl label="For how long?">
+              <select
+                className="csel"
+                value={rightsPeriod}
+                onChange={(e) => void saveRights({ usageRightsPeriod: e.target.value })}
+                disabled={savingRights}
+                title="Counted from the post or content-received date. The team is alerted 7 days before it ends."
+              >
+                {USAGE_RIGHTS_PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              </select>
+            </DrawerControl>
+            )}
+            <DrawerControl label="Collaboration Type">
+              {/* Set once on the Deal Agreed pop-up (INS-038). */}
+              <div
+                className="csel"
+                style={{ display: "flex", alignItems: "center", cursor: "default" }}
+                title="Set on the Deal Agreed pop-up from what was agreed. The type doesn't change later."
+              >
+                {collabLabel(partner.collab ?? null)}
+              </div>
+            </DrawerControl>
+            </>)}
           </>}
           notice={pipelineStatus === "Not Interested" && (
             <div style={{ marginTop: 8, padding: "6px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, fontSize: 11, color: "#dc2626", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>

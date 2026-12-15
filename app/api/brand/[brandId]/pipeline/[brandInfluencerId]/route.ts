@@ -24,11 +24,16 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
 import { logStageMove } from "@/lib/stage-history"
+import { logActivity } from "@/lib/activity-log"
 import { sendNotification } from "@/lib/notifications"
 import type { NotifType } from "@/emails/notification"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import { hasBrandCapability } from "@/lib/permissions"
 import { parseDeliverableNames, applyDeliverableNames } from "@/lib/deliverables"
+import {
+  isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel, type Collab,
+} from "@/lib/collab-types"
+import { dealNeedsPosts, deliverablesForDeal, parseDeal, type Deal } from "@/lib/deal-posts"
 import {
   derivePipelineStage,
   isTransitionAllowed,
@@ -53,15 +58,23 @@ export async function PATCH(
     const { brandId, brandInfluencerId } = await params
 
     const body = await req.json()
-    const { pipelineStatus, niReason, declineNotes, collaborationType, notes, campaignDeliverables, agreedRate, commissionRate } = body as {
+    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, usageRightsPeriod: rawPeriod, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
       pipelineStatus?: string
       niReason?: string
       /** Free-text explanation, sent only with an "Others" decline. */
       declineNotes?: string
       collaborationType?: string
+      /** Paid / Affiliate on top of the type (INS-038) — see lib/collab-types. */
+      addons?: { paid?: unknown; affiliate?: unknown }
+      /** Usage rights answered on the hand-over (INS-039): "granted" / "not_granted". */
+      usageRights?: unknown
+      /** "For how long?" (INS-040), only with usage rights = Yes. */
+      usageRightsPeriod?: unknown
       notes?: string
       /** Deliverable names chosen on the hand-over — see lib/deliverables. */
       campaignDeliverables?: unknown
+      /** Platforms + posts required by format (INS-036/042) — see lib/deal-posts. */
+      deal?: unknown
       /** Flat fee (agreed rate), paid types. */
       agreedRate?: unknown
       /** Commission rate (%), commission types. */
@@ -88,6 +101,27 @@ export async function PATCH(
         : undefined
     if (deliverableNames === null) {
       return NextResponse.json({ error: "Invalid campaignDeliverables" }, { status: 400 })
+    }
+    // Seeding / Gifting / UGC + add-ons. An old type id (11 types) is mapped.
+    let collab: Collab | undefined
+    if (collaborationType !== undefined) {
+      const parsed = isCollabType(collaborationType)
+        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate })
+        : LEGACY_COLLAB[collaborationType]
+      if (!parsed) return NextResponse.json({ error: "Invalid collaborationType" }, { status: 400 })
+      collab = parsed
+    }
+    if (rawUsageRights !== undefined && rawUsageRights !== "granted" && rawUsageRights !== "not_granted") {
+      return NextResponse.json({ error: "Invalid usageRights" }, { status: 400 })
+    }
+    if (rawPeriod !== undefined && !isUsageRightsPeriod(rawPeriod)) {
+      return NextResponse.json({ error: "Invalid usageRightsPeriod" }, { status: 400 })
+    }
+    let deal: Deal | undefined
+    if (rawDeal !== undefined && collab) {
+      const parsed = parseDeal(rawDeal, dealNeedsPosts(collab.type))
+      if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      deal = parsed.deal
     }
 
     // Notes aren't a stage transition, so they use manageInfluencers (not the
@@ -138,7 +172,7 @@ export async function PATCH(
       hasBrandCapability(brandId, session.user.id, "approveInfluencers"),
       prisma.brandInfluencer.findUnique({
         where: { id: brandInfluencerId, brand_id: brandId },
-        select: { contact_status: true, stage: true, product_details: true, approval_status: true, partner: { select: { id: true } } },
+        select: { contact_status: true, stage: true, product_details: true, post_url: true, approval_status: true, partner: { select: { id: true } } },
       }),
     ]))
 
@@ -196,17 +230,36 @@ export async function PATCH(
     //    that Post Tracker's own Collaboration Type dropdown writes to
     //    (product_details.campaignType) — one shared value everywhere.
     let productDetailsJson: string | undefined
+    let usageRightsChange: { from: string; to: string } | null = null
+    let periodChange: { from: string; to: string } | null = null
     if (collaborationType !== undefined) {
       let details: Record<string, unknown> = {}
       try { details = before?.product_details ? JSON.parse(before.product_details) : {} } catch { details = {} }
-      details.campaignType = collaborationType
-      // UGC grants usage rights by default.
-      if ((collaborationType === "ugc" || collaborationType === "ugc-paid") && !details.usageRights) {
-        details.usageRights = "granted"
+      details.collab = collab
+      details.campaignType = collab!.type
+      // Usage rights (INS-039): UGC is always Yes; Gifting answers on the
+      // pop-up; Seeding isn't asked.
+      const prevRights = typeof details.usageRights === "string" ? details.usageRights : ""
+      if (collab!.type === "ugc") details.usageRights = "granted"
+      else if (rawUsageRights === "granted" || rawUsageRights === "not_granted") details.usageRights = rawUsageRights
+      if ((details.usageRights ?? "") !== prevRights) {
+        usageRightsChange = { from: usageRightsLabel(prevRights), to: usageRightsLabel(details.usageRights) }
+      }
+      // How long (INS-040): only meaningful with Yes.
+      if (details.usageRights === "granted" && isUsageRightsPeriod(rawPeriod) && rawPeriod !== (details.usageRightsPeriod ?? "")) {
+        periodChange = { from: usageRightsPeriodLabel(details.usageRightsPeriod), to: usageRightsPeriodLabel(rawPeriod) }
+        if (rawPeriod) details.usageRightsPeriod = rawPeriod
+        else delete details.usageRightsPeriod
       }
       // Campaign deliverables live in the same blob, in the array Post Tracker
       // and the Paid Collaboration editor already read (paidCollab.deliverables).
-      if (deliverableNames) {
+      // A deal sets one deliverable per required post; it replaces the
+      // older free-text deliverable names.
+      if (deal) {
+        const paidCollab = (details.paidCollab ?? {}) as Record<string, unknown>
+        details.deal = deal
+        details.paidCollab = { ...paidCollab, deliverables: deliverablesForDeal(paidCollab.deliverables, deal, before?.post_url) }
+      } else if (deliverableNames) {
         const paidCollab = (details.paidCollab ?? {}) as Record<string, unknown>
         details.paidCollab = { ...paidCollab, deliverables: applyDeliverableNames(paidCollab.deliverables, deliverableNames) }
       }
@@ -287,6 +340,20 @@ export async function PATCH(
     // produced here rather than by an exception.
     if (writeResult.count === 0) {
       return NextResponse.json({ error: "Record not found" }, { status: 404 })
+    }
+
+    // Every usage rights change is in History (INS-039).
+    if (usageRightsChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.usage_rights_changed",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: usageRightsChange,
+      }).catch(console.error)
+    }
+    if (periodChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.usage_rights_period_changed",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: periodChange,
+      }).catch(console.error)
     }
 
     if (handoffCommission !== undefined && before?.partner) {
@@ -395,7 +462,7 @@ export async function PATCH(
 
     return NextResponse.json({
       success: true,
-      data: { ...updated, collabType: collaborationType },
+      data: { ...updated, collabType: collab?.type ?? collaborationType, ...(collab ? { collab } : {}) },
     })
 
   } catch (error: unknown) {

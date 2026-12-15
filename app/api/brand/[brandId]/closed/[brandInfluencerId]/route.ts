@@ -1,16 +1,22 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
+import {
+  collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
+} from "@/lib/collab-types"
 import { NextRequest, NextResponse, after } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
 import { hasBrandCapability } from "@/lib/permissions"
 import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, getDeliverableProgress, isUgcOnly, contentReviewed } from "@/lib/deliverables"
+import { getDeliverables, isUgcOnly, contentReviewed, withoutPostUsageRights } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import { postKey } from "@/lib/post-tracker/apply"
 import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
 import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
+import { dealNeedsPosts, dealSummary, deliverablesForDeal, parseDeal, readDeal, type Deal } from "@/lib/deal-posts"
+import { logActivity } from "@/lib/activity-log"
+import { ALL_POSTS_DELIVERED_SOURCE, completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 
@@ -83,6 +89,13 @@ export async function PATCH(
       scriptStatus, contentStatus,
       // "Mark as completed" on a Posted row — stored as product_details.completed.
       completed,
+      // Owner/manager override: mark Completed with fewer posts than owed,
+      // with a reason (INS-037).
+      completedReason,
+      // "Edit deal": platforms + posts required by format (INS-036).
+      deal,
+      // Usage rights "For how long?" (INS-040).
+      usageRightsPeriod,
       // No-deliverable case only.
       usageRights, driveLink,
       agreedRate, // null clears
@@ -106,6 +119,9 @@ export async function PATCH(
 
     if (usageRights !== undefined && !["", "granted", "pending", "not_granted"].includes(usageRights)) {
       return NextResponse.json({ error: "Invalid usageRights" }, { status: 400 })
+    }
+    if (usageRightsPeriod !== undefined && !isUsageRightsPeriod(usageRightsPeriod)) {
+      return NextResponse.json({ error: "Invalid usageRightsPeriod" }, { status: 400 })
     }
     if (driveLink !== undefined && typeof driveLink !== "string") {
       return NextResponse.json({ error: "Invalid driveLink" }, { status: 400 })
@@ -151,6 +167,14 @@ export async function PATCH(
 
     // ✅ Parse existing JSON safely
     const productDetails = safeParse(record.product_details)
+
+    // "Edit deal" — validated before anything is written.
+    let newDeal: Deal | undefined
+    if (deal !== undefined) {
+      const parsed = parseDeal(deal, dealNeedsPosts(collabTypeOf(productDetails)))
+      if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      newDeal = parsed.deal
+    }
     // The column before this save, for History (Completed split out of Posted).
     const historyFrom = postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage)
 
@@ -172,7 +196,7 @@ export async function PATCH(
     const deliverablesForCheck = getDeliverables(
       paidCollabData !== undefined ? paidCollabData : productDetails.paidCollab
     )
-    const ugcOnly = isUgcOnly(campaignType !== undefined ? campaignType : productDetails.campaignType)
+    const ugcOnly = isUgcOnly(collabTypeOf(productDetails))
     const singleDriveLink = String(driveLink !== undefined ? driveLink : productDetails.driveLink ?? "").trim()
     const hasDeliverableLink = deliverablesForCheck.some((d) =>
       Boolean((d.postUrl ?? "").trim()) || (ugcOnly && Boolean((d.driveLink ?? "").trim()))
@@ -278,8 +302,32 @@ export async function PATCH(
     if (paidCollabData !== undefined) {
       productDetails.paidCollab = paidCollabData
     }
+    // The deal is the one place the post count changes: its deliverables are
+    // rebuilt from it, keeping every post already logged.
+    let dealChange: { from: string; to: string } | null = null
+    if (newDeal) {
+      const prevDeal = readDeal(productDetails)
+      const prevRequired = postsProgress(productDetails.paidCollab, record.post_url).required
+      const paidCollab = (productDetails.paidCollab ?? {}) as Record<string, unknown>
+      productDetails.paidCollab = {
+        ...paidCollab,
+        deliverables: deliverablesForDeal(paidCollab.deliverables, newDeal, typeof postUrl === "string" ? postUrl : record.post_url),
+      }
+      productDetails.deal = newDeal
+      dealChange = {
+        from: prevDeal?.confirmed ? dealSummary(prevDeal) : `${prevRequired} post${prevRequired === 1 ? "" : "s"} (not checked)`,
+        to: dealSummary(newDeal),
+      }
+      if (dealChange.from === dealChange.to) dealChange = null
+    }
+    // The type is set on the Deal Agreed pop-up (INS-038); an old id sent here
+    // is mapped to the new type + add-ons.
     if (campaignType !== undefined) {
-      productDetails.campaignType = campaignType
+      const current = collabOf(productDetails) ?? { type: "gifting" as const, paid: false, affiliate: null }
+      const next = isCollabType(campaignType) ? parseCollab({ ...current, type: campaignType }) : LEGACY_COLLAB[String(campaignType)]
+      if (!next) return NextResponse.json({ error: "Invalid campaignType" }, { status: 400 })
+      productDetails.collab = next
+      productDetails.campaignType = next.type
     }
     if (note !== undefined) {
       productDetails.note = note
@@ -292,35 +340,78 @@ export async function PATCH(
     if (trackingNumber !== undefined) {
       productDetails.trackingNumber = trackingNumber
     }
+    // Usage rights (INS-039): UGC is always Yes. Every change is in History.
+    let usageRightsChange: { from: string; to: string } | null = null
     if (usageRights !== undefined) {
+      if (collabTypeOf(productDetails) === "ugc" && usageRights !== "granted") {
+        return NextResponse.json({ error: "UGC always includes usage rights." }, { status: 400 })
+      }
+      const prevRights = typeof productDetails.usageRights === "string" ? productDetails.usageRights : ""
+      if (usageRights !== prevRights) usageRightsChange = { from: usageRightsLabel(prevRights), to: usageRightsLabel(usageRights) }
       if (usageRights) productDetails.usageRights = usageRights
       else delete productDetails.usageRights
+      // A new answer for the deal applies to every post: per-post overrides
+      // are dropped, unless this same save sends the posts.
+      if (usageRightsChange && paidCollabData === undefined && productDetails.paidCollab?.deliverables) {
+        productDetails.paidCollab = {
+          ...productDetails.paidCollab,
+          deliverables: withoutPostUsageRights(getDeliverables(productDetails.paidCollab)),
+        }
+      }
     }
     if (driveLink !== undefined) {
       if (driveLink.trim()) productDetails.driveLink = driveLink.trim()
       else delete productDetails.driveLink
     }
 
-    // ── Completed ─────────────────────────────────────────────────────────────
-    // Only a Posted row whose every deliverable has a post link (or, with no
-    // deliverables, that has a Post URL) can be marked completed. Leaving
-    // Posted clears it, so a row only sits in Completed while it is Posted.
+    // ── Completed = every required post delivered (INS-037) ─────────────────
+    // Moves there automatically when the last post owed is logged. A manual
+    // "Mark as completed" before that is refused, unless an owner/manager
+    // (this route already requires approveInfluencers) gives a reason, e.g.
+    // the brand accepted 2 of 3. Leaving Posted clears it.
+    const effectiveStatus = closedStatus ?? storedStatus
+    const legacyUrl = typeof postUrl === "string" ? postUrl : record.post_url
+    const progress = postsProgress(productDetails.paidCollab, legacyUrl, ugcOnly, singleDriveLink)
+    const reason = typeof completedReason === "string" ? completedReason.trim().slice(0, 300) : ""
+    let autoCompleted = false
     if (completed === true) {
-      const effectiveStatus = closedStatus ?? storedStatus
-      const legacyUrl = typeof postUrl === "string" ? postUrl : record.post_url
-      const progress = getDeliverableProgress(productDetails.paidCollab, legacyUrl, ugcOnly)
-      const ready = progress.total > 0
-        ? progress.complete
-        : Boolean(legacyUrl && legacyUrl.trim()) || (ugcOnly && Boolean(singleDriveLink))
-      if (effectiveStatus !== "Posted" || !ready) {
+      if (effectiveStatus !== "Posted") {
+        return NextResponse.json({ error: "Only a Posted creator can be completed." }, { status: 409 })
+      }
+      if (!progress.complete && !reason) {
         return NextResponse.json(
-          { error: "Add a post link for every deliverable before marking this influencer completed." },
+          { error: completionBlockedMessage(progress), progress, reasonRequired: true },
           { status: 409 }
         )
       }
       productDetails.completed = true
+      if (!progress.complete) {
+        productDetails.completedOverride = {
+          reason,
+          delivered: progress.delivered,
+          required: progress.required,
+          by: session.user.id,
+          at: new Date().toISOString(),
+        }
+      } else {
+        delete productDetails.completedOverride
+      }
     } else if (completed === false || (closedStatus !== undefined && closedStatus !== "Posted")) {
       productDetails.completed = false
+      delete productDetails.completedOverride
+    } else if (effectiveStatus === "Posted" && productDetails.completed !== true && progress.complete) {
+      // Only when this save delivers the last post: a card someone moved back
+      // to Posted on purpose isn't re-completed by an unrelated save.
+      const before = safeParse(record.product_details)
+      const wasComplete = storedStatus === "Posted" && postsProgress(
+        before.paidCollab, record.post_url,
+        isUgcOnly(collabTypeOf(before)), String(before.driveLink ?? "")
+      ).complete
+      if (!wasComplete) {
+        productDetails.completed = true
+        delete productDetails.completedOverride
+        autoCompleted = true
+      }
     }
 
     // ✅ Script/Content Status — a bulk-set across paidCollab.deliverables[],
@@ -405,6 +496,22 @@ export async function PATCH(
       .filter((k) => approved[k].length)
       .map((k) => (newDeliverables.length <= 1 ? k : `${k} (${approved[k].join(", ")})`))
       .join(" and ")
+
+    // ── Usage rights period (INS-040) ─────────────────────────────────────
+    let periodChange: { from: string; to: string } | null = null
+    if (usageRightsPeriod !== undefined && usageRightsPeriod !== (productDetails.usageRightsPeriod ?? "")) {
+      periodChange = { from: usageRightsPeriodLabel(productDetails.usageRightsPeriod), to: usageRightsPeriodLabel(usageRightsPeriod) }
+      if (usageRightsPeriod) productDetails.usageRightsPeriod = usageRightsPeriod
+      else delete productDetails.usageRightsPeriod
+      delete productDetails.usageRightsAlertFor
+    }
+    // Content received (UGC): the period counts from it when nothing is posted.
+    if (!productDetails.contentReceivedAt && (
+      String(productDetails.driveLink ?? "").trim() ||
+      getDeliverables(productDetails.paidCollab).some((d) => (d.driveLink ?? "").trim())
+    )) {
+      productDetails.contentReceivedAt = new Date().toISOString()
+    }
 
     // ✅ Base update payload
     let updateData: any = {
@@ -525,13 +632,50 @@ export async function PATCH(
     // logStageMove skips a save that didn't change the column, merges moves
     // within 10s, and drops a move that ends where it started.
     if (closedStatus !== undefined || completed !== undefined) {
+      const override = completed === true && !progress.complete && reason
       logStageMove({
         brandId,
         userId: session.user.id,
         action: "posttracker.stage_changed",
         entityId: brandInfluencerId,
         from: historyFrom,
-        to: postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage),
+        // The person's move ends at Posted; the automatic step is its own entry.
+        to: postTrackerStageLabel(productDetails.closedStatus, autoCompleted ? false : productDetails.completed, record.stage),
+        ...(override ? { details: { reason: `Accepted with ${progress.delivered} of ${progress.required}: ${reason}` } } : {}),
+      }).catch(console.error)
+    }
+    if (autoCompleted) {
+      logStageMove({
+        brandId,
+        userId: session.user.id,
+        action: "posttracker.stage_changed",
+        entityId: brandInfluencerId,
+        from: "Posted",
+        to: "Completed",
+        automaticSource: ALL_POSTS_DELIVERED_SOURCE,
+      }).catch(console.error)
+    }
+
+    if (periodChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.usage_rights_period_changed",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: periodChange,
+      }).catch(console.error)
+    }
+    if (usageRightsChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.usage_rights_changed",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: usageRightsChange,
+      }).catch(console.error)
+    }
+    if (dealChange) {
+      logActivity({
+        brandId,
+        userId: session.user.id,
+        action: "posttracker.deal_changed",
+        entityType: "brand_influencer",
+        entityId: brandInfluencerId,
+        details: dealChange,
       }).catch(console.error)
     }
 

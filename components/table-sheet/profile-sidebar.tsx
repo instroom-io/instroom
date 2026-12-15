@@ -21,7 +21,7 @@ import { useClosedData } from "@/hooks/useClosedData"
 import { fmtAvg, avgsMissing, AVG_MISSING_NOTE } from "@/lib/avg-metrics"
 import { useMissingAverages } from "@/hooks/useMissingAverages"
 import {
-  PAID_COLLAB_TYPES, ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
+  ReadOnlyTabPlaceholder, ReadOnlyOrderTab, ReadOnlyPostTab, ReadOnlyPaidCollabTab,
 } from "@/components/pipeline/post-tracker-readonly-tabs"
 
 
@@ -660,7 +660,7 @@ export default function ProfileSidebar({
     if (!isSaved) return "Available once this influencer is saved"
     if (idx !== 1 && idx !== 3 && idx !== 5) return null
     if (!inPostTracker) return "Available once this influencer is in Post Tracker"
-    if (idx === 5 && closedRow && !PAID_COLLAB_TYPES.has(closedRow.campaignType ?? "")) return "Only for paid collaborations"
+    if (idx === 5 && closedRow && !closedRow.collab?.paid) return "Only for paid collaborations"
     return null
   }
   // Falls back to Basic if the open tab becomes unavailable.

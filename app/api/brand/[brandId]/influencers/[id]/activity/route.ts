@@ -16,6 +16,10 @@ const ACTION_LABELS: Record<string, string> = {
   "posttracker.stage_changed":   "Updated post tracker stage",
   "posttracker.auto_no_post":    "No post after 10 days",
   "posttracker.no_post_lost":    "Lost after 90 days",
+  "posttracker.deal_changed":    "Changed posts required",
+  "influencer.collab_type_migrated": "Collaboration type updated",
+  "influencer.usage_rights_changed": "Changed usage rights",
+  "influencer.usage_rights_period_changed": "Changed usage rights period",
   "outreach.auto_sent":          "Outreach email sent",
   "outreach.auto_followup_sent": "Follow-up email sent",
 }

@@ -22,6 +22,8 @@ import {
 import { invalidateInfluencerDerivedCaches, pipelineCacheKey, closedCacheKey } from "@/lib/cache-invalidation"
 import type { ClosedInfluencer, PaidCollabData } from "@/hooks/useClosedData"
 import { applyDeliverableNames } from "@/lib/deliverables"
+import { deliverablesForDeal, type DealInput } from "@/lib/deal-posts"
+import { LEGACY_COLLAB, parseCollab, type Collab, type CollabAddons } from "@/lib/collab-types"
 
 /** Stable empty reference used before the first payload arrives. */
 const EMPTY_PIPELINE: PipelineInfluencer[] = []
@@ -29,7 +31,14 @@ const EMPTY_PIPELINE: PipelineInfluencer[] = []
 export interface PipelineInfluencer {
   id: string
   influencerId: string
+  /** Seeding / Gifting / UGC (lib/collab-types). */
   collabType?: string
+  /** Type + Paid / Affiliate add-ons; null before Deal Agreed. */
+  collab?: Collab | null
+  /** product_details.usageRights: "granted" (Yes) / "not_granted" (No); older deals may hold "pending". */
+  usageRights?: string | null
+  /** Usage rights "For how long?" (INS-040); "" = not discussed yet. */
+  usageRightsPeriod?: string
   campaignId: string | null
   campaignName: string | null
   influencer: string
@@ -111,6 +120,14 @@ interface UsePipelineDataReturn {
     collaborationType?: string
     /** Deliverable names chosen on the hand-over into Post Tracker. */
     campaignDeliverables?: string[]
+    /** Platforms + posts required by format (lib/deal-posts). */
+    deal?: DealInput
+    /** Paid / Affiliate on top of the type (lib/collab-types). */
+    addons?: CollabAddons
+    /** Usage rights answered on the hand-over: "granted" (Yes) / "not_granted" (No). */
+    usageRights?: "granted" | "not_granted"
+    /** "For how long?" with Yes (INS-040). */
+    usageRightsPeriod?: string
     /** Flat fee (agreed rate) from the hand-over. */
     agreedRate?: number
     /** Commission rate (%) entered on the hand-over. */
@@ -147,6 +164,9 @@ function mapItem(item: any): PipelineInfluencer {
     id:              item.id,
     influencerId:    item.influencerId,
     collabType:      item.collabType || undefined,
+    collab:          item.collab ?? null,
+    usageRights:     item.usageRights ?? null,
+    usageRightsPeriod: item.usageRightsPeriod ?? "",
     campaignId:      item.campaignId,
     campaignName:    item.campaignName,
     influencer:      item.influencer,
@@ -203,6 +223,13 @@ function mapItem(item: any): PipelineInfluencer {
 // Derives what the local state should look like after a status change,
 // matching what the server will persist (so no refetch is needed on success).
 // Exported for the board's Undo window, which shows a move before it is sent.
+/** The row's collab after a hand-over with this type + add-ons (as the PATCH route saves it). */
+export function withCollab(item: PipelineInfluencer, collaborationType?: string, addons?: CollabAddons): PipelineInfluencer {
+  if (collaborationType === undefined) return item
+  const collab = parseCollab({ type: collaborationType, ...(addons ?? {}) }) ?? LEGACY_COLLAB[collaborationType] ?? null
+  return { ...item, collab, collabType: collab?.type ?? collaborationType }
+}
+
 export function applyStatusChange(
   item: PipelineInfluencer,
   newStatus: string,
@@ -273,7 +300,7 @@ const POST_TRACKER_ENTRY = "For Order Creation"
  * The background revalidation that follows replaces this with the server's own
  * mapping either way, so this only has to be right for the seconds in between.
  */
-function toClosedRow(item: PipelineInfluencer, collaborationType?: string, deliverableNames?: string[]): ClosedInfluencer {
+function toClosedRow(item: PipelineInfluencer, collaborationType?: string, deliverableNames?: string[], deal?: DealInput, addons?: CollabAddons, usageRights?: string): ClosedInfluencer {
   return {
     id:              item.id,
     influencerId:    item.influencerId,
@@ -311,6 +338,8 @@ function toClosedRow(item: PipelineInfluencer, collaborationType?: string, deliv
     notes:           item.notes,
 
     campaignType:    collaborationType ?? item.collabType ?? null,
+    collab:          withCollab(item, collaborationType, addons).collab ?? null,
+    usageRights:     usageRights ?? item.usageRights ?? null,
     productDetails:  null,
 
     shippedAt:       null,
@@ -328,9 +357,12 @@ function toClosedRow(item: PipelineInfluencer, collaborationType?: string, deliv
     viewsCount:        0,
 
     // Same array the PATCH route writes — see lib/deliverables.
-    paidCollabData:  deliverableNames
+    paidCollabData:  deal
+      ? ({ deliverables: deliverablesForDeal([], deal) } as unknown as PaidCollabData)
+      : deliverableNames
       ? ({ deliverables: applyDeliverableNames([], deliverableNames) } as unknown as PaidCollabData)
       : null,
+    deal:            deal ? { ...deal, confirmed: true } : null,
     completed:       false,
 
     internalRating:  item.internalRating,
@@ -611,6 +643,14 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         collaborationType?: string
         /** Deliverable names chosen on the hand-over into Post Tracker. */
         campaignDeliverables?: string[]
+        /** Platforms + posts required by format (lib/deal-posts). */
+        deal?: DealInput
+        /** Paid / Affiliate on top of the type (lib/collab-types). */
+        addons?: CollabAddons
+        /** Usage rights answered on the hand-over: "granted" (Yes) / "not_granted" (No). */
+        usageRights?: "granted" | "not_granted"
+        /** "For how long?" with Yes (INS-040). */
+        usageRightsPeriod?: string
         /** Flat fee (agreed rate) from the hand-over. */
         agreedRate?: number
         /** Commission rate (%) entered on the hand-over. */
@@ -659,7 +699,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         // to compute the next value.
         return prev.map((item) => {
           if (item.id !== id) return item
-          const moved = applyStatusChange(item, newStatus, extra?.niReason, extra?.collaborationType, extra?.declineNotes)
+          const moved = withCollab(applyStatusChange(item, newStatus, extra?.niReason, extra?.collaborationType, extra?.declineNotes), extra?.collaborationType, extra?.addons)
           return {
             ...moved,
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
@@ -688,7 +728,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         const closedRows = getCachedData<ClosedInfluencer[]>(closedKey)
         if (closedRows && !closedRows.some((row) => row.id === id)) {
           markCacheWrite(closedKey)
-          setCachedData(closedKey, [...closedRows, toClosedRow(extra?.agreedRate !== undefined ? { ...previous, agreedRate: extra.agreedRate } : previous, extra?.collaborationType, extra?.campaignDeliverables)])
+          setCachedData(closedKey, [...closedRows, toClosedRow(extra?.agreedRate !== undefined ? { ...previous, agreedRate: extra.agreedRate } : previous, extra?.collaborationType, extra?.campaignDeliverables, extra?.deal, extra?.addons, extra?.usageRights)])
           // NOT invalidated here — that is what made the seeded card disappear.
           //
           // invalidateCache sets updatedAt = 0, so the entry read as stale the
@@ -753,6 +793,10 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
             ...(extra?.declineNotes ? { declineNotes: extra.declineNotes } : {}),
             ...(extra?.collaborationType !== undefined ? { collaborationType: extra.collaborationType } : {}),
             ...(extra?.campaignDeliverables ? { campaignDeliverables: extra.campaignDeliverables } : {}),
+            ...(extra?.deal ? { deal: extra.deal } : {}),
+            ...(extra?.addons ? { addons: extra.addons } : {}),
+            ...(extra?.usageRights ? { usageRights: extra.usageRights } : {}),
+            ...(extra?.usageRightsPeriod !== undefined ? { usageRightsPeriod: extra.usageRightsPeriod } : {}),
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
           }),

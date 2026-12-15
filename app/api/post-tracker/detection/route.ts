@@ -10,9 +10,10 @@ import { isValidScheduleTime, isValidTimezone } from "@/lib/post-tracker/schedul
 /** Must match the card's page size so "Load more" pages line up. */
 const DETECTED_POSTS_PAGE_SIZE = 5
 
-// GET /api/post-tracker/detection?brandId=...&biId=...
-// Returns the automatic post-detection config + recently detected posts for
-// one influencer (brand_influencer row), scoped to the requesting brand.
+// GET /api/post-tracker/detection?brandId=...[&biId=...]
+// Returns the brand's automatic post-detection config. With biId, also that
+// influencer's recently detected posts (the creator's Post tab); without it,
+// the config alone (Settings › Post Detection and the board warning, INS-018).
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
@@ -22,8 +23,8 @@ export async function GET(req: NextRequest) {
 
     const brandId = req.nextUrl.searchParams.get("brandId")
     const biId = req.nextUrl.searchParams.get("biId")
-    if (!brandId || !biId) {
-      return NextResponse.json({ error: "brandId and biId are required" }, { status: 400 })
+    if (!brandId) {
+      return NextResponse.json({ error: "brandId is required" }, { status: 400 })
     }
 
     const brand = await checkBrandAccess(brandId, session.user.id)
@@ -31,24 +32,28 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
-    const influencer = await prisma.brandInfluencer.findFirst({
-      where: { id: biId, brand_id: brandId },
-      select: { id: true },
-    })
-    if (!influencer) {
-      return NextResponse.json({ error: "Influencer not found" }, { status: 404 })
+    if (biId) {
+      const influencer = await prisma.brandInfluencer.findFirst({
+        where: { id: biId, brand_id: brandId },
+        select: { id: true },
+      })
+      if (!influencer) {
+        return NextResponse.json({ error: "Influencer not found" }, { status: 404 })
+      }
     }
 
     const [setting, posts, addon, quota] = await Promise.all([
-      prisma.postDetectionSetting.findUnique({ where: { brand_influencer_id: biId } }),
+      biId ? prisma.postDetectionSetting.findUnique({ where: { brand_influencer_id: biId } }) : null,
       // First page only. The card pages and polls through
       // /api/post-tracker/detection/posts; loading the full history here would
       // make every config read grow with the detection log.
-      prisma.detectedPost.findMany({
-        where: { brand_influencer_id: biId },
-        orderBy: { detected_at: "desc" },
-        take: DETECTED_POSTS_PAGE_SIZE + 1,
-      }),
+      biId
+        ? prisma.detectedPost.findMany({
+            where: { brand_influencer_id: biId },
+            orderBy: { detected_at: "desc" },
+            take: DETECTED_POSTS_PAGE_SIZE + 1,
+          })
+        : [],
       getAddonStatus(brandId),
       getQuota(brandId),
     ])
@@ -128,7 +133,7 @@ function cleanInstagramHandle(raw: string): string | null {
 }
 
 // PATCH /api/post-tracker/detection
-// Body: { brandId, biId, enabled?, hashtags?, mentions?, instagramUsername?, tiktokKeyword?,
+// Body: { brandId, biId?, enabled?, hashtags?, mentions?, instagramUsername?, tiktokKeyword?,
 //         igScheduleTime?, tiktokScheduleTime?, scheduleTimezone? }
 export async function PATCH(req: NextRequest) {
   try {
@@ -140,8 +145,10 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json()
     const { brandId, biId, enabled, hashtags, mentions, instagramUsername, tiktokKeyword, igScheduleTime, tiktokScheduleTime, scheduleTimezone } = body
 
-    if (!brandId || !biId) {
-      return NextResponse.json({ error: "brandId and biId are required" }, { status: 400 })
+    // Every field here is brand-level; biId is optional (Settings › Post
+    // Detection sends none) and only picks the legacy per-influencer fallback.
+    if (!brandId) {
+      return NextResponse.json({ error: "brandId is required" }, { status: 400 })
     }
 
     const brand = await checkBrandAccess(brandId, session.user.id)
@@ -149,12 +156,14 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
-    const influencer = await prisma.brandInfluencer.findFirst({
-      where: { id: biId, brand_id: brandId },
-      select: { id: true },
-    })
-    if (!influencer) {
-      return NextResponse.json({ error: "Influencer not found" }, { status: 404 })
+    if (biId) {
+      const influencer = await prisma.brandInfluencer.findFirst({
+        where: { id: biId, brand_id: brandId },
+        select: { id: true },
+      })
+      if (!influencer) {
+        return NextResponse.json({ error: "Influencer not found" }, { status: 404 })
+      }
     }
 
     // Enabling monitoring requires the add-on. Enforced here, not just in the
@@ -291,7 +300,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     // Legacy per-influencer hashtags/mentions, read only as a fallback below.
-    const setting = await prisma.postDetectionSetting.findUnique({ where: { brand_influencer_id: biId } })
+    const setting = biId ? await prisma.postDetectionSetting.findUnique({ where: { brand_influencer_id: biId } }) : null
 
     // Read back what the brand now holds, so the client renders the shared
     // values rather than this influencer's legacy copy.

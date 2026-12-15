@@ -26,6 +26,7 @@
 //   spend             product cost, fees (paid, else agreed rate), commission_paid
 //   usage rights / content saved   lib/deliverables ugcStatus
 
+import { collabOf } from "@/lib/collab-types"
 import { NextResponse } from "next/server"
 import { isNoPostLost, noPostClockStart } from "@/lib/post-tracker/no-post"
 import { getServerSession } from "next-auth"
@@ -173,6 +174,7 @@ export async function GET(req: Request) {
       const posts = metricsByInfluencer.get(r.id)
       const pipelineStatus = resolveAnalyticsStatus(r, productDetails)
       const isNoPostCard = pipelineStatus === "Late" || pipelineStatus === "Lost"
+      const rowDeclined = r.approval_status === "Declined" || r.contact_status === "not_interested"
 
       // Detected posts are the truth when they exist; the Post Tracker's manual
       // likes_count/comments_count covers rows that were never auto-detected.
@@ -212,7 +214,7 @@ export async function GET(req: Request) {
         // Declined / Not Interested, straight off the persisted row — used to
         // keep a decline out of the response count regardless of which stage the
         // row is currently rendered in.
-        isDeclined:       r.approval_status === "Declined" || r.contact_status === "not_interested",
+        isDeclined:       rowDeclined,
         // Did this decline happen AFTER the influencer had already engaged
         // (In Conversation or later), rather than while merely Contacted?
         // resolveAnalyticsStatus maps every decline to the same "Rejected"
@@ -238,8 +240,11 @@ export async function GET(req: Request) {
 
         // A No post card isn't a decline (INS-015), even an older manual one
         // that still carries "No content published - exited".
-        rejectionReason:  isNoPostCard ? null : r.approval_notes ?? null,
-        rejectionBucket:  isNoPostCard ? null : resolveRejectionBucket(r.approval_notes),
+        // Only a declined creator has a decline reason (INS-051). approval_notes
+        // can still hold a note on a creator who was approved, reopened or never
+        // declined, and counting those inflated "Others" past the decline count.
+        rejectionReason:  isNoPostCard || !rowDeclined ? null : r.approval_notes ?? null,
+        rejectionBucket:  isNoPostCard || !rowDeclined ? null : resolveRejectionBucket(r.approval_notes),
 
         // Detected posts first, same as likes/comments; otherwise the views
         // fetched from (or typed against) the Post Tracker's post link.
@@ -481,8 +486,9 @@ function resolveAnalyticsStatus(
     (productDetails.closedStatus as string) ?? null
   )
 
-  // Plain UGC needs no post: keep out of post rate.
-  if ((closed === "Delivered" || closed === "Posted") && productDetails.campaignType === "ugc") return "UGC"
+  // UGC without Affiliate needs no post: keep out of post rate.
+  const collab = collabOf(productDetails)
+  if ((closed === "Delivered" || closed === "Posted") && collab?.type === "ugc" && !collab.affiliate) return "UGC"
 
   if (closed) {
     switch (closed) {

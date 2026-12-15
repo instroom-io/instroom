@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
+import Link from "next/link"
 import {
   IconHash,
   IconAt,
@@ -12,6 +13,7 @@ import {
   IconBrandInstagram,
   IconBrandTiktok,
   IconClock,
+  IconSettings,
 } from "@tabler/icons-react"
 import { Switch } from "@/components/ui/switch"
 import { Button } from "@/components/ui/button"
@@ -35,13 +37,25 @@ type Quota = {
  *  subscription — this card never handles payment. */
 const ADDON_PRICE = 19
 
+/** Settings › Post Detection, where the brand-wide fields live (INS-018). */
+export const detectionSettingsHref = (brandId: string) =>
+  `/dashboard/settings/post-detection?brandId=${encodeURIComponent(brandId)}`
+
+/**
+ * Two views of the same brand-wide detection (INS-018):
+ *   • without biId — Settings › Post Detection: the on/off switch, add-on
+ *     unlock, brand account, hashtags, keyword and daily check times.
+ *   • with biId    — one creator's Post tab: a one-line status, "Check now"
+ *     for this creator, their detected posts and a link to the settings.
+ */
 export default function AutoPostDetectionCard({
   brandId,
   biId,
   onDetectedPost,
 }: {
   brandId: string
-  biId: string
+  /** The creator whose Post tab this is. Omit for the brand settings page. */
+  biId?: string
   /** Accepted for call-site compatibility; the gate is now the add-on, not the plan. */
   subscriptionStatus?: string
   /**
@@ -86,7 +100,7 @@ export default function AutoPostDetectionCard({
 
   const load = useCallback(() => {
     setLoading(true)
-    fetch(`/api/post-tracker/detection?brandId=${encodeURIComponent(brandId)}&biId=${encodeURIComponent(biId)}`)
+    fetch(`/api/post-tracker/detection?brandId=${encodeURIComponent(brandId)}${biId ? `&biId=${encodeURIComponent(biId)}` : ""}`)
       .then((r) => r.json())
       .then((data) => {
         setEnabled(data.enabled ?? false)
@@ -280,8 +294,9 @@ export default function AutoPostDetectionCard({
       const res = await fetch("/api/post-tracker/detection/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // biId: check only this influencer, on their own platform.
-        body: JSON.stringify({ brandId, biId }),
+        // biId: check only this influencer, on their own platform. Without
+        // it (the settings page) the whole brand is checked.
+        body: JSON.stringify(biId ? { brandId, biId } : { brandId }),
       })
       const data = await res.json()
 
@@ -344,6 +359,26 @@ export default function AutoPostDetectionCard({
   // card would otherwise say "Monitoring enabled" while every creator quietly
   // drifts to No post (INS-012).
   const nothingToWatch = !instagramUsername.trim() && !hashtags.trim() && !tiktokKeyword.trim()
+
+  if (biId) {
+    return (
+      <CreatorDetectionStatus
+        brandId={brandId}
+        biId={biId}
+        loading={loading}
+        addonActive={addonActive}
+        enabled={enabled}
+        nothingToWatch={nothingToWatch}
+        hasMonitoringInput={hasMonitoringInput}
+        checking={checking}
+        quotaReached={quotaReached}
+        checkMsg={checkMsg}
+        onCheckNow={() => void runNow()}
+        posts={posts}
+        postsHasMore={postsHasMore}
+      />
+    )
+  }
 
   return (
     <div className="rounded-xl border border-gray-100 bg-white">
@@ -612,24 +647,146 @@ export default function AutoPostDetectionCard({
                 ) : null
               )}
 
-              <div className="flex flex-col gap-1.5 pt-1">
-                <div className="text-[11px] font-semibold text-gray-500">Recently detected posts</div>
-                {/* Own component so its 45s poll re-renders the list alone —
-                    the inputs above keep focus and the page keeps its scroll. */}
-                <DetectedPostsList
-                  brandId={brandId}
-                  biId={biId}
-                  enabled={enabled}
-                  initialPosts={posts}
-                  initialHasMore={postsHasMore}
-                  loading={loading}
-                />
-              </div>
             </>
           )}
         </div>
       )}
 
+    </div>
+  )
+}
+
+/**
+ * The creator's Post tab: brand settings are NOT edited here (INS-018), so it
+ * can't be confused with this creator's own Save Changes. One status line,
+ * "Check now" for this creator, their detected posts, and a link to Settings.
+ */
+function CreatorDetectionStatus({
+  brandId, biId, loading, addonActive, enabled, nothingToWatch, hasMonitoringInput,
+  checking, quotaReached, checkMsg, onCheckNow, posts, postsHasMore,
+}: {
+  brandId: string
+  biId: string
+  loading: boolean
+  addonActive: boolean | null
+  enabled: boolean
+  nothingToWatch: boolean
+  hasMonitoringInput: boolean
+  checking: boolean
+  quotaReached: boolean
+  checkMsg: string
+  onCheckNow: () => void
+  posts: DetectedPost[]
+  postsHasMore: boolean
+}) {
+  const state = addonActive === false
+    ? { dot: "bg-gray-300", text: "text-gray-500", label: "Off — Automatic Post Detection is an add-on" }
+    : !enabled
+      ? { dot: "bg-gray-300", text: "text-gray-500", label: "Monitoring off for this brand" }
+      : nothingToWatch
+        ? { dot: "bg-amber-400", text: "text-[#854F0B]", label: "On, but nothing to watch: add your brand account or a hashtag" }
+        : { dot: "bg-[#1FAE5B]", text: "text-[#0F6B3E]", label: "Monitoring on for this brand" }
+
+  return (
+    <div className="rounded-xl border border-gray-100 bg-white">
+      <div className="flex items-center gap-2.5 px-4 py-3">
+        <div className="w-8 h-8 rounded-lg bg-[#0F6B3E]/10 flex items-center justify-center flex-shrink-0">
+          <IconRadar2 size={16} className="text-[#0F6B3E]" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-semibold text-gray-900">Automatic Post Detection</div>
+          {loading && addonActive === null ? (
+            <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
+              <IconLoader2 size={11} className="animate-spin" /> Loading…
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 text-[11px] font-medium">
+              <span className={`h-1.5 w-1.5 rounded-full flex-shrink-0 ${state.dot}`} />
+              <span className={state.text}>{state.label}</span>
+            </div>
+          )}
+        </div>
+        {enabled && addonActive && (
+          <button
+            type="button"
+            onClick={onCheckNow}
+            disabled={checking || quotaReached || !hasMonitoringInput}
+            title={!hasMonitoringInput ? "Add the brand's Instagram account or keyword in Settings first" : "Look for new posts by this creator now"}
+            className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-[10px] font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 flex-shrink-0"
+          >
+            {checking ? <IconLoader2 size={11} className="animate-spin" /> : <IconRefresh size={11} />}
+            {checking ? "Checking…" : "Check now"}
+          </button>
+        )}
+      </div>
+
+      <div className="px-4 pb-3 flex flex-col gap-2">
+        <Link
+          href={detectionSettingsHref(brandId)}
+          className="inline-flex items-center gap-1 self-start text-[11px] font-medium text-[#0F6B3E] hover:underline"
+        >
+          <IconSettings size={12} />
+          Edit detection settings →
+        </Link>
+        <p className="text-[10px] text-gray-400">
+          Brand account, hashtags, keyword and daily check times are set once for the whole brand in Settings › Post Detection.
+        </p>
+        {checkMsg && <div className="text-[10px] text-gray-500">{checkMsg}</div>}
+        {quotaReached && (
+          <div className="text-[10px] text-[#854F0B]">Daily testing limit reached. Try again after the quota resets.</div>
+        )}
+
+        {addonActive && (
+          <div className="flex flex-col gap-1.5 pt-1">
+            <div className="text-[11px] font-semibold text-gray-500">Recently detected posts</div>
+            <DetectedPostsList
+              brandId={brandId}
+              biId={biId}
+              enabled={enabled}
+              initialPosts={posts}
+              initialHasMore={postsHasMore}
+              loading={loading}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Post Tracker board banner (INS-018): detection is switched on but has no
+ * brand account, hashtag or keyword, so it can never find a post and every
+ * creator drifts to No post. Shown on the board, not only inside a creator.
+ */
+export function DetectionNothingToWatchBanner({ brandId }: { brandId: string }) {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/post-tracker/detection?brandId=${encodeURIComponent(brandId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d) return
+        const empty = !String(d.instagramUsername ?? "").trim() && !String(d.hashtags ?? "").trim() && !String(d.tiktokKeyword ?? "").trim()
+        setShow(Boolean(d.enabled) && empty)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [brandId])
+
+  if (!show) return null
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[#f5e2b0] bg-[#fff8e1] px-4 py-2.5">
+      <IconRadar2 size={16} className="text-[#854F0B] flex-shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="text-[12px] font-semibold text-[#854F0B]">Post detection has nothing to watch.</p>
+        <p className="text-[11px] text-[#8a6520]">
+          Add your brand account or a hashtag. Until then no posts are found, and creators move to No post after 10 days in Delivered.
+        </p>
+      </div>
+      <Link href={detectionSettingsHref(brandId)} className="text-[12px] font-semibold text-[#0F6B3E] hover:underline whitespace-nowrap">
+        Edit detection settings →
+      </Link>
     </div>
   )
 }

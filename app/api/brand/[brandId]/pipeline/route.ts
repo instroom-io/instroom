@@ -24,6 +24,7 @@
 //      Campaign is now a select (only id + name needed) — avoids pulling
 //      extra Prisma relation objects into memory.
 
+import { collabOf, type Collab } from "@/lib/collab-types"
 import { NextRequest, NextResponse } from "next/server"
 import { getOutreachStatuses } from "@/lib/auto-outreach-queue"
 import { getServerSession } from "next-auth/next"
@@ -269,11 +270,18 @@ export async function GET(
         )
 
         let collabType: string | undefined
+        let collab: Collab | null = null
+        let usageRights: string | null = null
+        let usageRightsPeriod = ""
         let completed = false
         if (bi.product_details) {
           try {
             const details = JSON.parse(bi.product_details)
-            collabType = details?.campaignType || undefined
+            // The new type (INS-038); old values are mapped on read.
+            collab = collabOf(details)
+            collabType = collab?.type
+            usageRights = typeof details?.usageRights === "string" ? details.usageRights : null
+            usageRightsPeriod = typeof details?.usageRightsPeriod === "string" ? details.usageRightsPeriod : ""
             completed = details?.completed === true
           } catch { /* malformed — ignore */ }
         }
@@ -284,6 +292,9 @@ export async function GET(
           campaignId:    bi.campaign_id,
           campaignName:  bi.campaign?.name ?? null,
           collabType,
+          collab,
+          usageRights,
+          usageRightsPeriod,
 
           influencer:      inf.full_name || inf.handle,
           instagramHandle: inf.platform === "instagram" ? `@${inf.handle}` : inf.handle,

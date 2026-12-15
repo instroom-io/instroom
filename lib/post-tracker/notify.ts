@@ -53,6 +53,17 @@ export function notifyPostLanded(
   }), opts.excludeUserId)
 }
 
+export function notifyUsageRightsEnding(
+  brandId: string,
+  brandInfluencerId: string,
+  opts: { endLabel: string; daysLeft: number }
+): Promise<void> {
+  return notifyBrandTeam(brandId, brandInfluencerId, "usage_rights_ending", (name, brand) => ({
+    title: `Usage rights for ${name} end ${opts.daysLeft === 0 ? "today" : `in ${opts.daysLeft} day${opts.daysLeft === 1 ? "" : "s"}`}`,
+    message: `${name}${brand}: usage rights end ${opts.endLabel}. After that, stop reusing their content (organic or ads) unless the rights are extended.`,
+  }))
+}
+
 export function notifyContentApproved(
   brandId: string,
   brandInfluencerId: string,

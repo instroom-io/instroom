@@ -2,7 +2,7 @@ import { Button, Heading, Section, Text } from "react-email"
 import * as React from "react"
 import { EmailLayout, colors, btn, bodyText } from "./layout"
 
-export type NotifType = "influencer_reply" | "stage_change" | "deal_agreed" | "post_detected" | "content_approved" | "refund_approved" | "refund_denied"
+export type NotifType = "influencer_reply" | "stage_change" | "deal_agreed" | "post_detected" | "content_approved" | "refund_approved" | "refund_denied" | "usage_rights_ending"
 
 interface NotificationEmailProps {
   name:       string
@@ -54,6 +54,12 @@ const typeConfig: Record<NotifType, { icon: string; label: string; bg: string; c
     label: "Refund update",
     bg:    "#F3F4F6",
     color: "#4B5563",
+  },
+  usage_rights_ending: {
+    icon:  "⏳",
+    label: "Usage rights ending",
+    bg:    "#FEF6E4",
+    color: "#7A5200",
   },
 }
 
