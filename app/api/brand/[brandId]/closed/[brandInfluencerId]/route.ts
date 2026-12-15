@@ -11,6 +11,8 @@ import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import { postKey } from "@/lib/post-tracker/apply"
 import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
 import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
+import { dealNeedsPosts, dealSummary, deliverablesForDeal, isUgcDeal, parseDeal, readDeal, type Deal } from "@/lib/deal-posts"
+import { logActivity } from "@/lib/activity-log"
 import { ALL_POSTS_DELIVERED_SOURCE, completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
@@ -87,6 +89,8 @@ export async function PATCH(
       // Owner/manager override: mark Completed with fewer posts than owed,
       // with a reason (INS-037).
       completedReason,
+      // "Edit deal": platforms + posts required by format (INS-036).
+      deal,
       // No-deliverable case only.
       usageRights, driveLink,
       agreedRate, // null clears
@@ -155,6 +159,14 @@ export async function PATCH(
 
     // ✅ Parse existing JSON safely
     const productDetails = safeParse(record.product_details)
+
+    // "Edit deal" — validated before anything is written.
+    let newDeal: Deal | undefined
+    if (deal !== undefined) {
+      const parsed = parseDeal(deal, dealNeedsPosts(campaignType !== undefined ? campaignType : productDetails.campaignType))
+      if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      newDeal = parsed.deal
+    }
     // The column before this save, for History (Completed split out of Posted).
     const historyFrom = postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage)
 
@@ -282,6 +294,24 @@ export async function PATCH(
     if (paidCollabData !== undefined) {
       productDetails.paidCollab = paidCollabData
     }
+    // The deal is the one place the post count changes: its deliverables are
+    // rebuilt from it, keeping every post already logged.
+    let dealChange: { from: string; to: string } | null = null
+    if (newDeal) {
+      const prevDeal = readDeal(productDetails)
+      const prevRequired = postsProgress(productDetails.paidCollab, record.post_url).required
+      const paidCollab = (productDetails.paidCollab ?? {}) as Record<string, unknown>
+      productDetails.paidCollab = {
+        ...paidCollab,
+        deliverables: deliverablesForDeal(paidCollab.deliverables, newDeal, typeof postUrl === "string" ? postUrl : record.post_url),
+      }
+      productDetails.deal = newDeal
+      dealChange = {
+        from: prevDeal?.confirmed ? dealSummary(prevDeal) : `${prevRequired} post${prevRequired === 1 ? "" : "s"} (not checked)`,
+        to: dealSummary(newDeal),
+      }
+      if (dealChange.from === dealChange.to) dealChange = null
+    }
     if (campaignType !== undefined) {
       productDetails.campaignType = campaignType
     }
@@ -312,7 +342,7 @@ export async function PATCH(
     // the brand accepted 2 of 3. Leaving Posted clears it.
     const effectiveStatus = closedStatus ?? storedStatus
     const legacyUrl = typeof postUrl === "string" ? postUrl : record.post_url
-    const progress = postsProgress(productDetails.paidCollab, legacyUrl, ugcOnly, singleDriveLink)
+    const progress = postsProgress(productDetails.paidCollab, legacyUrl, ugcOnly || isUgcDeal(productDetails.campaignType), singleDriveLink)
     const reason = typeof completedReason === "string" ? completedReason.trim().slice(0, 300) : ""
     let autoCompleted = false
     if (completed === true) {
@@ -346,7 +376,7 @@ export async function PATCH(
       const before = safeParse(record.product_details)
       const wasComplete = storedStatus === "Posted" && postsProgress(
         before.paidCollab, record.post_url,
-        isUgcOnly(before.campaignType), String(before.driveLink ?? "")
+        isUgcOnly(before.campaignType) || isUgcDeal(before.campaignType), String(before.driveLink ?? "")
       ).complete
       if (!wasComplete) {
         productDetails.completed = true
@@ -578,6 +608,17 @@ export async function PATCH(
         from: "Posted",
         to: "Completed",
         automaticSource: ALL_POSTS_DELIVERED_SOURCE,
+      }).catch(console.error)
+    }
+
+    if (dealChange) {
+      logActivity({
+        brandId,
+        userId: session.user.id,
+        action: "posttracker.deal_changed",
+        entityType: "brand_influencer",
+        entityId: brandInfluencerId,
+        details: dealChange,
       }).catch(console.error)
     }
 

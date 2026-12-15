@@ -27,6 +27,9 @@ export interface CampaignDeliverable {
   driveLink?: string
   /** Unset falls back to the influencer-level value. */
   usageRights?: string
+  /** The deal slot this post fills (lib/deal-posts), e.g. instagram + story. */
+  platform?: string
+  format?: string
 }
 
 /** Sum one metric across deliverables; null when no deliverable has it. */

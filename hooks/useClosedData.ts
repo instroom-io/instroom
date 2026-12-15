@@ -7,6 +7,8 @@
 //   4. On failure: silent rollback via snapshot
 //   5. updatePaidCollab / updateCampaignType: same pattern
 
+import { deliverablesForDeal, isUgcDeal, type Deal, type DealInput } from "@/lib/deal-posts"
+import { postsProgress } from "@/lib/post-tracker/completion"
 import { useCallback, useRef, useState } from "react"
 import {
   useCachedFetch,
@@ -23,7 +25,7 @@ import {
 } from "@/lib/data-cache"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
 import { parseMetricInput } from "@/lib/post-tracker-status"
-import { contentReviewed, type CampaignDeliverable } from "@/lib/deliverables"
+import { contentReviewed, isUgcOnly, type CampaignDeliverable } from "@/lib/deliverables"
 import type { PayStructure, OrderProduct } from "@/lib/pipeline-transitions"
 import { mutationErrorMessage } from "@/lib/user-facing-error"
 
@@ -81,6 +83,8 @@ export interface ClosedInfluencer {
   campaignType: string | null
 
   productDetails: string | null
+  /** Platforms + posts required by format (INS-036); null on older deals. */
+  deal: Deal | null
   shippedAt: string | null
   deliveredAt: string | null
   trackingNumber: string | null
@@ -220,6 +224,8 @@ interface UseClosedDataReturn {
   /** `reason` marks Completed early, with fewer posts than owed (owners/managers). */
   markCompleted: (id: string, completed: boolean, reason?: string) => Promise<UpdateColumnResult>
   updateCampaignType: (id: string, campaignType: string) => Promise<boolean>
+  /** "Edit deal": platforms + posts required by format (INS-036). */
+  updateDeal: (id: string, deal: DealInput) => Promise<boolean>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
   /**
@@ -820,6 +826,62 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     [brandId, cacheKey, setDataCached, beginWrite, endWrite]
   )
 
+  // ── Edit deal (optimistic) ────────────────────────────────────────────────
+  // The only place the post count changes. The deliverables are rebuilt the
+  // same way the route does (lib/deal-posts), and a card in Posted whose posts
+  // are now all in moves to Completed, as the route does.
+  const updateDeal = useCallback(
+    async (id: string, deal: DealInput): Promise<boolean> => {
+      if (!brandId) return false
+      const writeSeq = cacheKey ? beginRowWrite(cacheKey, id) : 0
+      beginWrite()
+      let previous: ClosedInfluencer | undefined
+      setDataCached((prev) => {
+        previous = prev.find((item) => item.id === id)
+        return prev.map((item) => {
+          if (item.id !== id) return item
+          const deliverables = deliverablesForDeal(item.paidCollabData?.deliverables, deal, item.postUrl)
+          const paidCollabData = { ...(item.paidCollabData ?? {}), deliverables } as PaidCollabData
+          const ugc = isUgcOnly(item.campaignType) || isUgcDeal(item.campaignType)
+          const nowComplete = postsProgress(paidCollabData, item.postUrl, ugc, item.driveLink).complete
+          const wasComplete = postsProgress(item.paidCollabData, item.postUrl, ugc, item.driveLink).complete
+          return {
+            ...item,
+            deal: { ...deal, confirmed: true },
+            paidCollabData,
+            completed: item.completed || (item.closedStatus === "Posted" && nowComplete && !wasComplete),
+          }
+        })
+      })
+      let writeOk = true
+      const rollback = () => {
+        writeOk = false
+        if (cacheKey && !isLatestRowWrite(cacheKey, id, writeSeq)) return
+        if (!previous) return
+        setDataCached((prev) => prev.map((item) => (item.id === id ? previous! : item)))
+      }
+      try {
+        const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
+          method:  "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify({ deal }),
+        })
+        if (!res.ok) {
+          rollback()
+          return false
+        }
+        invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
+        return true
+      } catch {
+        rollback()
+        return false
+      } finally {
+        endWrite(writeOk)
+      }
+    },
+    [brandId, cacheKey, setDataCached, beginWrite, endWrite]
+  )
+
   // ── Update Post URL (optimistic) ──────────────────────────────────────────
   // Evidence that a post exists — the Posted stage requires it for manual moves.
   const updatePostUrl = useCallback(
@@ -1169,6 +1231,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     updatePaidCollab,
     markCompleted,
     updateCampaignType,
+    updateDeal,
     updatePostUrl,
     updateOrderDetails,
     updatePostDetails,

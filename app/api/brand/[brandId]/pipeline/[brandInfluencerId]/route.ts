@@ -29,6 +29,7 @@ import type { NotifType } from "@/emails/notification"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import { hasBrandCapability } from "@/lib/permissions"
 import { parseDeliverableNames, applyDeliverableNames } from "@/lib/deliverables"
+import { dealNeedsPosts, deliverablesForDeal, parseDeal, type Deal } from "@/lib/deal-posts"
 import {
   derivePipelineStage,
   isTransitionAllowed,
@@ -53,7 +54,7 @@ export async function PATCH(
     const { brandId, brandInfluencerId } = await params
 
     const body = await req.json()
-    const { pipelineStatus, niReason, declineNotes, collaborationType, notes, campaignDeliverables, agreedRate, commissionRate } = body as {
+    const { pipelineStatus, niReason, declineNotes, collaborationType, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
       pipelineStatus?: string
       niReason?: string
       /** Free-text explanation, sent only with an "Others" decline. */
@@ -62,6 +63,8 @@ export async function PATCH(
       notes?: string
       /** Deliverable names chosen on the hand-over — see lib/deliverables. */
       campaignDeliverables?: unknown
+      /** Platforms + posts required by format (INS-036/042) — see lib/deal-posts. */
+      deal?: unknown
       /** Flat fee (agreed rate), paid types. */
       agreedRate?: unknown
       /** Commission rate (%), commission types. */
@@ -88,6 +91,12 @@ export async function PATCH(
         : undefined
     if (deliverableNames === null) {
       return NextResponse.json({ error: "Invalid campaignDeliverables" }, { status: 400 })
+    }
+    let deal: Deal | undefined
+    if (rawDeal !== undefined && collaborationType !== undefined) {
+      const parsed = parseDeal(rawDeal, dealNeedsPosts(collaborationType))
+      if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      deal = parsed.deal
     }
 
     // Notes aren't a stage transition, so they use manageInfluencers (not the
@@ -138,7 +147,7 @@ export async function PATCH(
       hasBrandCapability(brandId, session.user.id, "approveInfluencers"),
       prisma.brandInfluencer.findUnique({
         where: { id: brandInfluencerId, brand_id: brandId },
-        select: { contact_status: true, stage: true, product_details: true, approval_status: true, partner: { select: { id: true } } },
+        select: { contact_status: true, stage: true, product_details: true, post_url: true, approval_status: true, partner: { select: { id: true } } },
       }),
     ]))
 
@@ -206,7 +215,13 @@ export async function PATCH(
       }
       // Campaign deliverables live in the same blob, in the array Post Tracker
       // and the Paid Collaboration editor already read (paidCollab.deliverables).
-      if (deliverableNames) {
+      // A deal sets one deliverable per required post; it replaces the
+      // older free-text deliverable names.
+      if (deal) {
+        const paidCollab = (details.paidCollab ?? {}) as Record<string, unknown>
+        details.deal = deal
+        details.paidCollab = { ...paidCollab, deliverables: deliverablesForDeal(paidCollab.deliverables, deal, before?.post_url) }
+      } else if (deliverableNames) {
         const paidCollab = (details.paidCollab ?? {}) as Record<string, unknown>
         details.paidCollab = { ...paidCollab, deliverables: applyDeliverableNames(paidCollab.deliverables, deliverableNames) }
       }
