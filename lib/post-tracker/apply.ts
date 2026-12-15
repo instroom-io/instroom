@@ -27,7 +27,8 @@ import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { parsePostUrl, type SocialPost } from "@/lib/scrapecreators"
 import { isClosedColumn, mapClosedToPipelineFields, type ClosedColumn } from "@/lib/post-tracker-status"
 import { clearNoPostMarkers } from "./no-post"
-import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, contentReviewed, MAX_DELIVERABLES } from "@/lib/deliverables"
+import { ALL_POSTS_DELIVERED_SOURCE, postsProgress } from "./completion"
+import { getDeliverables, deliverablePostUrl, blankDeliverable, sumDeliverableMetric, effectiveUsageRights, contentReviewed, isUgcOnly, MAX_DELIVERABLES } from "@/lib/deliverables"
 import { notifyPostLanded } from "./notify"
 import { logStageMove, brandOwnerId } from "@/lib/stage-history"
 
@@ -229,15 +230,23 @@ export async function recordPostOnInfluencer(
     details.completed = false
   }
   if (!contentReviewed(details.paidCollab)) details.needsReview = true
+
+  // The last post owed → Completed, automatically (INS-037).
+  const finalPostUrl = typeof data.post_url === "string" ? data.post_url : current.post_url
+  const autoCompleted =
+    details.closedStatus === "Posted" &&
+    details.completed !== true &&
+    postsProgress(details.paidCollab, finalPostUrl, isUgcOnly(details.campaignType as string | null | undefined), String(details.driveLink ?? "")).complete
+  if (autoCompleted) details.completed = true
   data.product_details = JSON.stringify(details)
 
   if (!(await writeCard(brandInfluencerId, brandId, current.updated_at, data, post))) return "changed-concurrently"
 
   const outcome: RecordOutcome = awaitingFirstPost ? "moved-to-posted" : "deliverable-filled"
-  if (awaitingFirstPost && column) {
+  if ((awaitingFirstPost && column) || autoCompleted) {
     // History: shown as "Automatic: Post detection", stored under the owner.
     const ownerId = await brandOwnerId(brandId)
-    if (ownerId) {
+    if (ownerId && awaitingFirstPost && column) {
       await logStageMove({
         brandId,
         userId: ownerId,
@@ -246,6 +255,17 @@ export async function recordPostOnInfluencer(
         from: column,
         to: "Posted",
         automaticSource: "Post detection",
+      })
+    }
+    if (ownerId && autoCompleted) {
+      await logStageMove({
+        brandId,
+        userId: ownerId,
+        action: "posttracker.stage_changed",
+        entityId: brandInfluencerId,
+        from: "Posted",
+        to: "Completed",
+        automaticSource: ALL_POSTS_DELIVERED_SOURCE,
       })
     }
   }

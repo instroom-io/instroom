@@ -6,11 +6,12 @@ import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
 import { hasBrandCapability } from "@/lib/permissions"
 import { mapClosedToPipelineFields, parseMetricInput, isClosedColumn, type ClosedColumn } from "@/lib/post-tracker-status"
-import { getDeliverables, getDeliverableProgress, isUgcOnly, contentReviewed } from "@/lib/deliverables"
+import { getDeliverables, isUgcOnly, contentReviewed } from "@/lib/deliverables"
 import { orderProductsOf, type OrderProduct } from "@/lib/pipeline-transitions"
 import { postKey } from "@/lib/post-tracker/apply"
 import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
 import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
+import { ALL_POSTS_DELIVERED_SOURCE, completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 
@@ -83,6 +84,9 @@ export async function PATCH(
       scriptStatus, contentStatus,
       // "Mark as completed" on a Posted row — stored as product_details.completed.
       completed,
+      // Owner/manager override: mark Completed with fewer posts than owed,
+      // with a reason (INS-037).
+      completedReason,
       // No-deliverable case only.
       usageRights, driveLink,
       agreedRate, // null clears
@@ -301,26 +305,54 @@ export async function PATCH(
       else delete productDetails.driveLink
     }
 
-    // ── Completed ─────────────────────────────────────────────────────────────
-    // Only a Posted row whose every deliverable has a post link (or, with no
-    // deliverables, that has a Post URL) can be marked completed. Leaving
-    // Posted clears it, so a row only sits in Completed while it is Posted.
+    // ── Completed = every required post delivered (INS-037) ─────────────────
+    // Moves there automatically when the last post owed is logged. A manual
+    // "Mark as completed" before that is refused, unless an owner/manager
+    // (this route already requires approveInfluencers) gives a reason, e.g.
+    // the brand accepted 2 of 3. Leaving Posted clears it.
+    const effectiveStatus = closedStatus ?? storedStatus
+    const legacyUrl = typeof postUrl === "string" ? postUrl : record.post_url
+    const progress = postsProgress(productDetails.paidCollab, legacyUrl, ugcOnly, singleDriveLink)
+    const reason = typeof completedReason === "string" ? completedReason.trim().slice(0, 300) : ""
+    let autoCompleted = false
     if (completed === true) {
-      const effectiveStatus = closedStatus ?? storedStatus
-      const legacyUrl = typeof postUrl === "string" ? postUrl : record.post_url
-      const progress = getDeliverableProgress(productDetails.paidCollab, legacyUrl, ugcOnly)
-      const ready = progress.total > 0
-        ? progress.complete
-        : Boolean(legacyUrl && legacyUrl.trim()) || (ugcOnly && Boolean(singleDriveLink))
-      if (effectiveStatus !== "Posted" || !ready) {
+      if (effectiveStatus !== "Posted") {
+        return NextResponse.json({ error: "Only a Posted creator can be completed." }, { status: 409 })
+      }
+      if (!progress.complete && !reason) {
         return NextResponse.json(
-          { error: "Add a post link for every deliverable before marking this influencer completed." },
+          { error: completionBlockedMessage(progress), progress, reasonRequired: true },
           { status: 409 }
         )
       }
       productDetails.completed = true
+      if (!progress.complete) {
+        productDetails.completedOverride = {
+          reason,
+          delivered: progress.delivered,
+          required: progress.required,
+          by: session.user.id,
+          at: new Date().toISOString(),
+        }
+      } else {
+        delete productDetails.completedOverride
+      }
     } else if (completed === false || (closedStatus !== undefined && closedStatus !== "Posted")) {
       productDetails.completed = false
+      delete productDetails.completedOverride
+    } else if (effectiveStatus === "Posted" && productDetails.completed !== true && progress.complete) {
+      // Only when this save delivers the last post: a card someone moved back
+      // to Posted on purpose isn't re-completed by an unrelated save.
+      const before = safeParse(record.product_details)
+      const wasComplete = storedStatus === "Posted" && postsProgress(
+        before.paidCollab, record.post_url,
+        isUgcOnly(before.campaignType), String(before.driveLink ?? "")
+      ).complete
+      if (!wasComplete) {
+        productDetails.completed = true
+        delete productDetails.completedOverride
+        autoCompleted = true
+      }
     }
 
     // ✅ Script/Content Status — a bulk-set across paidCollab.deliverables[],
@@ -525,13 +557,27 @@ export async function PATCH(
     // logStageMove skips a save that didn't change the column, merges moves
     // within 10s, and drops a move that ends where it started.
     if (closedStatus !== undefined || completed !== undefined) {
+      const override = completed === true && !progress.complete && reason
       logStageMove({
         brandId,
         userId: session.user.id,
         action: "posttracker.stage_changed",
         entityId: brandInfluencerId,
         from: historyFrom,
-        to: postTrackerStageLabel(productDetails.closedStatus, productDetails.completed, record.stage),
+        // The person's move ends at Posted; the automatic step is its own entry.
+        to: postTrackerStageLabel(productDetails.closedStatus, autoCompleted ? false : productDetails.completed, record.stage),
+        ...(override ? { details: { reason: `Accepted with ${progress.delivered} of ${progress.required}: ${reason}` } } : {}),
+      }).catch(console.error)
+    }
+    if (autoCompleted) {
+      logStageMove({
+        brandId,
+        userId: session.user.id,
+        action: "posttracker.stage_changed",
+        entityId: brandInfluencerId,
+        from: "Posted",
+        to: "Completed",
+        automaticSource: ALL_POSTS_DELIVERED_SOURCE,
       }).catch(console.error)
     }
 
