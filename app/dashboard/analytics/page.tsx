@@ -957,12 +957,13 @@ function AnalyticsPageContent() {
     const allReasons = [...hardPassReasons, ...softPassReasons, ...otherPassReasons]
     allReasons.forEach(r => { reasonsBreakdown[r] = 0 })
 
-    dataToUse.filter(i => i.rejectionReason).forEach(i => {
-      const reason = i.rejectionReason || OTHER_REASON
-      if (allReasons.includes(reason)) {
-        reasonsBreakdown[reason] = (reasonsBreakdown[reason] || 0) + 1
-      }
-      else reasonsBreakdown[OTHER_REASON] = (reasonsBreakdown[OTHER_REASON] || 0) + 1
+    // One reason per declined creator (INS-051): the same rows the funnel
+    // counts as Not interested, so the reasons always add up to the declines
+    // and no share can pass 100%. A decline with no recognised reason (none
+    // picked, or a legacy free-text note) counts once under Others.
+    dataToUse.filter(i => i.pipelineStatus === "Rejected").forEach(i => {
+      const reason = i.rejectionReason && allReasons.includes(i.rejectionReason) ? i.rejectionReason : OTHER_REASON
+      reasonsBreakdown[reason] = (reasonsBreakdown[reason] || 0) + 1
     })
 
     const hardTotal  = hardPassReasons.reduce((sum, r) => sum + (reasonsBreakdown[r] || 0), 0)
