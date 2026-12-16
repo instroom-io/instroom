@@ -534,7 +534,6 @@ export default function FeaturesPage() {
                 "Connect Gmail or Outlook in one click",
                 "Every email auto-tagged to campaign and stage",
                 "Personalized templates with creator variables",
-                "Follow-up reminders tied to the conversation",
                 "Off-email chats (like IG DMs) still tracked in the pipeline",
               ].map((item) => (
                 <li key={item}>
@@ -543,6 +542,10 @@ export default function FeaturesPage() {
                 </li>
               ))}
             </ul>
+            <p className="caveat">
+              Instroom isn&apos;t a bulk email tool or a contact list. You email creators one at a time from your
+              own Gmail or Outlook, and you only see the creators your team adds.
+            </p>
           </div>
         </div>
         </div>
@@ -560,17 +563,17 @@ export default function FeaturesPage() {
               later and the full history is waiting — no rebuilding context every time.
             </p>
             <p>
-              Add a creator and their profile auto-fills with engagement rate, follower count, email, and
-              location, so you&apos;re not hunting for it by hand. Tags, notes, and custom fields keep your whole
+              Add a creator and their profile fills in their public stats (engagement rate, follower count
+              and location), so you&apos;re not hunting for it by hand. Tags, notes, and custom fields keep your whole
               team seeing the same creator the same way.
             </p>
             <ul className="checks">
               {[
-                "Auto-enriched profiles: engagement, followers, email & location",
+                "Profiles fill in public stats: engagement, followers & location",
                 "Full campaign, content, and payment history per creator",
                 "Tags, custom fields, and internal notes",
                 "Shared across your team with role-based access",
-                "Quick search across your entire creator database",
+                "Quick search across the creators your team has added",
               ].map((item) => (
                 <li key={item}>
                   <span className="c"><Check /></span>

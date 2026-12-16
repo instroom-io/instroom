@@ -30,7 +30,8 @@ import {
 } from "@tabler/icons-react"
 
 const HERO_SIDEBAR_ICONS = [
-  { Icon: IconSearch, label: "Discovery", active: false },
+  // INS-072: hidden until Discovery ships.
+  // { Icon: IconSearch, label: "Discovery", active: false },
   { Icon: IconMail, label: "Inbox", active: false },
   { Icon: IconUsers, label: "Influencers List", active: false },
   { Icon: IconGitBranch, label: "Pipeline", active: true },
@@ -176,9 +177,10 @@ export function LandingPage() {
     { q: "Do I need the full platform, or can I start with just the Chrome Extension?", a: "Either works. The Chrome Extension is a free standalone tool — you can use it without ever signing up for the full platform. If you want everything in one workspace later, you can connect it to Instroom and your data carries over." },
     { q: "What happens after I sign up?", a: "Your workspace is ready right away. Basic is free forever — no credit card, no time limit. Upgrade to Solo or Team whenever you need more workspaces and campaigns." },
     { q: "Can I import my existing creator data from spreadsheets?", a: "Yes. You can import creators via CSV during setup or any time after. We keep the import flexible because we know every agency's spreadsheet is laid out differently." },
+    { q: "Is Instroom a bulk email tool or a contact list?", a: "No. You email creators one at a time from your own Gmail or Outlook, and each workspace only holds the creators your team adds. We don't sell, share or pool creator data across customers." },
     { q: "Is my data secure, especially if I'm managing client campaigns?", a: "Yes. Each workspace is isolated, and access is controlled by role-based permissions (Admin, Manager, Viewer, Researcher). Shared workspaces work like Google Drive, you control who can see and edit what. See our Privacy Policy for full details." },
     { q: "What if I outgrow my plan?", a: "Upgrade any time. Solo accounts can move to Team when they need more than one workspace; Team includes 3. Everything you've built carries over, no migration required." },
-    { q: "You said the product is still being built. What does that mean for me?", a: "The core platform (campaigns, creator CRM, embedded inbox, outreach, tracking) is live and working, along with Shopify and GoAffPro integrations for reporting. Post Tracker and Discovery are still in development. If you sign up now, you get the core, and new tools roll out as they're ready. Early users have a direct line to us for feedback and feature requests." },
+    { q: "You said the product is still being built. What does that mean for me?", a: "The core platform (campaigns, creator CRM, embedded inbox, outreach, tracking) is live and working, along with Shopify and GoAffPro integrations for reporting. Post Tracker is still in development. If you sign up now, you get the core, and new tools roll out as they're ready. Early users have a direct line to us for feedback and feature requests." },
   ]
 
   const problems = [
@@ -786,7 +788,7 @@ export function LandingPage() {
           <div className={styles.standaloneGrid}>
             <div className={styles.standaloneCard}>
               <h3>Chrome Extension</h3>
-              <p>Capture creator data while you browse Instagram and TikTok. Free, with a daily usage limit.</p>
+              <p>Save a creator&apos;s public profile to your workspace in one click while you browse Instagram or TikTok. Free, with a daily usage limit.</p>
               <a
                 href="https://chromewebstore.google.com/detail/instroom-%E2%80%94-instagram-tikt/ehgceomekjhamiakclkpgadphbenlmmj"
                 target="_blank"
@@ -798,7 +800,7 @@ export function LandingPage() {
             </div>
             <div className={styles.standaloneCard}>
               <h3>Post Tracker</h3>
-              <p>Download and archive every piece of creator content, automatically. Coming soon.</p>
+              <p>Keep a record of the posts creators make for your campaigns, saved only when you have usage rights. Coming soon.</p>
               <a href="https://posttracker.instroom.io" target="_blank" rel="noopener noreferrer" className={styles.standaloneLink}>
                 Learn more →
               </a>
