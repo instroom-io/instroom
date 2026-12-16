@@ -445,7 +445,7 @@ export default function FeaturesPage() {
               spreadsheet-style list — and switch between them in a single click.
             </p>
             <p>
-              Every campaign comes with pre-built stages: prospect, reached out, negotiating, confirmed, posted,
+              Every campaign comes with pre-built stages: shortlisted, contacted, negotiating, confirmed, posted,
               paid. Customize them or use them as-is. No more setting up a new tracker for every campaign.
             </p>
             <ul className="checks">
@@ -454,7 +454,7 @@ export default function FeaturesPage() {
                 "Switch between List and Kanban in one click",
                 "Drag and drop creators between stages",
                 "Custom fields for deliverables, fees, and deadlines",
-                "Bulk actions: update, assign, or move in one move",
+                "Update, assign, or move several creators at once",
               ].map((item) => (
                 <li key={item}>
                   <span className="c"><Check /></span>
@@ -471,7 +471,7 @@ export default function FeaturesPage() {
               </div>
               <div className="kb">
                 <div className="kb-col">
-                  <h5>Reached out</h5>
+                  <h5>Contacted</h5>
                   <div className="chip"><b>Alex Rivera</b><span>IG · 1.0K · 0.4%</span></div>
                   <div className="chip"><b>Taylor Brooks</b><span>IG · 2.1K · 1.0%</span></div>
                 </div>
@@ -509,7 +509,7 @@ export default function FeaturesPage() {
               <div className="prow">
                 <span className="av">TB</span>
                 <div className="rmain"><b>Taylor Brooks</b><span>Following up on the collab rate</span></div>
-                <span className="pill blue">Reached out</span>
+                <span className="pill blue">Contacted</span>
               </div>
               <div className="prow">
                 <span className="av">DC</span>
@@ -520,7 +520,7 @@ export default function FeaturesPage() {
           </div>
           <div className="tool-text">
             <span className="tool-num">02 · Embedded Email</span>
-            <h2>Reach out, reply, and track without leaving Instroom.</h2>
+            <h2>Email creators, see replies, and track every deal without leaving Instroom.</h2>
             <p>
               Your inbox lives inside the workspace. Every email is auto-tagged to the right campaign and
               pipeline stage, so context never gets lost — and replies move the stage forward automatically.
@@ -625,12 +625,12 @@ export default function FeaturesPage() {
                 <span>Campaign summary</span>
               </div>
               <div className="stat-grid">
-                <div className="stat"><b>248</b><span>Total outreach</span></div>
+                <div className="stat"><b>248</b><span>Creators contacted</span></div>
                 <div className="stat"><b>61%</b><span>Response rate</span></div>
                 <div className="stat"><b>86</b><span>Closed deals</span></div>
               </div>
               <div className="bars">
-                <div className="bar"><span className="label">Reached out</span><div className="track"><div className="fill" style={{ width: "100%" }} /></div>248</div>
+                <div className="bar"><span className="label">Contacted</span><div className="track"><div className="fill" style={{ width: "100%" }} /></div>248</div>
                 <div className="bar"><span className="label">Responded</span><div className="track"><div className="fill" style={{ width: "61%" }} /></div>151</div>
                 <div className="bar"><span className="label">Closed</span><div className="track"><div className="fill" style={{ width: "35%" }} /></div>86</div>
               </div>

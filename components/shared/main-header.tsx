@@ -493,7 +493,7 @@ function ResourcesDropdown({ onBookDemo }: { onBookDemo: () => void }) {
   return (
     <NavDropdownShell label="Resources" width={760}>
       <DropdownHero
-        href="/blog"
+        href="/#faq"
         title="Resources"
         desc="Guides and answers to help you grow smarter"
         icon={
@@ -503,25 +503,12 @@ function ResourcesDropdown({ onBookDemo }: { onBookDemo: () => void }) {
           </svg>
         }
         pills={[
-          { label: "Blog" },
           { label: "FAQs" },
           { label: "Demo" },
         ]}
       />
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-        <DropdownCard
-          href="/blog"
-          iconBg="#e8f3fa"
-          title="Blog"
-          desc="Influencer marketing insights"
-          icon={
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-              <rect x="3" y="2" width="12" height="14" rx="1.5" stroke="#2C8EC4" strokeWidth="1.6" />
-              <path d="M6 6h6M6 9h6M6 12h4" stroke="#2C8EC4" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-          }
-        />
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
         <DropdownCard
           href="/#faq"
           iconBg="#f3f0fd"
@@ -722,7 +709,6 @@ export function MainHeader() {
             <li><Link href="/landing-nav/pricing" onClick={() => setMobileMenuOpen(false)} style={navLinkStyle("/landing-nav/pricing")}>Pricing</Link></li>
 
             <MobileAccordionSection label="Resources" open={mobileOpenSection === "resources"} onToggle={() => toggleMobileSection("resources")}>
-              <li><Link href="/blog" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/blog"), fontSize: "0.875rem" }}>Blog</Link></li>
               <li><Link href="/#faq" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/#faq"), fontSize: "0.875rem" }}>FAQs</Link></li>
               <li>
                 <button

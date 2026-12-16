@@ -102,10 +102,10 @@ export default function InstroomPrivacyPolicy() {
             items={[
               "Log data: IP address, browser type, pages visited, actions taken within the platform",
               "Workspace structure, campaign data, and influencer records you create",
-              "Chrome Extension activity (profile captures, searches) associated with your account",
+              "Chrome Extension activity (profiles saved, searches) associated with your account",
               <>
-                Post Tracker data — post links, content downloads, and Google Drive export activity — where you
-                use Post Tracker (available upon its release)
+                Post Tracker data — post links, copies of posts you have usage rights to, and Google Drive save
+                activity — where you use Post Tracker (available upon its release)
               </>,
             ]}
           />
@@ -136,7 +136,7 @@ export default function InstroomPrivacyPolicy() {
           <LegalH3>Google User Data</LegalH3>
           <LegalP>
             When you connect a Google account, Instroom reads, sends and organizes Gmail messages only to show your
-            influencer conversations in the Instroom inbox, send the outreach and replies you write or schedule, and
+            influencer conversations in the Instroom inbox, send the emails and replies you write or schedule, and
             match emails to the right creator and campaign. We do not use Gmail data for advertising, do not sell it,
             do not use it to train AI or machine-learning models, and do not let people read it except with your
             permission, for security, or where the law requires. You can disconnect Google at any time in Instroom or

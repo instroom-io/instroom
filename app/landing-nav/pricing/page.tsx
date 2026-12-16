@@ -35,7 +35,7 @@ function getPlanFeatures(plan: any): ReactNode[] {
   if (plan.name === "solo") {
     return [
       "Everything in Basic, plus:",
-      <><b>{plan.max_influencers}</b> new influencers / month</>,
+      <>Add up to <b>{Number(plan.max_influencers).toLocaleString("en-US")}</b> creators / month</>,
       "Inbox — Gmail & Outlook",
       "Import & export",
     ];
@@ -43,7 +43,7 @@ function getPlanFeatures(plan: any): ReactNode[] {
   if (plan.name === "team") {
     return [
       "Everything in Solo, plus:",
-      <><b>{plan.max_influencers}</b> new influencers / month</>,
+      <>Add up to <b>{Number(plan.max_influencers).toLocaleString("en-US")}</b> creators / month</>,
       <><b>{plan.included_brands}</b> workspaces</>, // INS-056 old: (add more anytime)
       "Priority support",
     ];
@@ -827,9 +827,9 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
                     <span className="info" tabIndex={0}>
                       i
                       <span className="tip">
-                        How many influencers you can add to your list. Basic is a one-time allotment. Solo and
-                        Team refresh monthly — every add auto-fills the creator&apos;s engagement, followers,
-                        email, and location.
+                        How many creators your team can add. Basic is a one-time allotment. Solo and Team
+                        refresh monthly. Each profile fills in public stats like engagement, followers and
+                        location.
                       </span>
                     </span>
                   </td>

@@ -1,6 +1,6 @@
 const stats = [
   { number: "200", label: "Campaigns Successfully Managed", suffix: "+" },
-  { number: "100K", label: "Influencers in Our Network", suffix: "+" },
+  { number: "100K", label: "Creator Relationships Managed", suffix: "+" },
   { number: "$10M", label: "Revenue Generated for Clients", suffix: "+" },
   { number: "5", label: "Years of Industry Experience", suffix: "+" },
 ]

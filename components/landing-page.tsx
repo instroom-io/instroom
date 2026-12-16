@@ -180,18 +180,18 @@ export function LandingPage() {
     { q: "Is Instroom a bulk email tool or a contact list?", a: "No. You email creators one at a time from your own Gmail or Outlook, and each workspace only holds the creators your team adds. We don't sell, share or pool creator data across customers." },
     { q: "Is my data secure, especially if I'm managing client campaigns?", a: "Yes. Each workspace is isolated, and access is controlled by role-based permissions (Admin, Manager, Viewer, Researcher). Shared workspaces work like Google Drive, you control who can see and edit what. See our Privacy Policy for full details." },
     { q: "What if I outgrow my plan?", a: "Upgrade any time. Solo accounts can move to Team when they need more than one workspace; Team includes 3. Everything you've built carries over, no migration required." },
-    { q: "You said the product is still being built. What does that mean for me?", a: "The core platform (campaigns, creator CRM, embedded inbox, outreach, tracking) is live and working, along with Shopify and GoAffPro integrations for reporting. Post Tracker is still in development. If you sign up now, you get the core, and new tools roll out as they're ready. Early users have a direct line to us for feedback and feature requests." },
+    { q: "You said the product is still being built. What does that mean for me?", a: "The core platform (campaigns, creator CRM, embedded inbox, creator emails, tracking) is live and working, along with Shopify and GoAffPro integrations for reporting. Post Tracker is still in development. If you sign up now, you get the core, and new tools roll out as they're ready. Early users have a direct line to us for feedback and feature requests." },
   ]
 
   const problems = [
     { title: "Every campaign starts from zero.", desc: "Before you've contacted a single creator, you're already building a tracker. Setting up columns. Writing formulas. The wheel has already been invented. You shouldn't have to build it every time." },
-    { title: "Your campaign lives in five different places.", desc: "Outreach in one tool. Tracking in another. Content saved somewhere. Reports in a third. No one has the full picture, and getting it means interrupting three people." },
+    { title: "Your campaign lives in five different places.", desc: "Creator emails in one tool. Tracking in another. Content saved somewhere. Reports in a third. No one has the full picture, and getting it means interrupting three people." },
     { title: "You're funding features you've never opened.", desc: "The platforms that have what you need charge for everything else too. Your budget should go toward creators, not software you're using 20% of." }
   ]
 
   const outcomes = [
     { solution: "Pre-built, ready on day one.", desc: "Campaign structure, creator fields, pipeline stages, all set up for you. You import your creators and start running, not building." },
-    { solution: "One workspace. One source of truth.", desc: "Outreach, tracking, content, and reporting all live in the same place. Your whole team sees the same thing without chasing anyone." },
+    { solution: "One workspace. One source of truth.", desc: "Creator emails, tracking, content, and reporting all live in the same place. Your whole team sees the same thing without chasing anyone." },
     { solution: "Pay for the core. Add only what you use.", desc: "Start with the main platform. Add the Chrome Extension, Post Tracker, or other tools only when you need them. Or just use them standalone, no platform required." }
   ]
 
@@ -575,7 +575,7 @@ export function LandingPage() {
                     <li>Pre-built pipeline stages per campaign</li>
                     <li>List or Kanban view, your choice</li>
                     <li>Drag and drop to update stages</li>
-                    <li>Bulk actions: update or assign in one move</li>
+                    <li>Update or assign several creators at once</li>
                   </ul>
                   <a href="landing-nav/features#pipeline" className={styles.insideFeatLink}>See full details &rarr;</a>
                 </div>
@@ -588,7 +588,7 @@ export function LandingPage() {
                 <EmailMockup />
                 <div>
                   <div className={styles.insideFeatEyebrow}>Embedded Email</div>
-                  <h3>Reach out, reply, and track without leaving Instroom.</h3>
+                  <h3>Email creators, see replies, and track every deal without leaving Instroom.</h3>
                   <p className={styles.insideFeatLead}>Your inbox lives inside the workspace. Every email auto-tagged to the right campaign and stage, so context never gets lost.</p>
                   <ul className={styles.insideFeatBullets}>
                     <li>Connect Gmail or Outlook in one click</li>
@@ -686,7 +686,7 @@ export function LandingPage() {
             <div className={styles.howStep}>
               <div className={styles.howNum}>3</div>
               <h3>Run your first campaign</h3>
-              <p>Outreach, tracking, and reporting from the same place. Free forever on Basic, no credit card required.</p>
+              <p>Creator emails, tracking, and reporting from the same place. Free forever on Basic, no credit card required.</p>
             </div>
           </div>
         </div>
@@ -756,7 +756,7 @@ export function LandingPage() {
               <div className={`${styles.founderQuote} ${styles.fontHandQuote}`}>
                 <p>Before Instroom, I ran an influencer marketing agency. And still do.</p>
                 <p>Over the years we built a pretty organized system. A clean spreadsheet. Clear processes. A team that knew where everything lived. On paper, it worked.</p>
-                <p>Then we scaled. We're now managing 30 brands, each with its own spreadsheet, and it's honestly insane. A spreadsheet can only do so much. We were jumping between six different tools to get one campaign out the door. One app for outreach. Another for tracking posts. Another for payments. Another for reporting to the client. Every tool was fine on its own. Together, they were exhausting.</p>
+                <p>Then we scaled. We're now managing 30 brands, each with its own spreadsheet, and it's honestly insane. A spreadsheet can only do so much. We were jumping between six different tools to get one campaign out the door. One app for creator emails. Another for tracking posts. Another for payments. Another for reporting to the client. Every tool was fine on its own. Together, they were exhausting.</p>
                 <p>So we built Instroom. Not because our system was broken (maybe it is), but because the tools around it were. We wanted one workspace that could hold the whole campaign, from the first DM to the final report, without tabbing through five windows to find one number.</p>
                 <p>Not everything is ready yet. We're still building, still improving, still listening to the people using it. But it's getting there, and we'd love for you to come along.</p>
               </div>

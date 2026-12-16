@@ -6,8 +6,8 @@ import styles from "./pricing-faq.module.css"
 
 const FAQS: { q: string; a: ReactNode }[] = [
   {
-    q: "How does the influencer limit work?",
-    a: "Your plan sets how many influencers you can add to your list. Basic includes a one-time allotment, while Solo and Team refresh every month — you can add new influencers up to your plan's limit each month. Every time you add a creator, we automatically fill in their engagement rate, follower count, email, and location. Tip: don't delete creators just to free up space — you'll lose their history and risk reaching out to the same people twice.",
+    q: "How does the creator limit work?",
+    a: "Your plan sets how many creators your team can add. Basic includes a one-time allotment, while Solo and Team refresh every month, so you can add creators up to your plan's limit each month. When you add a creator, their profile fills in public stats like engagement rate, follower count and location. Tip: don't delete creators just to free up space. You'll lose their history and risk contacting the same creators twice.",
   },
   {
     q: "Is the Basic plan really free?",
