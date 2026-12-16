@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/prisma"
-import { canCreateCampaign } from "@/lib/subscription-limits"
 import { hasBrandCapability } from "@/lib/permissions"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
@@ -22,7 +21,7 @@ export async function GET(
     })
 
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found or access denied" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
     }
 
     const isOwner = brand.owner_id === session.user.id
@@ -33,7 +32,7 @@ export async function GET(
         }))
 
     if (!isMember) {
-      return NextResponse.json({ error: "Brand not found or access denied" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
     }
 
     // Fetch all campaigns for this brand
@@ -78,7 +77,7 @@ export async function POST(
     })
 
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found or access denied" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
     }
 
     const isOwner = brand.owner_id === session.user.id
@@ -89,28 +88,11 @@ export async function POST(
         }))
 
     if (!isMember) {
-      return NextResponse.json({ error: "Brand not found or access denied" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
     }
 
     if (!(await hasBrandCapability(brandId, session.user.id, "manageCampaigns"))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-    }
-
-    // If setting to active, check campaign limit
-    if (status === "active") {
-      const limitCheck = await canCreateCampaign(session.user.id, brandId)
-
-      if (!limitCheck.allowed) {
-        return NextResponse.json(
-          {
-            error: limitCheck.message,
-            current: limitCheck.current,
-            max: limitCheck.max,
-            requiresSubscription: limitCheck.requiresSubscription ?? false,
-          },
-          { status: 403 }
-        )
-      }
     }
 
     // Create campaign

@@ -573,7 +573,7 @@ function IntegrationsContent() {
             <ol className="flex list-decimal flex-col gap-2 pl-5 text-[13px] text-[#333]">
               <li>Install the Instroom app on your Shopify store.</li>
               <li>In your Shopify admin, open <strong>Apps → Instroom</strong> and click <strong>Link to your Instroom workspace</strong>.</li>
-              <li>Sign in here if asked, choose this brand, and confirm.</li>
+              <li>Sign in here if asked, choose this workspace, and confirm.</li>
             </ol>
 
             <div className="rounded-lg bg-[#fff8e1] px-3 py-2 text-[11px] text-[#854F0B]">

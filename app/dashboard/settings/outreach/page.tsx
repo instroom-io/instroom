@@ -129,7 +129,7 @@ function OutreachContent() {
   if (!brandId) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-muted-foreground">Please select a brand to set up auto outreach.</p>
+        <p className="text-sm text-muted-foreground">Please select a workspace to set up auto outreach.</p>
       </div>
     )
   }
@@ -258,7 +258,7 @@ function OutreachContent() {
                 </SelectContent>
               </Select>
               <p className="mt-1.5 text-[11px] text-muted-foreground">
-                All outreach for this brand goes out from this mailbox, so replies land in one inbox.
+                All outreach for this workspace goes out from this mailbox, so replies land in one inbox.
               </p>
             </div>
             <div>

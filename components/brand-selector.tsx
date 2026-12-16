@@ -114,7 +114,7 @@ export function BrandSelector() {
         // re-requested — and re-rendered behind a loading state — every time.
         const data = await fetchCached<{ brands: Brand[] }>("/api/brand/list", async () => {
           const response = await fetch("/api/brand/list")
-          if (!response.ok) throw new Error(`Failed to load brands (${response.status})`)
+          if (!response.ok) throw new Error(`Failed to load workspaces (${response.status})`)
           return response.json()
         })
 
@@ -218,7 +218,7 @@ export function BrandSelector() {
       if (upgradeRequired) { router.push("/dashboard/settings/billing"); return }
       const res = await fetch("/api/subscription/check-brand-limit")
       const data = await res.json()
-      if (!res.ok) { setError(data.error || "Failed to check brand limit"); return }
+      if (!res.ok) { setError(data.error || "Failed to check workspace limit"); return }
       if (billedByShopify) {
         if (data.allowed) router.push("/dashboard/brand/create")
         else setUpgradeRequired(true)
@@ -256,7 +256,7 @@ export function BrandSelector() {
             const response = await fetch("/api/paypal/create-order", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ amount: totalAmount, description: `${brandsToAdd} extra brand(s)` }),
+              body: JSON.stringify({ amount: totalAmount, description: `${brandsToAdd} extra workspace(s)` }),
             })
             if (!response.ok) {
               const errorData = await response.json()
@@ -528,7 +528,7 @@ export function BrandSelector() {
     <>
       {upgradeRequired && (
         <div className="flex items-center gap-3 px-3 py-1.5 rounded-md bg-amber-50 text-amber-800 border border-amber-100 text-sm transition-colors">
-          <span>You&apos;ve reached your brand limit. Upgrade your plan to add more brands.</span>
+          <span>You&apos;ve reached your workspace limit. Upgrade your plan to add more workspaces.</span>
           <Button
             size="sm"
             className="h-7 px-3 ml-auto bg-[#0F6B3E] hover:bg-[#0F6B3E]/90 text-white text-xs"

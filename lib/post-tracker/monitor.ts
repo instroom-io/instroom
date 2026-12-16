@@ -183,7 +183,7 @@ async function resolveInfluencerAccount(brandInfluencerId: string, brandId: stri
   })
 
   if (!row?.influencer) {
-    return { ok: false, error: "influencer record not found for this brand — nothing to monitor" }
+    return { ok: false, error: "influencer record not found for this workspace — nothing to monitor" }
   }
 
   const handle = normaliseHandle(row.influencer.handle)

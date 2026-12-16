@@ -93,7 +93,13 @@ export function GET() {
       ]),
       el("s-text", { color: "subdued" }, "Billed through Shopify. Upgrade, downgrade or cancel at any time."),
     ];
-    if (data.manageUrl) {
+    if (!data.connected) {
+      // Linking shows whether the account already pays through Instroom.
+      children.push(el("s-text", { color: "subdued" }, paid
+        ? "Link this store to your Instroom workspace to use this plan."
+        : "Link this store to your Instroom workspace, then choose a plan."));
+      children.push(el("s-button", { disabled: "" }, "Upgrade plan"));
+    } else if (data.manageUrl) {
       children.push(el("s-button", { href: data.manageUrl, target: "_top" }, paid ? "Change plan" : "Upgrade plan"));
     }
     return section("Plan", el("s-stack", { gap: "base" }, children));

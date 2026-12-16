@@ -258,7 +258,7 @@ function SopsContent() {
   if (!brandId) {
     return (
       <div className="max-w-3xl px-4 py-5 sm:px-6 sm:py-6 md:px-9 md:py-7">
-        <Card><CardContent className="p-5 text-sm text-muted-foreground">Please select a brand to manage SOPs.</CardContent></Card>
+        <Card><CardContent className="p-5 text-sm text-muted-foreground">Please select a workspace to manage SOPs.</CardContent></Card>
       </div>
     )
   }

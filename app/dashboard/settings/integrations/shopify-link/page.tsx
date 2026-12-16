@@ -96,10 +96,10 @@ function ShopifyLinkContent() {
           {info && info.brands.length === 0 && info.canCreateBrand !== false && (
             <div className="flex flex-col items-start gap-3">
               <div className="text-[12px] text-[#555]">
-                Create your brand in Instroom first, then you&rsquo;ll come back here to connect this store.
+                Create your workspace in Instroom first, then you&rsquo;ll come back here to connect this store.
               </div>
               <Button className="bg-[#1FAE5B] text-white hover:bg-[#0F6B3E]" asChild>
-                <Link href="/dashboard/brand/create">Create your brand</Link>
+                <Link href="/dashboard/brand/create">Create your workspace</Link>
               </Button>
             </div>
           )}
@@ -113,13 +113,13 @@ function ShopifyLinkContent() {
 
           {info && info.brands.length > 0 && (
             <label className="flex max-w-sm flex-col gap-1.5">
-              <span className="text-[11px] font-semibold tracking-wide text-[#555]">Brand</span>
+              <span className="text-[11px] font-semibold tracking-wide text-[#555]">Workspace</span>
               <select
                 className="h-9 rounded-md border border-input bg-white px-3 text-[13px] text-[#1E1E1E] outline-none focus:border-[#1FAE5B]"
                 value={brandId}
                 onChange={(e) => setBrandId(e.target.value)}
               >
-                <option value="">Choose a brand…</option>
+                <option value="">Choose a workspace…</option>
                 {info.brands.map((b) => (
                   <option key={b.id} value={b.id}>{b.name}</option>
                 ))}

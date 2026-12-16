@@ -59,7 +59,7 @@ export async function shopifyLinkProblem(shop: string, brandId: string): Promise
   if (otherBrand) return "This Shopify store is already connected to another brand"
   const currentShop = (current?.config as Record<string, unknown> | null)?.shopDomain
   if (current?.connected && currentShop && currentShop !== shop) {
-    return "This brand is already connected to a different Shopify store. Disconnect it first."
+    return "This workspace is already connected to a different Shopify store. Disconnect it first."
   }
   return null
 }

@@ -29,7 +29,7 @@ interface LemonSqueezyWebhookEvent {
 
 const planMapping: Record<string, { included_brands: number; max_brands: number | null; price_per_extra_brand: number }> = {
   solo: { included_brands: 1, max_brands: 1, price_per_extra_brand: 0 },
-  team: { included_brands: 3, max_brands: 10, price_per_extra_brand: 10 },
+  team: { included_brands: 3, max_brands: 3, price_per_extra_brand: 10 },
   agency: { included_brands: 10, max_brands: null, price_per_extra_brand: 5 },
 }
 

@@ -241,7 +241,7 @@ export async function GET(
         select: { id: true },
       })
       if (!access) {
-        return NextResponse.json({ error: "Brand not found or access denied" }, { status: 403 })
+        return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 403 })
       }
       // Brand exists but genuinely has 0 pipeline records — return empty array
       return NextResponse.json(

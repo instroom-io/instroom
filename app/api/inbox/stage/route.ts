@@ -126,7 +126,7 @@ export async function PATCH(req: NextRequest) {
       select: { ...biSelect, influencer: { select: { full_name: true, handle: true } } },
     })
     if (!bi) {
-      return NextResponse.json({ error: "Influencer not found in this brand" }, { status: 404 })
+      return NextResponse.json({ error: "Influencer not found in this workspace" }, { status: 404 })
     }
     existingBi = bi
     influencerName = bi.influencer.full_name ?? bi.influencer.handle ?? "This influencer"
@@ -149,7 +149,7 @@ export async function PATCH(req: NextRequest) {
 
     if (!bi) {
       return NextResponse.json(
-        { error: "Influencer not found in this brand" },
+        { error: "Influencer not found in this workspace" },
         { status: 404 },
       )
     }

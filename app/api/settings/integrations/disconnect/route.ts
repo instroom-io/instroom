@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     })
 
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
     }
 
     // Remove webhooks while the token works; keep shopDomain for GDPR requests.

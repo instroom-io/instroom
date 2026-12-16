@@ -213,7 +213,7 @@ export function EarlyAccessForm({ className }: { className?: string }) {
           <div className="flex-none w-8 h-8 rounded-lg bg-[#EAF7F0] flex items-center justify-center text-sm">⚡</div>
           <p className="text-xs text-gray-600 leading-relaxed">
             <strong className="text-gray-900 font-semibold">Don&apos;t want to wait?</strong> The Chrome Extension is
-            free and live today — capture creator data while you browse Instagram and TikTok.{" "}
+            free and live today — save creator profiles in one click while you browse Instagram and TikTok.{" "}
             <Link
               href="https://chromewebstore.google.com/detail/instroomio/ehgceomekjhamiakclkpgadphbenlmmj"
               target="_blank"

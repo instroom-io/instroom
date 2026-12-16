@@ -11,7 +11,7 @@ export const ROLE_CAPABILITIES: Record<string, BrandCapability[]> = {
 // manager-level access rather than losing capabilities they already had.
 export const FALLBACK_CAPABILITIES = ROLE_CAPABILITIES.manager
 
-// Pages the owner can hide per member; visible by default.
+// Pages the owner can hide per member; visible by default, except to researchers.
 export type BrandPage = "inbox" | "pipeline" | "postTracker" | "content" | "brandPartners" | "community" | "analytics"
 
 export const PAGE_PATHS: Record<BrandPage, string> = {
@@ -63,7 +63,7 @@ export function parseAccessOverrides(raw: unknown): AccessOverrides {
 export function roleDefaultAccess(role: string | null | undefined, key: AccessKey): boolean {
   if (role === "owner") return true
   if (!role) return false
-  if (key.startsWith("page.")) return true
+  if (key.startsWith("page.")) return role !== "researcher"
   return (ROLE_CAPABILITIES[role] ?? FALLBACK_CAPABILITIES).includes(key as BrandCapability)
 }
 

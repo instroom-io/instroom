@@ -70,7 +70,7 @@ export async function PATCH(
     })
 
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found or access denied" }, { status: 403 })
+      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 403 })
     }
 
     const body = await req.json()

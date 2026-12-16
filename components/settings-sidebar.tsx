@@ -64,11 +64,6 @@ const settingsSections: SettingsSection[] = [
           </svg>
         ),
       },
-    ],
-  },
-  {
-    group: "Workspace",
-    items: [
       {
         key: "branding",
         label: "Branding",

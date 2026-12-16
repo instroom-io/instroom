@@ -169,7 +169,8 @@ function ProductDropdown() {
               { label: "Analytics" },
               { label: "Brand Partners" },
               { label: "Gmail Integration" },
-              { label: "Influencer Discovery", soon: true },
+              // INS-072: hidden until Discovery ships.
+              // { label: "Influencer Discovery", soon: true },
               { label: "Outlook Integration", soon: true },
             ]}
           />
@@ -197,7 +198,7 @@ function ProductDropdown() {
                     Post Tracker
                     <span style={{ fontSize: 9.5, fontWeight: 700, padding: "2px 6px", borderRadius: 4, letterSpacing: "0.04em", textTransform: "uppercase", background: "#f0faf4", color: "#0F6B3E", border: "1px solid #c5ead5" }}>Standalone</span>
                   </div>
-                  <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>Track posts, download content, auto-save to Drive</div>
+                  <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>Track campaign posts, saved to Drive with usage rights</div>
                 </div>
               </div>
             </a>
@@ -220,7 +221,7 @@ function ProductDropdown() {
                     Chrome Extension
                     <span style={{ fontSize: 9.5, fontWeight: 700, padding: "2px 6px", borderRadius: 4, letterSpacing: "0.04em", textTransform: "uppercase", background: "#f0faf4", color: "#0F6B3E", border: "1px solid #c5ead5" }}>Standalone</span>
                   </div>
-                  <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>Capture influencer data while browsing Instagram & TikTok</div>
+                  <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>Save creator profiles in one click while browsing Instagram &amp; TikTok</div>
                 </div>
               </div>
             </a>

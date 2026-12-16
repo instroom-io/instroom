@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     const { name, description, website_url } = await req.json()
 
     if (!name) {
-      return NextResponse.json({ error: "Brand name is required" }, { status: 400 })
+      return NextResponse.json({ error: "Workspace name is required" }, { status: 400 })
     }
 
     // Check if user can add a brand
@@ -66,7 +66,7 @@ export async function POST(req: Request) {
   } catch (error) {
     console.error("Error creating brand:", error)
     return NextResponse.json(
-      { error: "Failed to create brand" },
+      { error: "Failed to create workspace" },
       { status: 500 }
     )
   }

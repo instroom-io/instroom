@@ -5,12 +5,19 @@ import { NextResponse } from "next/server"
 import { getPayPalAccessToken, verifyPayPalPayment } from "@/lib/paypal-utils"
 import { shopifyBillingBlock } from "@/lib/shopify-billing"
 
+// INS-056: paused (docs/hidden-extra-workspaces.md).
+const EXTRA_WORKSPACES_ENABLED: boolean = false
+
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions)
 
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+
+    if (!EXTRA_WORKSPACES_ENABLED) {
+      return NextResponse.json({ error: "Extra workspaces aren't available right now." }, { status: 400 })
     }
 
     const blocked = await shopifyBillingBlock(session.user.id)
@@ -53,7 +60,7 @@ export async function POST(req: Request) {
     if (!isUnlimited && totalBrandsAfter > maxBrands!) {
       return NextResponse.json(
         {
-          error: `Cannot purchase ${quantity} extra brands. Maximum allowed is ${maxBrands! - subscription.extra_brands} more brands.`,
+          error: `Cannot purchase ${quantity} extra workspaces. Maximum allowed is ${maxBrands! - subscription.extra_brands} more workspaces.`,
           maxAllowed: maxBrands! - subscription.extra_brands,
         },
         { status: 400 }
@@ -65,7 +72,7 @@ export async function POST(req: Request) {
     
     if (!pricePerBrand || pricePerBrandNum <= 0) {
       return NextResponse.json(
-        { error: "Extra brands not available for this plan" },
+        { error: "Extra workspaces not available for this plan" },
         { status: 400 }
       )
     }
@@ -109,14 +116,14 @@ export async function POST(req: Request) {
             subscription_id: subscription.id,
             amount: totalCost,
             status: "completed",
-            description: `Purchase of ${quantity} extra brand(s)`,
+            description: `Purchase of ${quantity} extra workspace(s)`,
             stripe_payment_id: paypalOrderId,
           },
         })
 
         return NextResponse.json({
           success: true,
-          message: `Successfully purchased ${quantity} extra brand(s)`,
+          message: `Successfully purchased ${quantity} extra workspace(s)`,
           totalCost,
           extraBrands: updatedSubscription.extra_brands,
           maxBrands,
@@ -140,7 +147,7 @@ export async function POST(req: Request) {
   } catch (error) {
     console.error("Purchase error:", error)
     return NextResponse.json(
-      { error: "Failed to purchase extra brands" },
+      { error: "Failed to purchase extra workspaces" },
       { status: 500 }
     )
   }

@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const brand = await ownedBrand(req.nextUrl.searchParams.get("brandId"), session.user.id)
-  if (!brand) return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+  if (!brand) return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
 
   const apiKey = process.env.GOOGLE_PICKER_API_KEY
   if (!apiKey) {
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const body = (await req.json().catch(() => ({}))) as { brandId?: string; folderId?: string }
   const brand = await ownedBrand(body.brandId ?? null, session.user.id)
-  if (!brand) return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+  if (!brand) return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
   if (typeof body.folderId !== "string" || !/^[\w-]{10,}$/.test(body.folderId)) {
     return NextResponse.json({ error: "Invalid folder" }, { status: 400 })
   }

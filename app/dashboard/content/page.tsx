@@ -247,7 +247,7 @@ function ContentList() {
     })
   }, [rows, search, platforms, types, rightsFilter, range, from, to])
 
-  if (!brandId) return <div className="flex items-center justify-center h-64 text-sm text-gray-500">Select a brand to see its content.</div>
+  if (!brandId) return <div className="flex items-center justify-center h-64 text-sm text-gray-500">Select a workspace to see its content.</div>
   if (isLoading) return <BoardSkeleton label="Fetching data..." />
   if (hasGivenUp && influencers.length === 0) return <div className="flex flex-col items-center justify-center h-64 gap-3"><p className="text-gray-600 text-sm">{error}</p><button onClick={refetch} className="text-[13px] px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 transition">Retry</button></div>
 

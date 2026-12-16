@@ -49,7 +49,7 @@ export async function GET(req: Request) {
     })
 
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
     }
 
     const [goaffproSetting, shopifySetting, gdriveSetting] = await Promise.all([

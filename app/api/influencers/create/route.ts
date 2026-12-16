@@ -38,7 +38,7 @@ export async function POST(req: Request) {
 
       const brand = await prisma.brand.findUnique({ where: { id: data.brandId } })
       if (!brand) {
-        return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+        return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
       }
       // Same gate the brand's own influencer routes apply: owner or member.
       const isOwner = brand.owner_id === session.user.id
