@@ -72,7 +72,7 @@ export function Agency({ onBack }: { onBack: () => void }) {
           <div className="pains-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 20 }}>
             {[
               { n: "01", title: "Every client is a different system.", body: "Client A has their own tracker. Client B wants it their way. You spend more time maintaining systems than running campaigns." },
-              { n: "02", title: "Your team can't see what each other is doing.", body: "Outreach is in one tool, tracking in another, content saved somewhere else. No one has the full picture without interrupting three people." },
+              { n: "02", title: "Your team can't see what each other is doing.", body: "Creator emails are in one tool, tracking in another, content saved somewhere else. No one has the full picture without interrupting three people." },
               { n: "03", title: "Proving ROI is still a manual job.", body: "Every client call requires building a fresh report. Data pulled from everywhere. Formatted the night before. There has to be a better way." },
             ].map(p => (
               <div key={p.n} style={{ border: "0.5px solid var(--border)", borderRadius: 16, padding: 28, background: "var(--bg)" }}>
@@ -121,7 +121,7 @@ export function Agency({ onBack }: { onBack: () => void }) {
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   <HelpBullet text="Role-based access (Admin, Manager, Viewer)" />
                   <HelpBullet text="Shared creator notes and campaign history" />
-                  <HelpBullet text="Bulk actions for faster campaign management" />
+                  <HelpBullet text="Update several creators at once" />
                 </div>
               </div>
               <HelpVisual label="Creator — Team view">
@@ -177,7 +177,7 @@ export function Agency({ onBack }: { onBack: () => void }) {
               { icon: "🗂️", title: "Multi-Client Workspaces", body: "Every client in their own contained workspace. Separate pipelines, separate data — one login for your whole team." },
               { icon: "👥", title: "Unlimited Team Members", body: "No seat charges. Add your whole team — campaign managers, account leads, ops — with role-based access." },
               { icon: "📊", title: "Client-Ready Reporting", body: "Share live report links or export clean PDFs. The kind of output that makes clients feel their retainer is justified." },
-              { icon: "📬", title: "Shared Inbox", body: "Team-wide email visibility. Every outreach thread tagged to the right creator, campaign, and stage." },
+              { icon: "📬", title: "Shared Inbox", body: "Team-wide email visibility. Every creator email thread tagged to the right creator, campaign, and stage." },
               { icon: "🔁", title: "Shared Workspace Access", body: "Grant clients view access to their own workspace. Transparent, professional, no extra cost to you." },
               { icon: "⚙️", title: "Admin Dashboard", body: "See all your client workspaces in one place. Monitor activity, manage access, and stay across every account." },
             ].map(f => (

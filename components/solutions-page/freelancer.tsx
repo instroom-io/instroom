@@ -90,7 +90,7 @@ export function Freelancer({ onBack }: { onBack: () => void }) {
             <div className="help-row">
               <div className="help-text">
                 <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--green)", marginBottom: 10 }}>Campaign Setup</div>
-                <h3 style={{ fontFamily: "'Manrope',sans-serif", fontSize: "clamp(22px,2.5vw,30px)", lineHeight: 1.2, color: "var(--ink)", marginBottom: 12 }}>Pre-built structure. Start outreach in minutes.</h3>
+                <h3 style={{ fontFamily: "'Manrope',sans-serif", fontSize: "clamp(22px,2.5vw,30px)", lineHeight: 1.2, color: "var(--ink)", marginBottom: 12 }}>Pre-built structure. Start emailing creators in minutes.</h3>
                 <p style={{ fontSize: 14, color: "var(--ink2)", lineHeight: 1.7, marginBottom: 20 }}>Campaign scaffolding, pipeline stages, and creator fields are set up for you. Import your creators from a spreadsheet and you're running — not building.</p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   <HelpBullet text="Ready-to-use pipeline stages per campaign" />
@@ -173,7 +173,7 @@ export function Freelancer({ onBack }: { onBack: () => void }) {
           </h2>
           <div className="features-grid">
             {[
-              { icon: "📬", title: "Embedded Email", body: "Reach out to creators without switching tabs. Auto-tagged to the right campaign and stage so nothing gets lost." },
+              { icon: "📬", title: "Embedded Email", body: "Email creators and see their replies without switching tabs. Each thread is auto-tagged to the right campaign and stage so nothing gets lost." },
               { icon: "📋", title: "Pre-built Templates", body: "Email templates, pipeline stages, report layouts — all set up for you. Customise as needed, never start from zero." },
               { icon: "📁", title: "Separate Workspaces Per Client", body: "Each client lives in their own workspace. Clean, contained, no crossover — and easy to hand over if you ever need to." },
               { icon: "📊", title: "One-Click Reports", body: "Pull a professional campaign summary and send it before the client even asks. PDF or live link, your choice." },

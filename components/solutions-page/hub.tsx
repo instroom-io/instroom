@@ -7,7 +7,7 @@ export function Hub({ onNavigate }: { onNavigate: (page: PageId) => void }) {
       id: "freelancer" as PageId,
       img: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=600&q=80&fit=crop&crop=top",
       title: "Freelancers",
-      desc: "You're the strategist, the outreach rep, and the account manager. Instroom gives you the professional infrastructure to look — and operate — like a team of five.",
+      desc: "You're the strategist, the creator contact, and the account manager. Instroom gives you the professional infrastructure to look — and operate — like a team of five.",
     },
     {
       id: "agency" as PageId,

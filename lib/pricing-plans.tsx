@@ -16,14 +16,14 @@ export function getPlanFeatures(plan: any): ReactNode[] {
       <><strong>Unlimited</strong> seats</>,
       <><strong>{plan.included_brands}</strong> workspace{plan.included_brands !== 1 ? "s" : ""}</>,
       <><strong>{plan.max_influencers}</strong> influencers <span className="muted">(one-time)</span></>,
-      "Auto-enriched profiles — engagement, followers, email & location",
+      "Profiles fill in public stats — engagement, followers & location",
       "Pipeline, approvals & payment tracking",
     ]
   }
   if (plan.name === "solo") {
     return [
       "Everything in Basic, plus:",
-      <><strong>{plan.max_influencers}</strong> new influencers / month</>,
+      <>Add up to <strong>{Number(plan.max_influencers).toLocaleString("en-US")}</strong> creators / month</>,
       "Inbox — Gmail & Outlook",
       "Import & export",
     ]
@@ -31,7 +31,7 @@ export function getPlanFeatures(plan: any): ReactNode[] {
   if (plan.name === "team") {
     return [
       "Everything in Solo, plus:",
-      <><strong>{plan.max_influencers}</strong> new influencers / month</>,
+      <>Add up to <strong>{Number(plan.max_influencers).toLocaleString("en-US")}</strong> creators / month</>,
       <><strong>{plan.included_brands}</strong> workspaces</>, // INS-056 old: (add more anytime)
       "Priority support",
     ]

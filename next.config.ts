@@ -57,6 +57,9 @@ const nextConfig: NextConfig = {
     return [
       { source: "/tools/tiktok-downloader", destination: "/", statusCode: 301 },
       { source: "/early-access", destination: "/signup?plan=basic", statusCode: 301 },
+      // INS-074: blog hidden
+      { source: "/blog", destination: "/", permanent: false },
+      { source: "/blog/:path*", destination: "/", permanent: false },
     ]
   },
   async headers() {
