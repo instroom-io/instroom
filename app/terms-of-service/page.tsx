@@ -66,15 +66,15 @@ export default function InstroomTermsOfService() {
             items={[
               <>
                 <strong className="text-[#1E1E1E] font-semibold">Instroom Platform</strong> — the core CRM and
-                workspace for influencer list management, a visual pipeline, an embedded inbox, outreach, deal,
+                workspace for influencer list management, a visual pipeline, an embedded inbox, creator email, deal,
                 contract, and payment tracking, reporting and analytics, and team collaboration with role-based
                 access control. Offered on a free-forever Basic plan and paid Solo, Team, and Agency plans, as
                 described in Section 4.
               </>,
               <>
-                <strong className="text-[#1E1E1E] font-semibold">Chrome Extension</strong> — surfaces influencer
-                insights (engagement rate, follower count, email, and location) while you browse Instagram and
-                TikTok. Currently available as a free tool with a daily usage limit; any future paid tier will be
+                <strong className="text-[#1E1E1E] font-semibold">Chrome Extension</strong> — saves a creator&apos;s
+                public profile (engagement rate, follower count, and location) to your workspace while you browse
+                Instagram and TikTok. Currently available as a free tool with a daily usage limit; any future paid tier will be
                 introduced under these Terms.
               </>,
             ]}
@@ -89,12 +89,13 @@ export default function InstroomTermsOfService() {
           <PlainList
             items={[
               <>
-                <strong className="text-[#1E1E1E] font-semibold">Post Tracker</strong> — automatic post monitoring
-                and content downloads to Google Drive. An optional add-on, not yet available.
+                <strong className="text-[#1E1E1E] font-semibold">Post Tracker</strong> — keeps a record of the posts
+                creators make for your campaigns, and saves them to your Google Drive only when you have usage
+                rights. An optional add-on, not yet available.
               </>,
               <>
-                <strong className="text-[#1E1E1E] font-semibold">Discovery</strong> — creator search across a
-                curated database. Not yet available.
+                <strong className="text-[#1E1E1E] font-semibold">Discovery</strong> — helps you find creators to
+                work with. Not yet available.
               </>,
             ]}
           />

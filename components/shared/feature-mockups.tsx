@@ -164,8 +164,8 @@ export function EmailMockup({ className = "" }: { className?: string }) {
           <div className="flex flex-wrap gap-1 px-3 py-2 border-b border-[#eef1f0]">
             <span className="text-[7px] font-bold px-1.5 py-[3px] rounded-full bg-[#1E1E1E] text-white shrink-0">52 All</span>
             {[
-              { label: "Prospects", count: 8, cls: "bg-gray-100 text-gray-700" },
-              { label: "Reached Out", count: 12, cls: "bg-blue-100 text-blue-700" },
+              { label: "Shortlisted", count: 8, cls: "bg-gray-100 text-gray-700" },
+              { label: "Contacted", count: 12, cls: "bg-blue-100 text-blue-700" },
               { label: "In Conversation", count: 6, cls: "bg-purple-100 text-purple-700" },
               { label: "Onboarded", count: 4, cls: "bg-indigo-100 text-indigo-700" },
               { label: "For Order", count: 3, cls: "bg-orange-100 text-orange-700" },
@@ -347,7 +347,7 @@ export function ReportingMockup({ className = "" }: { className?: string }) {
           </div>
           <div className="flex gap-2 mb-4">
             <div className="flex-1 border border-[#eef1f0] rounded-lg px-2 py-1.5">
-              <div className="text-[7px] text-[#9aa4a0]">Total outreach</div>
+              <div className="text-[7px] text-[#9aa4a0]">Creators contacted</div>
               <div className="text-[13px] font-extrabold text-[#1E1E1E]">248</div>
             </div>
             <div className="flex-1 border border-[#eef1f0] rounded-lg px-2 py-1.5">
@@ -361,7 +361,7 @@ export function ReportingMockup({ className = "" }: { className?: string }) {
           </div>
           <div className="flex flex-col gap-3 mt-1">
             {[
-              { label: "Reached out", val: "248", color: "#1FAE5B", anim: "fillGold 6s cubic-bezier(.22,1,.36,1) infinite" },
+              { label: "Contacted", val: "248", color: "#1FAE5B", anim: "fillGold 6s cubic-bezier(.22,1,.36,1) infinite" },
               { label: "Responded", val: "151", color: "#5BC98A", anim: "fillSilver 6s cubic-bezier(.22,1,.36,1) infinite" },
               { label: "Closed", val: "86", color: "#2C8EC4", anim: "fillBronze 6s cubic-bezier(.22,1,.36,1) infinite" },
             ].map((row, i) => (

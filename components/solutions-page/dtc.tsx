@@ -101,7 +101,7 @@ export function Dtc({ onBack }: { onBack: () => void }) {
               <HelpVisual label="Summer Campaign">
                 <div className="mock-row"><div className="mock-avatar"></div><div className="mock-lines"><div className="mock-line" style={{ width: "70%" }}></div><div className="mock-line" style={{ width: "45%" }}></div></div><div className="mock-badge" style={{ background: "var(--green-light)", color: "var(--green)" }}>Posted ✓</div></div>
                 <div className="mock-row"><div className="mock-avatar" style={{ background: "#fde8d8" }}></div><div className="mock-lines"><div className="mock-line" style={{ width: "60%" }}></div><div className="mock-line" style={{ width: "38%" }}></div></div><div className="mock-badge" style={{ background: "#fff8e6", color: "#b07800" }}>Brief sent</div></div>
-                <div className="mock-row"><div className="mock-avatar" style={{ background: "#d4eaff" }}></div><div className="mock-lines"><div className="mock-line" style={{ width: "55%" }}></div><div className="mock-line" style={{ width: "35%" }}></div></div><div className="mock-badge" style={{ background: "var(--bg)", color: "var(--ink3)" }}>Outreach</div></div>
+                <div className="mock-row"><div className="mock-avatar" style={{ background: "#d4eaff" }}></div><div className="mock-lines"><div className="mock-line" style={{ width: "55%" }}></div><div className="mock-line" style={{ width: "35%" }}></div></div><div className="mock-badge" style={{ background: "var(--bg)", color: "var(--ink3)" }}>Contacted</div></div>
                 <div style={{ marginTop: 10, padding: "10px 12px", background: "#fff", borderRadius: 10, border: "0.5px solid var(--border)", fontSize: 11, color: "var(--ink3)" }}>Fee: <strong style={{ color: "var(--ink)" }}>$450</strong> · Deliverable: <strong style={{ color: "var(--ink)" }}>1x Reel</strong></div>
               </HelpVisual>
             </div>
@@ -178,7 +178,7 @@ export function Dtc({ onBack }: { onBack: () => void }) {
               { icon: "⭐", title: "Brand Partners Program", body: "Structure your top creators into tiers. Retainers, recurring deals, full history — all in one place." },
               { icon: "📈", title: "ROAS & Revenue Tracking", body: "Track which creators actually drive sales. Make budget decisions based on data, not feelings." },
               { icon: "👤", title: "Creator CRM", body: "Every creator's history, rates, and posts — stored and searchable. Never lose context when re-engaging." },
-              { icon: "📬", title: "Embedded Outreach", body: "Email creators directly from Instroom. Auto-tagged to campaign and stage. No tab switching required." },
+              { icon: "📬", title: "Embedded Email", body: "Email creators directly from Instroom. Auto-tagged to campaign and stage. No tab switching required." },
               { icon: "💳", title: "Pay Only for What You Use", body: "Start with the core platform. Add the Chrome Extension or Post Tracker only when you need them." },
             ].map(f => (
               <div key={f.title} className="feature-card">
