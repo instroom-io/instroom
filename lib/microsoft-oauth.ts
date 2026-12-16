@@ -32,12 +32,12 @@ export const MICROSOFT_TOKEN_URL =
 /** The OAuth callback path registered in the Azure App Registration. */
 export const OUTLOOK_CALLBACK_PATH = "/api/outlook/callback"
 
-/** Graph scopes requested at connect time. Unchanged. */
+/** Graph scopes requested at connect time. */
 export const OUTLOOK_SCOPES = [
   "openid",
   "email",
   "profile",
-  "https://graph.microsoft.com/Mail.Read",
+  "https://graph.microsoft.com/Mail.ReadWrite",
   "https://graph.microsoft.com/Mail.Send",
   "https://graph.microsoft.com/User.Read",
   "offline_access",
