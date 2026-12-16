@@ -21,7 +21,7 @@ async function authorize(brandId: string) {
   }
   const brand = await prisma.brand.findUnique({ where: { id: brandId }, select: { owner_id: true } })
   if (!brand) {
-    return { error: NextResponse.json({ error: "Brand not found" }, { status: 404 }) }
+    return { error: NextResponse.json({ error: "Workspace not found" }, { status: 404 }) }
   }
   const isMember =
     brand.owner_id === session.user.id ||

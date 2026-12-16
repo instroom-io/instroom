@@ -123,7 +123,7 @@ export function prefetchDashboard(brandId: string | null | undefined): () => voi
       key: "/api/brands/me",
       run: async () => {
         const res = await fetch("/api/brands/me")
-        if (!res.ok) throw new Error(`Failed to fetch brands (${res.status})`)
+        if (!res.ok) throw new Error(`Failed to fetch workspaces (${res.status})`)
         return await res.json()
       },
     },

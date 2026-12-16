@@ -44,7 +44,7 @@ function getPlanFeatures(plan: any): ReactNode[] {
     return [
       "Everything in Solo, plus:",
       <><b>{plan.max_influencers}</b> new influencers / month</>,
-      <><b>{plan.included_brands}</b> workspaces <span className="muted">(add more anytime)</span></>,
+      <><b>{plan.included_brands}</b> workspaces</>, // INS-056 old: (add more anytime)
       "Priority support",
     ];
   }

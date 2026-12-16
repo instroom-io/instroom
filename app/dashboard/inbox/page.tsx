@@ -2041,7 +2041,7 @@ function InboxContent() {
         show: true,
         message: email.brandInfluencerId
           ? `${email.fromEmail} was declined on the Influencers List. Change their status there to move them into the Pipeline.`
-          : `${email.fromEmail} isn't a saved influencer in this brand, so it has no stage to update.`,
+          : `${email.fromEmail} isn't a saved influencer in this workspace, so it has no stage to update.`,
         type: "error",
       })
       setTimeout(() => setStageNotification({ show: false, message: "", type: "error" }), 5000)
@@ -2082,7 +2082,7 @@ function InboxContent() {
         }
         const errorMsg = data?.error === "Influencer not registered"
           ? `${email.fromEmail} is not registered as an influencer`
-          : data?.error === "Influencer not found in this brand"
+          : data?.error === "Influencer not found in this workspace"
           ? `${email.fromEmail} is not in your current brand`
           : data?.error || "Failed to save stage"
         setStageNotification({ show: true, message: errorMsg, type: "error" })

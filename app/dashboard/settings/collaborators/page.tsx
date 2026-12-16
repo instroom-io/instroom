@@ -183,8 +183,8 @@ function CollaboratorsContent() {
         const data = await res.json()
         if (res.ok) setCachedData(`/api/brand/${brandId}/collaborators`, data)
         if (!res.ok) {
-          if (res.status === 403) setError("You don't have permission to manage collaborators for this brand.")
-          else if (res.status === 404) setError("Brand not found.")
+          if (res.status === 403) setError("You don't have permission to manage collaborators for this workspace.")
+          else if (res.status === 404) setError("Workspace not found.")
           else setError(data.error || "Failed to fetch collaborators")
           return
         }
@@ -325,10 +325,10 @@ function CollaboratorsContent() {
                 <circle cx="11" cy="5" r="2.5" />
                 <path d="M15 14c0-2.8-2.2-5-5-5" />
               </svg>
-              <p className="text-sm font-semibold text-foreground">No Brand Selected</p>
+              <p className="text-sm font-semibold text-foreground">No Workspace Selected</p>
             </div>
             <p className="text-xs text-muted-foreground">
-              Please select a brand to manage collaborators.
+              Please select a workspace to manage collaborators.
             </p>
           </CardContent>
         </Card>
@@ -340,7 +340,7 @@ function CollaboratorsContent() {
     <div className="max-w-[1040px] px-4 py-5 sm:px-6 sm:py-6 md:px-9 md:py-7">
       <div className="mb-6">
         <h1 className="text-lg font-semibold text-foreground">Team & Collaborators</h1>
-        <p className="text-xs text-muted-foreground">Manage who has access to your brand</p>
+        <p className="text-xs text-muted-foreground">Manage who has access to this workspace</p>
       </div>
 
       {error && (
@@ -357,7 +357,7 @@ function CollaboratorsContent() {
           {owner && (
             <Card>
               <div className="border-b px-5 py-3">
-                <p className="text-sm font-semibold text-foreground">Brand owner</p>
+                <p className="text-sm font-semibold text-foreground">Workspace owner</p>
               </div>
               <CardContent className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
                 <div className="flex items-center gap-3">

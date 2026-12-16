@@ -237,7 +237,7 @@ export async function POST(
 
     if (duplicate) {
       return NextResponse.json(
-        { error: "This influencer is already added to this brand", existing: duplicate },
+        { error: "This influencer is already added to this workspace", existing: duplicate },
         { status: 409 }
       )
     }

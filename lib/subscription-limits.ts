@@ -46,7 +46,7 @@ export async function canAddBrand(userId: string): Promise<{
         brandCount >= maxBrands
           ? subscription.plan.name === "solo"
             ? "Solo plan only includes 1 workspace. Upgrade to Team plan to add more."
-            : `You've reached your workspace limit (${maxBrands}). Upgrade your plan or purchase extra workspaces.`
+            : `You've reached your workspace limit (${maxBrands}).`
           : undefined,
     }
   } catch (error) {
@@ -54,7 +54,7 @@ export async function canAddBrand(userId: string): Promise<{
       allowed: false,
       current: 0,
       max: 0,
-      message: "Error checking brand limits",
+      message: "Error checking workspace limits",
     }
   }
 }
@@ -130,7 +130,7 @@ export async function canAddInfluencer(
         allowed: false,
         current: 0,
         max: 0,
-        message: "Brand not found or you don't have permission",
+        message: "Workspace not found or you don't have permission",
       }
     }
 
@@ -146,7 +146,7 @@ export async function canAddInfluencer(
         allowed: false,
         current: 0,
         max: 0,
-        message: "Brand not found or you don't have permission",
+        message: "Workspace not found or you don't have permission",
       }
     }
 
@@ -165,7 +165,7 @@ export async function canAddInfluencer(
         max: 0,
         message: isOwner
           ? "Upgrade to a paid plan to add influencers. You can add team members to your workspace for free."
-          : "This workspace's subscription is inactive. Ask the brand owner to upgrade or renew.",
+          : "This workspace's subscription is inactive. Ask the workspace owner to upgrade or renew.",
         requiresSubscription: isOwner,
       }
     }
@@ -219,99 +219,6 @@ export async function canAddInfluencer(
       current: 0,
       max: 0,
       message: "Error checking influencer limits",
-    }
-  }
-}
-
-/**
- * Check if user can create a new active campaign
- */
-export async function canCreateCampaign(
-  userId: string,
-  brandId: string
-): Promise<{
-  allowed: boolean
-  current: number
-  max: number | null
-  message?: string
-  requiresSubscription?: boolean
-}> {
-  try {
-    const brand = await prisma.brand.findUnique({
-      where: { id: brandId },
-    })
-
-    if (!brand) {
-      return {
-        allowed: false,
-        current: 0,
-        max: 0,
-        message: "Workspace not found or you don't have permission",
-      }
-    }
-
-    const isOwner = brand.owner_id === userId
-    const isMember = isOwner
-      ? true
-      : !!(await prisma.brandMember.findFirst({
-          where: { brand_id: brandId, user_id: userId },
-        }))
-
-    if (!isMember) {
-      return {
-        allowed: false,
-        current: 0,
-        max: 0,
-        message: "Workspace not found or you don't have permission",
-      }
-    }
-
-    // Entitlements always belong to the brand (its owner's plan), not the
-    // calling user — a team member has no subscription of their own.
-    const subscription = await prisma.userSubscription.findUnique({
-      where: { user_id: brand.owner_id },
-      include: { plan: true },
-    })
-
-    if (!subscription || subscription.status !== "active") {
-      return {
-        allowed: false,
-        current: 0,
-        max: 0,
-        message: isOwner
-          ? "No active subscription found"
-          : "This workspace's subscription is inactive. Ask the brand owner to upgrade or renew.",
-        requiresSubscription: isOwner,
-      }
-    }
-
-    const maxCampaigns = subscription.plan.max_campaigns ?? 0
-
-    // Count TOTAL active campaigns across ALL workspaces owned by the brand's owner
-    const activeCampaignCount = await prisma.campaign.count({
-      where: {
-        brand: {
-          owner_id: brand.owner_id,
-        },
-        status: "active"
-      },
-    })
-
-    return {
-      allowed: activeCampaignCount < maxCampaigns,
-      current: activeCampaignCount,
-      max: maxCampaigns,
-      message:
-        activeCampaignCount >= maxCampaigns
-          ? `You've reached your active campaign limit (${maxCampaigns}). Complete or archive existing campaigns to create new ones.`
-          : undefined,
-    }
-  } catch (error) {
-    return {
-      allowed: false,
-      current: 0,
-      max: 0,
-      message: "Error checking campaign limits",
     }
   }
 }

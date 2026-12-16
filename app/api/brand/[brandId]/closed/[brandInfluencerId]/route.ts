@@ -263,7 +263,7 @@ export async function PATCH(
       if (!canReset) {
         return NextResponse.json(
           {
-            error: "Only a brand owner or manager can reset a Posted workflow.",
+            error: "Only a workspace owner or manager can reset a Posted workflow.",
             terminalState: true,
             currentStatus: "Posted",
           },

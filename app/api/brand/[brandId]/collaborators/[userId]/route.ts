@@ -47,7 +47,7 @@ export async function PUT(
 
     if (!brand || brand.owner_id !== session.user.id) {
       return NextResponse.json(
-        { error: "Brand not found or unauthorized" },
+        { error: "Workspace not found or unauthorized" },
         { status: 403 }
       )
     }
@@ -122,7 +122,7 @@ export async function DELETE(
 
     if (!brand || brand.owner_id !== session.user.id) {
       return NextResponse.json(
-        { error: "Brand not found or unauthorized" },
+        { error: "Workspace not found or unauthorized" },
         { status: 403 }
       )
     }

@@ -101,7 +101,7 @@ export async function GET() {
     // `details` carried the raw driver text to the browser. It belongs in the
     // log above: it is unreadable to the user and describes storage internals.
     return NextResponse.json(
-      { error: "Failed to fetch brands" },
+      { error: "Failed to fetch workspaces" },
       { status: 500 }
     )
   }

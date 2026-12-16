@@ -285,6 +285,29 @@ export async function getShopifyShopInfo(shopDomain: string, accessToken: string
   return { storeName: shop?.name ?? null, shopGid: shop?.id ?? null }
 }
 
+export type ShopifyAppSubscription = {
+  name: string
+  status: string
+  test: boolean
+  createdAt: string
+  currentPeriodEnd: string | null
+  trialDays: number
+  lineItems: { plan: { pricingDetails: { __typename: string; interval?: string; price?: { amount: string } } } }[]
+}
+
+/** Active plan, test charges included; null = none. */
+export async function getShopifyActiveSubscription(shopDomain: string, accessToken: string): Promise<ShopifyAppSubscription | null> {
+  const { currentAppInstallation } = await shopifyGraphQL<{ currentAppInstallation: { activeSubscriptions: ShopifyAppSubscription[] } }>(
+    shopDomain,
+    accessToken,
+    `{ currentAppInstallation { activeSubscriptions {
+      name status test createdAt currentPeriodEnd trialDays
+      lineItems { plan { pricingDetails { __typename ... on AppRecurringPricing { interval price { amount } } } } }
+    } } }`
+  )
+  return currentAppInstallation?.activeSubscriptions?.find((s) => s.status === "ACTIVE") ?? null
+}
+
 async function getShopCurrencyCode(shopDomain: string, accessToken: string): Promise<string> {
   const { shop } = await shopifyGraphQL<{ shop: { currencyCode: string } }>(
     shopDomain,

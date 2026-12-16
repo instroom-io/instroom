@@ -474,7 +474,7 @@ function InfluencersContent() {
         // duplicate a request that has usually already been made.
         const data = await fetchCached<{ brands?: any[] }>("/api/brand/list", async () => {
           const res = await fetch("/api/brand/list")
-          if (!res.ok) throw new Error(`Failed to load brands (${res.status})`)
+          if (!res.ok) throw new Error(`Failed to load workspaces (${res.status})`)
           return res.json()
         })
         {
@@ -554,7 +554,7 @@ function InfluencersContent() {
           `/api/brands/me?brandId=${brandId}`,
           async () => {
             const res = await fetch(`/api/brands/me?brandId=${brandId}`)
-            if (!res.ok) throw new Error(`Failed to load brand (${res.status})`)
+            if (!res.ok) throw new Error(`Failed to load workspace (${res.status})`)
             return res.json()
           }
         )
@@ -1620,7 +1620,7 @@ function InfluencersContent() {
   // first so they can't re-add it.
   const handleIdentityChange = useCallback(
     async (rowId: string, handle: string, platform: string, socialLink: string) => {
-      if (!brandId) return { ok: false as const, error: "No brand selected" }
+      if (!brandId) return { ok: false as const, error: "No workspace selected" }
       const pending = updateTimers.current.get(rowId)
       if (pending) { clearTimeout(pending); updateTimers.current.delete(rowId) }
       pendingFlush.current.delete(rowId)
@@ -2022,9 +2022,9 @@ function InfluencersContent() {
               </svg>
             </div>
             <div className="flex flex-col gap-1.5">
-              <h2 className="text-base font-semibold text-gray-900">No brand selected</h2>
+              <h2 className="text-base font-semibold text-gray-900">No workspace selected</h2>
               <p className="text-sm text-gray-500 leading-relaxed">
-                Choose a brand from the dropdown above to view and manage its influencers.
+                Choose a workspace from the dropdown above to view and manage its influencers.
               </p>
             </div>
           </div>

@@ -312,7 +312,7 @@ export default function AutoPostDetectionCard({
       const s = data.summary ?? {}
       const where = data.scope
         ? `@${data.scope.handle} on ${data.scope.platform === "tiktok" ? "TikTok" : "Instagram"}`
-        : "this brand"
+        : "this workspace"
       const cost = typeof data.unitsUsed === "number" ? ` (${data.unitsUsed} credit${data.unitsUsed === 1 ? "" : "s"})` : ""
       setCheckMsg(
         s.postsImported > 0
@@ -403,8 +403,8 @@ export default function AutoPostDetectionCard({
           checked={enabled}
           disabled={loading || saving || unlocking}
           onCheckedChange={handleToggle}
-          aria-label="Enable automatic post detection for this brand"
-          title="Turns Automatic Post Detection on or off for every influencer of this brand"
+          aria-label="Enable automatic post detection for this workspace"
+          title="Turns Automatic Post Detection on or off for every influencer of this workspace"
         />
       </div>
 
@@ -562,7 +562,7 @@ export default function AutoPostDetectionCard({
                 <p className="text-[10px] text-gray-400">
                   Checked automatically every day — Instagram at {formatScheduleTime(igScheduleTime)}, TikTok at{" "}
                   {formatScheduleTime(tiktokScheduleTime)} ({scheduleTimezone.replace("_", " ")}), within about 15 minutes.
-                  Applies to every influencer of this brand.
+                  Applies to every influencer of this workspace.
                 </p>
               </div>
               {/* The mention input belongs to caption matching, which is
@@ -602,7 +602,7 @@ export default function AutoPostDetectionCard({
                     app/api/cron/post-detection/route.ts). "Enabled" describes
                     the saved config; detection only happens on "Check now". */}
                 <span className={enabled ? (nothingToWatch ? "text-[#854F0B]" : "text-[#0F6B3E]") : "text-gray-400"}>
-                  {enabled ? (nothingToWatch ? "Monitoring on, but nothing to watch" : "Monitoring enabled for this brand") : "Monitoring off for this brand"}
+                  {enabled ? (nothingToWatch ? "Monitoring on, but nothing to watch" : "Monitoring enabled for this workspace") : "Monitoring off for this workspace"}
                 </span>
                 {enabled && (
                   <button
@@ -682,10 +682,10 @@ function CreatorDetectionStatus({
   const state = addonActive === false
     ? { dot: "bg-gray-300", text: "text-gray-500", label: "Off — Automatic Post Detection is an add-on" }
     : !enabled
-      ? { dot: "bg-gray-300", text: "text-gray-500", label: "Monitoring off for this brand" }
+      ? { dot: "bg-gray-300", text: "text-gray-500", label: "Monitoring off for this workspace" }
       : nothingToWatch
         ? { dot: "bg-amber-400", text: "text-[#854F0B]", label: "On, but nothing to watch: add your brand account or a hashtag" }
-        : { dot: "bg-[#1FAE5B]", text: "text-[#0F6B3E]", label: "Monitoring on for this brand" }
+        : { dot: "bg-[#1FAE5B]", text: "text-[#0F6B3E]", label: "Monitoring on for this workspace" }
 
   return (
     <div className="rounded-xl border border-gray-100 bg-white">

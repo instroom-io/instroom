@@ -2,14 +2,13 @@ import "server-only"
 import { NextResponse } from "next/server"
 import type { SubscriptionPlan, UserSubscription } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { getShopifyShopInfo } from "@/lib/shopify"
+import { getShopifyActiveSubscription, getShopifyShopInfo, type ShopifyAppSubscription } from "@/lib/shopify"
 import { getPendingInstallationTokens } from "@/lib/shopify-installation"
 import { getBrandIdByShopDomain, getShopifyConnection } from "@/lib/shopify-connection"
 import { syncBrandActivityWithSubscription } from "@/lib/subscription-limits"
 
-// Shopify App Pricing (App Store rule 1.2.1): accounts from the Shopify app are
-// billed by Shopify, everyone else by Lemon Squeezy, never both. No billing
-// webhooks, so the plan is read from the Partner API; no subscription = Basic.
+// Shopify App Pricing (rule 1.2.1): accounts with a Shopify store are billed by Shopify,
+// others by Lemon Squeezy. Plan read via the Admin API (test charges included), else Partner API.
 
 const PARTNER_API_VERSION = "2026-07"
 
@@ -74,6 +73,33 @@ async function fetchActiveSubscription(shopGid: string): Promise<ActiveSubscript
     throw new Error(`Partner API request failed: ${JSON.stringify(json?.errors ?? res.status)}`)
   }
   return json.data?.activeSubscription ?? null
+}
+
+function fromAdminSubscription(sub: ShopifyAppSubscription): ActiveSubscription {
+  const pricing = sub.lineItems.map((l) => l.plan.pricingDetails).find((p) => p.__typename === "AppRecurringPricing")
+  const trialEnd = sub.trialDays > 0 ? new Date(new Date(sub.createdAt).getTime() + sub.trialDays * 86_400_000).toISOString() : null
+  return {
+    billingPeriod: pricing?.interval ?? "EVERY_30_DAYS",
+    cancelAtEndOfCycle: false,
+    trialEndsAt: trialEnd,
+    currentBillingCycle: sub.currentPeriodEnd ? { startTime: sub.createdAt, endTime: sub.currentPeriodEnd } : null,
+    items: [{ handle: sub.name.trim().toLowerCase().replace(/\s+/g, "-"), price: { __typename: "FlatRatePrice", amount: pricing?.price?.amount ?? null } }],
+  }
+}
+
+/** null = Basic; throws if neither API answers. */
+async function fetchStoreSubscription(shop: string, shopGid: string | null): Promise<ActiveSubscription | null> {
+  const token = await shopAccessToken(shop)
+  if (token) {
+    try {
+      const sub = await getShopifyActiveSubscription(shop, token)
+      return sub ? fromAdminSubscription(sub) : null
+    } catch (error) {
+      console.error("[shopify-billing] Admin API plan read failed, trying the Partner API", error)
+    }
+  }
+  if (!shopGid) throw new Error(`Can't read the plan for ${shop}`)
+  return fetchActiveSubscription(shopGid)
 }
 
 async function planByName(name: string): Promise<SubscriptionPlan> {
@@ -194,11 +220,10 @@ export async function syncShopifyBilling(userId: string, hint?: string | null): 
   let shopGid = sub.shopify_shop_gid
   if (!shopGid) {
     shopGid = await lookupShopGid(sub.shopify_shop_domain)
-    if (!shopGid) return null
-    await prisma.userSubscription.update({ where: { user_id: userId }, data: { shopify_shop_gid: shopGid } })
+    if (shopGid) await prisma.userSubscription.update({ where: { user_id: userId }, data: { shopify_shop_gid: shopGid } })
   }
 
-  const active = await fetchActiveSubscription(shopGid)
+  const active = await fetchStoreSubscription(sub.shopify_shop_domain, shopGid)
   if (!active) {
     await setBasic({ user_id: userId })
     return "basic"
@@ -224,6 +249,14 @@ export async function syncShopifyBilling(userId: string, hint?: string | null): 
   return planName
 }
 
+/** Plan of a store not linked yet; throws on API failure. */
+export async function shopifyPlanForShop(shop: string, hint?: string | null) {
+  const active = await fetchStoreSubscription(shop, await lookupShopGid(shop))
+  if (!active) return null
+  const plan = await planByName(await resolvePlanName(active, hint))
+  return { name: plan.name, displayName: plan.display_name, cycle: /ANNUAL|YEAR/i.test(active.billingPeriod) ? "yearly" : "monthly" }
+}
+
 export async function syncShopifyBillingForShop(shop: string, hint?: string | null) {
   const sub = await prisma.userSubscription.findFirst({
     where: { shopify_shop_domain: shop, billing_provider: "shopify" },
@@ -234,14 +267,29 @@ export async function syncShopifyBillingForShop(shop: string, hint?: string | nu
   return { userId: sub.user_id, planName }
 }
 
+/** Owners with a linked store are billed by Shopify. */
+async function markShopifyBilledIfLinked(userId: string) {
+  const brands = await prisma.brand.findMany({ where: { owner_id: userId }, select: { id: true } })
+  if (brands.length === 0) return
+  const link = await prisma.integrationConnection.findFirst({
+    where: { integration_key: "shopify", connected: true, brand_id: { in: brands.map((b) => b.id) } },
+    select: { config: true },
+  })
+  const shop = (link?.config as { shopDomain?: string } | null)?.shopDomain
+  if (shop) await markShopifyBilled(userId, shop)
+}
+
 /** Throttled sync for request paths; never throws. */
-export async function maybeSyncShopifyBilling(userId: string, maxAgeMs = 15 * 60 * 1000) {
+export async function maybeSyncShopifyBilling(userId: string, maxAgeMs = 60 * 1000) {
   try {
     const sub = await prisma.userSubscription.findUnique({
       where: { user_id: userId },
       select: { billing_provider: true, shopify_synced_at: true },
     })
-    if (sub?.billing_provider !== "shopify") return
+    if (sub?.billing_provider !== "shopify") {
+      await markShopifyBilledIfLinked(userId)
+      return
+    }
     if (sub.shopify_synced_at && Date.now() - sub.shopify_synced_at.getTime() < maxAgeMs) return
     await syncShopifyBilling(userId)
   } catch (error) {

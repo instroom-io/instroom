@@ -53,7 +53,7 @@ export async function POST(req: Request) {
 
       if (existingMember) {
         return NextResponse.json(
-          { error: "User is already a member of this brand" },
+          { error: "User is already a member of this workspace" },
           { status: 400 }
         )
       }

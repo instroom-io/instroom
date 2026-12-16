@@ -426,7 +426,7 @@ export default function AddPartnerModal({ isOpen, onClose, brandId, onAdded }: A
 
           {/* ── Manual mode ── */}
           {mode === "manual" && (<>
-            <div style={{ fontSize: 12, color: "#888" }}>Creates a new influencer record and links them to this brand.</div>
+            <div style={{ fontSize: 12, color: "#888" }}>Creates a new influencer record and links them to this workspace.</div>
 
             {/* Row 1: Handle + Platform */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>

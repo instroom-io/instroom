@@ -91,6 +91,6 @@ export async function GET() {
   } catch (error) {
     console.error("GET /api/brand/list error:", error)
     if (isDatabaseCapacityError(error)) return databaseCapacityResponse()
-    return Response.json({ error: "Failed to fetch brands" }, { status: 500 })
+    return Response.json({ error: "Failed to fetch workspaces" }, { status: 500 })
   }
 }

@@ -7,7 +7,7 @@ import { useCachedFetch } from "@/lib/data-cache"
 export function useBrandCapabilities(brandId: string | null | undefined) {
   const fetcher = useCallback(async () => {
     const res = await fetch("/api/brands/me")
-    if (!res.ok) throw new Error(`Failed to fetch brands (${res.status})`)
+    if (!res.ok) throw new Error(`Failed to fetch workspaces (${res.status})`)
     return (await res.json()) as { brands?: any[] }
   }, [])
 

@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   const { ticket, brandId } = (await req.json().catch(() => ({}))) as { ticket?: string; brandId?: string }
   const shop = decodeShopifyLinkTicket(ticket ?? "")
   if (!shop) return NextResponse.json({ error: EXPIRED }, { status: 400 })
-  if (!brandId) return NextResponse.json({ error: "Choose a brand" }, { status: 400 })
+  if (!brandId) return NextResponse.json({ error: "Choose a workspace" }, { status: 400 })
 
   const brand = await prisma.brand.findFirst({
     where: { id: brandId, owner_id: session.user.id, is_active: true },

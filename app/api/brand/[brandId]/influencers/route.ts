@@ -33,7 +33,7 @@ export async function GET(
 
     const brand = await prisma.brand.findUnique({ where: { id: brandId } })
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
     }
 
     const isOwner = brand.owner_id === session.user.id
@@ -430,7 +430,7 @@ export async function POST(
 
     const brand = await prisma.brand.findUnique({ where: { id: brandId } })
     if (!brand) {
-      return NextResponse.json({ error: "Brand not found or access denied" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
     }
 
     const isOwnerForCreate = brand.owner_id === session.user.id
@@ -441,7 +441,7 @@ export async function POST(
         }))
 
     if (!isMemberForCreate) {
-      return NextResponse.json({ error: "Brand not found or access denied" }, { status: 404 })
+      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
     }
 
     const limitCheck = await canAddInfluencer(session.user.id, brandId)

@@ -4,7 +4,7 @@ import { verifyShopifySessionToken } from "@/lib/shopify-session-token"
 import { getBrandIdByShopDomain, getShopifyConnection } from "@/lib/shopify-connection"
 import { ensureShopifyInstallation, idTokenFrom, retryWithFreshIdToken } from "@/lib/shopify-embedded"
 import { openOrder } from "@/lib/shopify-orders"
-import { markShopifyBilled, shopifyPlanSelectionUrl, syncShopifyBillingForShop } from "@/lib/shopify-billing"
+import { markShopifyBilled, shopifyPlanForShop, shopifyPlanSelectionUrl, syncShopifyBillingForShop } from "@/lib/shopify-billing"
 
 type OrderState = "awaiting" | "in_transit" | "delivered" | "cancelled"
 
@@ -115,5 +115,11 @@ export async function GET(req: NextRequest) {
   const installed = await ensureShopifyInstallation(verified.shop, idToken)
   if (installed !== "ok") return installed
 
-  return NextResponse.json({ connected: false, ...(await storePlan(verified.shop, null, planHandle)) })
+  let plan = null
+  try {
+    plan = await shopifyPlanForShop(verified.shop, planHandle)
+  } catch (error) {
+    console.error("[shopify-embedded] plan lookup failed", error)
+  }
+  return NextResponse.json({ connected: false, plan, manageUrl: shopifyPlanSelectionUrl(verified.shop) })
 }
