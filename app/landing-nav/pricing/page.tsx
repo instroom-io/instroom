@@ -28,7 +28,7 @@ function getPlanFeatures(plan: any): ReactNode[] {
       <><b>Unlimited</b> seats</>,
       <><b>{plan.included_brands}</b> workspace{plan.included_brands !== 1 ? "s" : ""}</>,
       <><b>{plan.max_influencers}</b> influencers <span className="muted">(one-time)</span></>,
-      "Auto-enriched profiles — engagement, followers, email & location",
+      "Profiles fill in public stats — engagement, followers & location",
       "Pipeline, approvals & payment tracking",
     ];
   }
@@ -926,7 +926,7 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
         <div className="container">
           <div className="section-head">
             <h2>On the roadmap</h2>
-            <p>A preview of what we&apos;re building next. Neither is available to purchase yet.</p>
+            <p>A preview of what we&apos;re building next. It isn&apos;t available to purchase yet.</p>
           </div>
           <div className="addon-grid">
             <div className="addon">
@@ -938,6 +938,7 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
               </p>
               <div className="addon-price">Optional add-on · pricing to be announced</div>
             </div>
+            {/* INS-072: hidden until Discovery ships.
             <div className="addon">
               <h3>Discovery <span className="soon-tag">Coming soon</span></h3>
               <p>
@@ -946,6 +947,7 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
               </p>
               <div className="addon-price">Built into the platform · included when it launches</div>
             </div>
+            */}
           </div>
         </div>
       </section>
