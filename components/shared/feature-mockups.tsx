@@ -282,9 +282,9 @@ export function CrmMockup({ className = "" }: { className?: string }) {
           </div>
           <div className="flex items-center gap-1 mt-1.5 flex-wrap">
             <span className="text-[6.5px] font-semibold px-1.5 py-[3px] rounded-full bg-[#1FAE5B] text-white">Instagram</span>
-            <span className="text-[6.5px] font-semibold px-1.5 py-[3px] rounded-full border border-gray-200 text-gray-600">Send Email</span>
-            <span className="text-[6.5px] font-semibold px-1.5 py-[3px] rounded-full border border-gray-200 text-gray-600">Send DM</span>
-            <span className="text-[6.5px] font-semibold px-1.5 py-[3px] rounded-full border border-gray-200 text-gray-600">Follow up</span>
+            <span className="text-[6.5px] font-semibold px-1.5 py-[3px] rounded-full border border-gray-200 text-gray-600">View thread</span>
+            <span className="text-[6.5px] font-semibold px-1.5 py-[3px] rounded-full border border-gray-200 text-gray-600">Add note</span>
+            <span className="text-[6.5px] font-semibold px-1.5 py-[3px] rounded-full border border-gray-200 text-gray-600">Log post</span>
           </div>
           <div className="flex items-center gap-2.5 mt-2.5 border-b border-[#eef1f0] pb-1.5">
             {["Basic", "Order", "Attribution", "Post", "Stats", "History"].map((t) => (
@@ -351,8 +351,8 @@ export function ReportingMockup({ className = "" }: { className?: string }) {
               <div className="text-[13px] font-extrabold text-[#1E1E1E]">248</div>
             </div>
             <div className="flex-1 border border-[#eef1f0] rounded-lg px-2 py-1.5">
-              <div className="text-[7px] text-[#9aa4a0]">Response rate</div>
-              <div className="text-[13px] font-extrabold text-[#1FAE5B]">61%</div>
+              <div className="text-[7px] text-[#9aa4a0]">Posts delivered</div>
+              <div className="text-[13px] font-extrabold text-[#1FAE5B]">79</div>
             </div>
             <div className="flex-1 border border-[#eef1f0] rounded-lg px-2 py-1.5">
               <div className="text-[7px] text-[#9aa4a0]">Closed deals</div>

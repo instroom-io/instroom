@@ -128,7 +128,7 @@ export default function InstroomPrivacyPolicy() {
                 links, and sales data when you use affiliate tracking
               </>,
               "OAuth tokens for Google (Gmail, Google Drive), Microsoft (Outlook), Shopify, and other connected services",
-              "Data returned from Instagram and TikTok (via the Chrome Extension, and via Discovery upon its release)",
+              "Public profile stats from Instagram and TikTok that you save with the Chrome Extension",
             ]}
           />
           <DocTable headers={["Data Type", "Source", "Purpose"]} rows={dataTableRows} />
@@ -136,7 +136,7 @@ export default function InstroomPrivacyPolicy() {
           <LegalH3>Google User Data</LegalH3>
           <LegalP>
             When you connect a Google account, Instroom reads, sends and organizes Gmail messages only to show your
-            influencer conversations in the Instroom inbox, send the emails and replies you write or schedule, and
+            influencer conversations in the Instroom inbox, send the emails and replies you write, and
             match emails to the right creator and campaign. We do not use Gmail data for advertising, do not sell it,
             do not use it to train AI or machine-learning models, and do not let people read it except with your
             permission, for security, or where the law requires. You can disconnect Google at any time in Instroom or
@@ -219,7 +219,7 @@ export default function InstroomPrivacyPolicy() {
           <LegalP>
             Instroom is a B2B tool. When you use the platform to manage influencer campaigns, you may input
             personal information about third-party individuals (influencers), such as their name, social media
-            handles, contact details, engagement metrics, and performance data.
+            handles, business email, engagement metrics, and performance data.
           </LegalP>
           <LegalP>
             As the user creating and managing this data,{" "}
@@ -244,9 +244,9 @@ export default function InstroomPrivacyPolicy() {
             ]}
           />
           <LegalP>
-            The Chrome Extension does not inject tracking scripts into third-party websites. It reads publicly
-            visible profile data from Instagram and TikTok pages you browse while signed in and logged into the
-            extension.
+            The Chrome Extension does not inject tracking scripts into third-party websites. It only uses the
+            public profile stats of the Instagram or TikTok creator page you&apos;re viewing, while you&apos;re
+            signed in to the extension, so you can save that creator to your workspace.
           </LegalP>
         </LegalSection>
 

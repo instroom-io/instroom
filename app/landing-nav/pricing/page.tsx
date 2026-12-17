@@ -932,9 +932,8 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
             <div className="addon">
               <h3>Post Tracker <span className="soon-tag">Coming soon</span></h3>
               <p>
-                Automatically detect every post from your campaign influencers by hashtag or mention, and save
-                the content to Google Drive when usage rights are granted. Planned as an optional add-on — never
-                required to run Instroom.
+                Keep a record of the posts creators make for your campaigns, and save them to your Google Drive
+                only when you have usage rights. Planned as an optional add-on — never required to run Instroom.
               </p>
               <div className="addon-price">Optional add-on · pricing to be announced</div>
             </div>

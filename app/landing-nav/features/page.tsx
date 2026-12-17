@@ -533,7 +533,7 @@ export default function FeaturesPage() {
               {[
                 "Connect Gmail or Outlook in one click",
                 "Every email auto-tagged to campaign and stage",
-                "Personalized templates with creator variables",
+                "Reusable email templates you edit before sending",
                 "Off-email chats (like IG DMs) still tracked in the pipeline",
               ].map((item) => (
                 <li key={item}>
@@ -626,7 +626,7 @@ export default function FeaturesPage() {
               </div>
               <div className="stat-grid">
                 <div className="stat"><b>248</b><span>Creators contacted</span></div>
-                <div className="stat"><b>61%</b><span>Response rate</span></div>
+                <div className="stat"><b>79</b><span>Posts delivered</span></div>
                 <div className="stat"><b>86</b><span>Closed deals</span></div>
               </div>
               <div className="bars">

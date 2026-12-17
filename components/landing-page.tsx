@@ -593,7 +593,7 @@ export function LandingPage() {
                   <ul className={styles.insideFeatBullets}>
                     <li>Connect Gmail or Outlook in one click</li>
                     <li>Auto-tagged to campaign and pipeline stage</li>
-                    <li>Templates with creator variables</li>
+                    <li>Reusable email templates you edit before sending</li>
                     <li>Full thread history on every creator profile</li>
                   </ul>
                   <a href="landing-nav/features#email" className={styles.insideFeatLink}>See full details &rarr;</a>
@@ -789,21 +789,10 @@ export function LandingPage() {
             <div className={styles.standaloneCard}>
               <h3>Chrome Extension</h3>
               <p>Save a creator&apos;s public profile to your workspace in one click while you browse Instagram or TikTok. Free, with a daily usage limit.</p>
-              <a
-                href="https://chromewebstore.google.com/detail/instroom-%E2%80%94-instagram-tikt/ehgceomekjhamiakclkpgadphbenlmmj"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.standaloneLink}
-              >
-                Learn more →
-              </a>
             </div>
             <div className={styles.standaloneCard}>
               <h3>Post Tracker</h3>
               <p>Keep a record of the posts creators make for your campaigns, saved only when you have usage rights. Coming soon.</p>
-              <a href="https://posttracker.instroom.io" target="_blank" rel="noopener noreferrer" className={styles.standaloneLink}>
-                Learn more →
-              </a>
             </div>
           </div>
         </div>
