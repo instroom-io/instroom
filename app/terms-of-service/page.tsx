@@ -209,7 +209,7 @@ export default function InstroomTermsOfService() {
           <LegalP>
             We are not responsible for the availability, accuracy, or reliability of any third-party service.
             Platform policy changes (e.g., Instagram or TikTok API restrictions) may affect the functionality of
-            certain features, such as the Discovery tool, and we do not guarantee uninterrupted access to features
+            certain features, such as the Chrome Extension, and we do not guarantee uninterrupted access to features
             dependent on third-party APIs.
           </LegalP>
         </LegalSection>

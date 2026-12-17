@@ -10,7 +10,6 @@ import { IconBrandFacebook, IconBrandInstagram, IconBrandTiktok, IconBrandLinked
 const FREE_TOOLS: { title: string; href?: string; soon: boolean }[] = [
   // INS-032: hidden (docs/hidden-tiktok-downloader.md)
   // { title: "TikTok Downloader Without Watermark", href: "/tools/tiktok-downloader", soon: false },
-  { title: "Transcribe TikTok & Instagram to Text", soon: true },
   { title: "Influencer Rate Calculator", soon: true },
 ]
 
@@ -68,8 +67,7 @@ function FooterInner() {
             <ul className="space-y-4 text-sm">
               <li><Link href="/landing-nav/features" className="hover:text-white transition">Instroom Platform</Link></li>
               <li><Link href="/pricing" className="hover:text-white transition">Pricing</Link></li>
-              <li><Link href="https://chromewebstore.google.com" target="_blank" rel="noopener noreferrer" className="hover:text-white transition">Chrome Extension</Link></li>
-              <li><Link href="https://posttracker.instroom.io" target="_blank" rel="noopener noreferrer" className="hover:text-white transition">Post Tracker</Link></li>
+              <li>Chrome Extension</li>
             </ul>
           </div>
           <div>

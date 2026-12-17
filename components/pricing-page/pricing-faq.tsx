@@ -15,11 +15,11 @@ const FAQS: { q: string; a: ReactNode }[] = [
   },
   {
     q: 'What are "creator insights"?',
-    a: "When you add an influencer, Instroom fills in their public stats (engagement rate, follower count and location) so you're not hunting for it by hand. It's included on every plan, up to your plan's influencer limit. A contact email is added only when the creator lists one publicly, so some profiles won't have one.",
+    a: "When you add an influencer, Instroom fills in their public stats (engagement rate, follower count and location) so you're not hunting for it by hand. It's included on every plan, up to your plan's influencer limit.",
   },
   {
     q: "What are the optional power tools?",
-    a: "Post Tracker automatically monitors posts by hashtag or mention and saves the content to Google Drive — an opt-in add-on, coming soon. It isn't required to run Instroom.",
+    a: "Post Tracker keeps a record of the posts creators make for your campaigns, and saves them to your Google Drive only when you have usage rights. It's an opt-in add-on, coming soon, and isn't required to run Instroom.",
   },
   {
     q: "Do you charge per seat?",

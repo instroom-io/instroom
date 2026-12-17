@@ -75,7 +75,7 @@ export function AboutHero() {
                 100K<span style={{ color: "#1FAE5B" }}>+</span>
               </div>
               <div className="text-xs text-zinc-600 font-medium mt-1">
-                Influencers managed
+                Creator relationships managed
               </div>
             </div>
 

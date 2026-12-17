@@ -57,7 +57,7 @@ export function Dtc({ onBack }: { onBack: () => void }) {
             You know influencer marketing works.<br /><em style={{ color: "var(--green)", fontStyle: "normal", fontWeight: 800 }}>Making it systematic is the hard part.</em>
           </h2>
           <p style={{ fontSize: 15, color: "var(--ink2)", lineHeight: 1.7, maxWidth: 560, marginBottom: 52 }}>
-            Most DTC brands run influencer programs that depend on one person's memory, a chaotic spreadsheet, and a lot of manually sent follow-ups. It works — until it doesn't.
+            Most DTC brands run influencer programs that depend on one person's memory, a chaotic spreadsheet, and a lot of manual check-ins. It works — until it doesn't.
           </p>
           <div className="pain-photo-banner">
             <img src="https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=1200&q=80&fit=crop&crop=center" alt="" loading="lazy" />
