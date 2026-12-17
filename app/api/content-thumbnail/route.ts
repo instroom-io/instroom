@@ -5,7 +5,7 @@
 // by hand, or detected where Cloudinary wasn't configured). In order:
 //   1. a copy this route saved to Cloudinary earlier (free);
 //   2. free sources — Instagram's instagram.com/p/<code>/media/?size=l
-//      redirect, TikTok via tikwm (already used by the TikTok downloader);
+//      redirect, TikTok via tikwm;
 //   3. Instagram only, when Instagram refuses the free link (it blocks cloud
 //      servers such as Vercel's): Scrape Creators, 1 credit, saved to
 //      Cloudinary so each post is paid for once. Only for posts that belong to

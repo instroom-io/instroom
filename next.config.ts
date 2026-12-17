@@ -48,13 +48,9 @@ const nextConfig: NextConfig = {
   env: {
     INSTROOM_API_BASE_URL: instroomApiBaseUrl,
   },
-  // Shopify loads /shopify-embedded inside an iframe in its own admin —
-  // browsers block framing by default unless the framed page explicitly
-  // allows it. Scoped to this one route only; every other page in the app
-  // keeps its default (no framing allowed) posture.
-  // INS-032: hidden (docs/hidden-tiktok-downloader.md)
   async redirects() {
     return [
+      // INS-032: TikTok downloader removed
       { source: "/tools/tiktok-downloader", destination: "/", statusCode: 301 },
       { source: "/early-access", destination: "/signup?plan=basic", statusCode: 301 },
       // INS-074: blog hidden
@@ -62,6 +58,7 @@ const nextConfig: NextConfig = {
       { source: "/blog/:path*", destination: "/", permanent: false },
     ]
   },
+  // Lets Shopify admin frame /shopify-embedded; other pages stay unframeable.
   async headers() {
     return [
       {

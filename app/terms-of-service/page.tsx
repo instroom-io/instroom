@@ -66,7 +66,7 @@ export default function InstroomTermsOfService() {
             items={[
               <>
                 <strong className="text-[#1E1E1E] font-semibold">Instroom Platform</strong> — the core CRM and
-                workspace for influencer list management, a visual pipeline, an embedded inbox, creator email, deal,
+                workspace for creator relationship management, a visual pipeline, an embedded inbox, creator email, deal,
                 contract, and payment tracking, reporting and analytics, and team collaboration with role-based
                 access control. Offered on a free-forever Basic plan and paid Solo, Team, and Agency plans, as
                 described in Section 4.
@@ -93,14 +93,10 @@ export default function InstroomTermsOfService() {
                 creators make for your campaigns, and saves them to your Google Drive only when you have usage
                 rights. An optional add-on, not yet available.
               </>,
-              <>
-                <strong className="text-[#1E1E1E] font-semibold">Discovery</strong> — helps you find creators to
-                work with. Not yet available.
-              </>,
             ]}
           />
           <LegalP>
-            When these tools launch — whether as standalone products or workspace add-ons — their availability,
+            When it launches — whether as a standalone product or a workspace add-on — its availability,
             pricing, and terms will be introduced under these Terms. We reserve the right to modify, suspend, or
             discontinue any feature of the Service with reasonable notice.
           </LegalP>

@@ -4,18 +4,10 @@ import { MainFooter } from "@/components/shared/main-footer"
 
 export const metadata = {
   title: "Free Tools | Instroom",
-  // INS-032 old: "…— TikTok video downloader, transcription, and rate calculator."
   description: "Free tools for creators and brands — rate calculator.",
 }
 
 const TOOLS = [
-  // INS-032: hidden (docs/hidden-tiktok-downloader.md)
-  // {
-  //   title: "TikTok Downloader Without Watermark",
-  //   desc: "Save TikTok videos in HD, no watermark.",
-  //   href: "/tools/tiktok-downloader",
-  //   soon: false,
-  // },
   {
     title: "Influencer Rate Calculator",
     desc: "Estimate fair rates for sponsored content.",

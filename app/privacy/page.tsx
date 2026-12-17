@@ -161,7 +161,7 @@ export default function InstroomPrivacyPolicy() {
           <LegalP>We use the personal information we collect for the following purposes:</LegalP>
           <PlainList
             items={[
-              <><strong className="text-[#1E1E1E] font-semibold">To provide and operate the Service</strong> — including managing workspaces, campaigns, influencer lists, the embedded inbox, and connected integrations.</>,
+              <><strong className="text-[#1E1E1E] font-semibold">To provide and operate the Service</strong> — including managing workspaces, campaigns, creator records, the embedded inbox, and connected integrations.</>,
               <><strong className="text-[#1E1E1E] font-semibold">To process payments</strong> — billing, subscription management, and invoicing.</>,
               <><strong className="text-[#1E1E1E] font-semibold">To communicate with you</strong> — transactional emails, product updates, security alerts, and support responses.</>,
               <><strong className="text-[#1E1E1E] font-semibold">To improve the Service</strong> — analyzing usage patterns to enhance features and fix issues.</>,

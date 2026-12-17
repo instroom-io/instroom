@@ -8,8 +8,6 @@ import { BookDemoModal } from "@/components/shared/book-demo-modal"
 import { IconBrandFacebook, IconBrandInstagram, IconBrandTiktok, IconBrandLinkedin, IconPhone, IconMail, IconMapPin } from "@tabler/icons-react"
 
 const FREE_TOOLS: { title: string; href?: string; soon: boolean }[] = [
-  // INS-032: hidden (docs/hidden-tiktok-downloader.md)
-  // { title: "TikTok Downloader Without Watermark", href: "/tools/tiktok-downloader", soon: false },
   { title: "Influencer Rate Calculator", soon: true },
 ]
 
@@ -25,18 +23,36 @@ function splitFirstTwoWords(title: string) {
   return [words.slice(0, 2).join(" "), words.slice(2).join(" ")]
 }
 
-function FooterInner() {
-  const [showBookDemo, setShowBookDemo] = useState(false)
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const solutionType = searchParams.get("type")
-  const isOnSolutions = pathname === "/solutions"
+const SOLUTIONS = [
+  { type: "freelancer", label: "For Freelancers" },
+  { type: "agency", label: "For Agency Owners" },
+  { type: "dtc", label: "For DTC Founders" },
+]
 
-  const getSolutionColor = (type: string) => {
-    if (!isOnSolutions) return "text-zinc-400"
+function SolutionsLinkList({ colorFor }: { colorFor: (type: string) => string }) {
+  return (
+    <ul className="space-y-4 text-sm">
+      {SOLUTIONS.map(({ type, label }) => (
+        <li key={type}><Link href={`/solutions?type=${type}`} className={`${colorFor(type)} hover:text-white transition`}>{label}</Link></li>
+      ))}
+    </ul>
+  )
+}
+
+// useSearchParams needs Suspense; the fallback keeps the links in the server HTML.
+function HighlightedSolutionsLinks() {
+  const pathname = usePathname()
+  const solutionType = useSearchParams().get("type")
+  const colorFor = (type: string) => {
+    if (pathname !== "/solutions") return "text-zinc-400"
     if (!solutionType) return "text-emerald-500"
     return solutionType === type ? "text-emerald-500" : "text-zinc-400"
   }
+  return <SolutionsLinkList colorFor={colorFor} />
+}
+
+export function MainFooter() {
+  const [showBookDemo, setShowBookDemo] = useState(false)
 
   return (
     <footer className="bg-zinc-950 text-zinc-400 pt-10 pb-16 border-t border-zinc-800">
@@ -72,11 +88,9 @@ function FooterInner() {
           </div>
           <div>
             <h4 className="text-white text-xs font-bold uppercase tracking-widest mb-4">Solutions</h4>
-            <ul className="space-y-4 text-sm">
-              <li><Link href="/solutions?type=freelancer" className={`${getSolutionColor("freelancer")} hover:text-white transition`}>For Freelancers</Link></li>
-              <li><Link href="/solutions?type=agency" className={`${getSolutionColor("agency")} hover:text-white transition`}>For Agency Owners</Link></li>
-              <li><Link href="/solutions?type=dtc" className={`${getSolutionColor("dtc")} hover:text-white transition`}>For DTC Founders</Link></li>
-            </ul>
+            <Suspense fallback={<SolutionsLinkList colorFor={() => "text-zinc-400"} />}>
+              <HighlightedSolutionsLinks />
+            </Suspense>
           </div>
           <div>
             <h4 className="text-white text-xs font-bold uppercase tracking-widest mb-4">Resources</h4>
@@ -161,13 +175,5 @@ function FooterInner() {
       </div>
       <BookDemoModal open={showBookDemo} onClose={() => setShowBookDemo(false)} />
     </footer>
-  )
-}
-
-export function MainFooter() {
-  return (
-    <Suspense fallback={<footer className="bg-zinc-950 text-zinc-400 pt-10 pb-16 border-t border-zinc-800" />}>
-      <FooterInner />
-    </Suspense>
   )
 }

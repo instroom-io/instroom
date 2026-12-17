@@ -11,7 +11,7 @@ const FAQS: { q: string; a: ReactNode }[] = [
   },
   {
     q: "Is the Basic plan really free?",
-    a: "Yes — free forever, not a trial. Basic covers one workspace and a one-time list of influencers, with the full pipeline and tracking toolkit, no credit card required. Upgrade to Solo or Team whenever you need to add more; nothing expires.",
+    a: "Yes — free forever, not a trial. Basic covers one workspace and a one-time allotment of creators, with the full pipeline and tracking toolkit, no credit card required. Upgrade to Solo or Team whenever you need to add more; nothing expires.",
   },
   {
     q: 'What are "creator insights"?',

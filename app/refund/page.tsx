@@ -231,9 +231,8 @@ export default function RefundPolicy() {
                 Any future paid tier will be governed by this policy.
               </>,
               <>
-                <strong className="text-[#1E1E1E] font-semibold">Post Tracker</strong> and{" "}
-                <strong className="text-[#1E1E1E] font-semibold">Discovery</strong> — Not yet available. When these
-                launch — whether as plan add-ons or standalone products — their pricing and refund terms will be
+                <strong className="text-[#1E1E1E] font-semibold">Post Tracker</strong> — Not yet available. When it
+                launches — whether as a plan add-on or a standalone product — its pricing and refund terms will be
                 published and governed by this policy (or a successor version).
               </>,
             ]}
