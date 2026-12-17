@@ -1,7 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { useSearchParams } from "next/navigation"
+import { useState } from "react"
 import { MainHeader } from "@/components/shared/main-header"
 import { MainFooter } from "@/components/shared/main-footer"
 import { GLOBAL_STYLES } from "./styles"
@@ -11,16 +10,8 @@ import { Freelancer } from "./freelancer"
 import { Agency } from "./agency"
 import { Dtc } from "./dtc"
 
-export function SolutionsPage() {
-  const searchParams = useSearchParams()
-  const [currentPage, setCurrentPage] = useState<PageId>("hub")
-
-  useEffect(() => {
-    const type = searchParams.get("type")
-    if (type === "freelancer" || type === "agency" || type === "dtc") {
-      setCurrentPage(type)
-    }
-  }, [searchParams])
+export function SolutionsPage({ initialPage }: { initialPage: PageId }) {
+  const [currentPage, setCurrentPage] = useState<PageId>(initialPage)
 
   function navigate(page: PageId) {
     setCurrentPage(page)
