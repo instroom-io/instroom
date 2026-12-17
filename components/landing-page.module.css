@@ -871,6 +871,10 @@
   line-height: 1.65;
 }
 
+.standaloneCard p:last-child {
+  margin-bottom: 0;
+}
+
 .solutionsGrid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

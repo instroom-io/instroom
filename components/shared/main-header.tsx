@@ -180,35 +180,10 @@ function ProductDropdown() {
             Standalone Tools
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 16 }}>
-            {/* Post Tracker */}
-            <a href="https://posttracker.instroom.io" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 14px", borderRadius: 10, border: "1.5px solid #f0f0f0", background: "#fafafa", cursor: "pointer", transition: "border-color 0.15s, background 0.15s" }}
-                onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.borderColor = "#1FAE5B"; (e.currentTarget as HTMLDivElement).style.background = "#f0faf4" }}
-                onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.borderColor = "#f0f0f0"; (e.currentTarget as HTMLDivElement).style.background = "#fafafa" }}
-              >
-                <div style={{ width: 36, height: 36, borderRadius: 8, background: "#e8f8ef", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                    <rect x="2" y="2" width="14" height="14" rx="3" stroke="#1FAE5B" strokeWidth="1.6"/>
-                    <path d="M5 9l2.5 2.5L13 6" stroke="#1FAE5B" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                </div>
-                <div>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: "#1E1E1E", display: "flex", alignItems: "center", gap: 6 }}>
-                    Post Tracker
-                    <span style={{ fontSize: 9.5, fontWeight: 700, padding: "2px 6px", borderRadius: 4, letterSpacing: "0.04em", textTransform: "uppercase", background: "#f0faf4", color: "#0F6B3E", border: "1px solid #c5ead5" }}>Standalone</span>
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>Track campaign posts, saved to Drive with usage rights</div>
-                </div>
-              </div>
-            </a>
-
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginBottom: 16 }}>
             {/* Chrome Extension */}
-            <a href="https://chromewebstore.google.com/detail/instroomio/ehgceomekjhamiakclkpgadphbenlmmj" style={{ textDecoration: "none" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 14px", borderRadius: 10, border: "1.5px solid #f0f0f0", background: "#fafafa", cursor: "pointer" }}
-                onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.borderColor = "#1FAE5B"; (e.currentTarget as HTMLDivElement).style.background = "#f0faf4" }}
-                onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.borderColor = "#f0f0f0"; (e.currentTarget as HTMLDivElement).style.background = "#fafafa" }}
-              >
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 14px", borderRadius: 10, border: "1.5px solid #f0f0f0", background: "#fafafa" }}>
                 <div style={{ width: 36, height: 36, borderRadius: 8, background: "#e8f3fa", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                   <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
                     <circle cx="9" cy="9" r="7" stroke="#2C8EC4" strokeWidth="1.6"/>
@@ -224,7 +199,7 @@ function ProductDropdown() {
                   <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>Save creator profiles in one click while browsing Instagram &amp; TikTok</div>
                 </div>
               </div>
-            </a>
+            </div>
           </div>
 
           <hr style={{ border: "none", borderTop: "1px solid #f0f0f0", margin: "14px 0" }} />
@@ -692,8 +667,6 @@ export function MainHeader() {
           <ul style={{ display: "flex", flexDirection: "column", gap: 16, listStyle: "none", margin: 0, padding: 0 }}>
             <MobileAccordionSection label="Products" open={mobileOpenSection === "products"} onToggle={() => toggleMobileSection("products")}>
               <li><Link href="/#pricing" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/#pricing"), fontSize: "0.875rem" }}>Instroom Platform</Link></li>
-              <li><a href="https://posttracker.instroom.io" target="_blank" rel="noopener noreferrer" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: "0.875rem", color: "var(--charcoal)", textDecoration: "none" }}>Post Tracker <span style={{ fontSize: "0.6875rem", color: "#9ca3af" }}>(standalone)</span></a></li>
-              <li><a href="https://chromewebstore.google.com/detail/instroomio/ehgceomekjhamiakclkpgadphbenlmmj" target="_blank" rel="noopener noreferrer" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: "0.875rem", color: "var(--charcoal)", textDecoration: "none" }}>Chrome Extension <span style={{ fontSize: "0.6875rem", color: "#9ca3af" }}>(standalone)</span></a></li>
               <li><Link href="/landing-nav/features" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/landing-nav/features"), fontSize: "0.875rem", color: "#1FAE5B", fontWeight: 600 }}>Explore all features →</Link></li>
             </MobileAccordionSection>
 

@@ -5,7 +5,7 @@ import { MainFooter } from "@/components/shared/main-footer"
 export const metadata = {
   title: "Free Tools | Instroom",
   // INS-032 old: "…— TikTok video downloader, transcription, and rate calculator."
-  description: "Free tools for creators and brands — transcription and rate calculator.",
+  description: "Free tools for creators and brands — rate calculator.",
 }
 
 const TOOLS = [
@@ -16,12 +16,6 @@ const TOOLS = [
   //   href: "/tools/tiktok-downloader",
   //   soon: false,
   // },
-  {
-    title: "Transcribe TikTok & Instagram to Text",
-    desc: "Turn videos into text captions instantly.",
-    href: "#",
-    soon: true,
-  },
   {
     title: "Influencer Rate Calculator",
     desc: "Estimate fair rates for sponsored content.",
@@ -51,7 +45,7 @@ export default function FreeToolsPage() {
       </section>
 
       <section className="px-4 sm:px-6 lg:px-6 pt-10 sm:pt-12 lg:pt-14 pb-16 sm:pb-20 lg:pb-24">
-        <div className="max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="max-w-sm mx-auto grid grid-cols-1 gap-5">
           {TOOLS.map((tool) => {
             const card = (
               <div
