@@ -356,6 +356,7 @@ model Influencer {
 
   brandInfluencers BrandInfluencer[]
   brandPartners    BrandPartner[] // new
+  tiktokConnection TikTokConnection?
 
   @@unique([handle, platform])
   @@index([handle])
@@ -1262,4 +1263,32 @@ model ExtensionToken {
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id])
+}
+
+// ─── TikTok Display API ───────────────────────────────────────────────────────
+// A creator who signed in with TikTok (Login Kit) and let Instroom read their
+// profile, stats and public videos. One per influencer, and one per TikTok
+// account (open_id). Tokens are encrypted with lib/crypto (ENCRYPTION_KEY).
+// The access token lasts ~2 hours; the refresh token ~180 days and ROTATES on
+// every refresh, so the newest one must always be saved (lib/tiktok-display.ts).
+model TikTokConnection {
+  id                 String    @id @default(cuid()) @db.VarChar(30)
+  influencer_id      String    @unique @db.VarChar(30)
+  open_id            String    @unique @db.VarChar(100)
+  username           String?   @db.VarChar(100)
+  display_name       String?   @db.VarChar(255)
+  avatar_url         String?   @db.Text
+  scope              String    @db.VarChar(255)
+  access_token       String    @db.Text
+  refresh_token      String    @db.Text
+  access_expires_at  DateTime
+  refresh_expires_at DateTime
+  // The brand whose link the creator used. Informational only.
+  connected_by_brand String?   @db.VarChar(30)
+  last_synced_at     DateTime?
+  last_error         String?   @db.VarChar(255)
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  influencer Influencer @relation(fields: [influencer_id], references: [id], onDelete: Cascade)
 }

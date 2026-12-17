@@ -12,6 +12,7 @@ import { invalidateInfluencerDerivedCaches } from "@/lib/cache-invalidation"
 import type { CampaignDeliverable } from "@/lib/deliverables"
 import { AttributionTab } from "@/components/shared/attribution-tab"
 import { InfluencerStatsTab } from "@/components/shared/influencer-stats-tab"
+import { TikTokConnectionCard } from "@/components/shared/tiktok-connection-card"
 import { HistoryTab, LastEditedBy } from "@/components/InfluencerProfileSidebar"
 import { formatDealRate, paymentMilestones, type PayStructure } from "@/lib/pipeline-transitions"
 import {
@@ -796,6 +797,9 @@ export default function ProfileSidebar({
                   <a href={editedRow.social_link.startsWith("http") ? editedRow.social_link : `https://${editedRow.social_link}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 500, color: "#1fae5b", textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, display: "block" }} title={editedRow.social_link}>{editedRow.social_link.replace(/^https?:\/\//, "")}</a>
                 ) : <span style={{ fontSize: 12, color: "#d1d5db" }}>—</span>}
               </div>
+              {isSaved && brandId && biId && editedRow.platform?.toLowerCase() === "tiktok" && (
+                <TikTokConnectionCard brandId={brandId} brandInfluencerId={biId} readOnly={readOnly} onNotify={onToast} onSynced={refreshSheet} />
+              )}
               {customCols.length > 0 && (
                 <div style={{ marginBottom: 16 }}>
                   <div style={S.sectionTitle}>Custom Fields</div>
