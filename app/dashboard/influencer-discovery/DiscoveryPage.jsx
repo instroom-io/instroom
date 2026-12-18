@@ -1,6 +1,7 @@
 "use client";
 import ProfileScan from "./ProfileScan";
 import Spotlight from "./Spotlight";
+import NoResultsSimple from "./NoResultsSimple";
 import { toast } from "sonner";
 import { invalidateCache } from "@/lib/data-cache";
 import { useBrandCapabilities } from "@/hooks/useBrandCapabilities";
@@ -925,9 +926,19 @@ export default function DiscoveryPage({ brandId }) {
             {!busy &&
               !error &&
               (!rows.length ? (
-                <form>
-                  {incomplete ? "No recent posts confirmed yet." : "No creators found. Adjust the filters and search again."}
-                </form>
+                <NoResultsSimple
+                  query={applied.q}
+                  onEditSearch={() => {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    document.querySelector(".term input")?.focus();
+                  }}
+                  onClearFilters={() => {
+                    setFilters({ ...zero, q: f.q, p: f.p });
+                    setMenu(false);
+                  }}
+                  hasChanges={JSON.stringify(f) !== JSON.stringify(applied)}
+                  onUndo={() => setFilters(applied)}
+                />
               ) : (
                 <div style={{ overflow: "auto" }}>
                   <table>
