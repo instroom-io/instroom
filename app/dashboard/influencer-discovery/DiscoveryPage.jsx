@@ -778,7 +778,7 @@ export default function DiscoveryPage({ brandId }) {
                     )}
                     {n === "Gender" && (
                       <>
-                        {["", "Female", "Male", "Couple"].map(g => (
+                        {["", "Female", "Male"].map(g => (
                           <label key={g}>
                             <input type="radio" name="gender" checked={f.g === g}
                               onChange={() => update({ g })} />

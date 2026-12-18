@@ -34,7 +34,7 @@ export async function POST(req: Request) {
       (min !== null && max !== null && min > max)) {
     return NextResponse.json({ error: "Invalid follower range" }, { status: 400 })
   }
-  const gender = ["Female", "Male", "Couple"].includes(f.g) ? f.g : null
+  const gender = ["Female", "Male"].includes(f.g) ? f.g : null
   const query = String(f.q || "").trim().replace(/^@/, "").slice(0,100)
   const countryValues = Array.isArray(f.c) ? f.c.flatMap((c: string) => countries[c] || []) : []
   const where: Prisma.InfluencerWhereInput = {
