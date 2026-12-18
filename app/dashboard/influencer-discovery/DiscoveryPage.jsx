@@ -55,15 +55,23 @@ async function searchCreators(brandId, f, page = 1, progress) {
   let r = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(r.error || "Search failed.");
   if (progress && !r.paused && r.needsCheck?.length) {
-    const ids = r.needsCheck;
-    for (let i = 0; i < ids.length; i += 3) {
-      progress({ label: "Checking Instagram posts", checked: i, total: ids.length });
-      const batch = await fetch("/api/discovery/search", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, brandId, checkIds: ids.slice(i, i + 3) }),
-      }).catch(() => null);
-      if (!batch?.ok || (await batch.json()).paused) break;
-    }
+    const batches = [];
+    for (let i = 0; i < r.needsCheck.length; i += 3) batches.push(r.needsCheck.slice(i, i + 3));
+    const total = batches.length;
+    let done = 0, stop = false;
+    progress({ label: "Checking Instagram posts", checked: 0, total });
+    // 3 batches of 3 at once; the server pauses all checks if Meta rate-limits.
+    const worker = async () => {
+      while (batches.length && !stop) {
+        const batch = await fetch("/api/discovery/search", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...f, brandId, checkIds: batches.shift() }),
+        }).catch(() => null);
+        if (!batch?.ok || (await batch.json()).paused) stop = true;
+        progress({ label: "Checking Instagram posts", checked: ++done, total });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
     progress({ label: "Updating results" });
     r = await searchCreators(brandId, f, page);
   }
@@ -96,62 +104,48 @@ async function refreshFollowers(creators, onUpdate, signal) {
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
 }
-// Preload the final filtered page, including photos already saved in Discovery.
+// Preload photos already saved in Discovery (capped at 5s) so the first paint has faces.
 async function preparePhotos(creators, progress, controller) {
-  if (!creators.length) return;
+  const saved = creators.filter(c => c.avatarUrl);
+  if (!saved.length) return;
   const { signal } = controller;
-  const timer = setTimeout(() => controller.abort(), 20000);
   let checked = 0;
-  const report = () => progress({ label: "Loading profile pictures", checked, total: creators.length });
+  const report = () => progress({ label: "Loading profile pictures", checked, total: saved.length });
   report();
-  const preload = async creator => {
-    if (creator.avatarUrl && !signal.aborted) {
+  await Promise.race([
+    Promise.all(saved.map(async c => {
       const image = new Image();
       image.referrerPolicy = "no-referrer";
-      image.src = creator.avatarUrl;
+      image.src = c.avatarUrl;
       await image.decode().catch(() => {});
-    }
-    if (!signal.aborted) {
-      checked++;
-      report();
+      if (!signal.aborted) { checked++; report(); }
+    })),
+    new Promise(resolve => setTimeout(resolve, 5000)),
+    new Promise(resolve => signal.addEventListener("abort", resolve, { once: true })),
+  ]);
+}
+// Looks up missing photos after results are shown, patching rows as batches return.
+async function fetchMissingPhotos(creators, onUpdate, signal) {
+  const missing = creators.filter(c => !c.avatarUrl && /^(instagram|tiktok)$/i.test(c.platform)).map(c => c.id);
+  let retries = 5;
+  const worker = async () => {
+    while (missing.length && !signal.aborted) {
+      const ids = missing.splice(0, 3);
+      let res = await fetch("/api/discovery/photos", {
+        method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }),
+      }).catch(() => null);
+      if (res?.status === 503) {
+        if (--retries < 0) return;
+        missing.push(...ids);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        continue;
+      }
+      if (!res?.ok) { if ([401, 403].includes(res?.status)) return; continue; }
+      const photos = await res.json().catch(() => []);
+      if (!signal.aborted && photos.length) onUpdate(Object.fromEntries(photos.map(p => [p.id, p.avatarUrl])));
     }
   };
-  const missing = creators.filter(c => !c.avatarUrl && /^(instagram|tiktok)$/i.test(c.platform));
-  const cached = creators.filter(c => !missing.includes(c)).map(preload);
-  async function worker() {
-    while (missing.length && !signal.aborted) {
-      const batch = missing.splice(0, 3);
-      const request = () => fetch("/api/discovery/photos", {
-        method: "POST", signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: batch.map(c => c.id) }),
-      });
-      try {
-        let res = await request();
-        if (res.status === 503) {
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          if (signal.aborted) return;
-          res = await request();
-        }
-        if (res.ok) {
-          const urls = new Map((await res.json()).map(p => [p.id, p.avatarUrl]));
-          if (signal.aborted) return;
-          for (const c of batch) c.avatarUrl = urls.get(c.id) || "";
-        } else if ([401, 403, 503].includes(res.status)) return;
-      } catch {
-        if (signal.aborted) return;
-      }
-      await Promise.all(batch.map(preload));
-    }
-  }
-  try {
-    await Promise.race([
-      Promise.all([...cached, worker(), worker()]),
-      new Promise(resolve => signal.addEventListener("abort", resolve, { once: true })),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  await Promise.all([worker(), worker()]);
 }
 
 const zero = {
@@ -328,6 +322,8 @@ export default function DiscoveryPage({ brandId }) {
         counts[c.id] == null ? c : { ...c, followers: counts[c.id], needsFollowers: false }));
       if (out.length) setPaging(p => ({ ...p, total: Math.max(0, p.total - out.length) }));
     }, followers.signal);
+    fetchMissingPhotos(creators, urls => setResults(old => old.map(c =>
+      urls[c.id] ? { ...c, avatarUrl: urls[c.id] } : c)), followers.signal);
     setIncomplete(incomplete);
     setSaved(old => [...new Set([...old, ...creators.filter(c => c.inList).map(c => c.id)])]);
     setSelected(old => old.filter(id => !creators.some(c => c.id === id && c.inList)));
