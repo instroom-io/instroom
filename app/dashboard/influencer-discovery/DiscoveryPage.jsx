@@ -444,13 +444,6 @@ export default function DiscoveryPage({ brandId }) {
         {countries[c.country] || c.countryName || "Unknown"}
       </span>
     );
-    const tag = (
-      <span>
-        {c.tags.split(" • ").map((t) => (
-          <em key={t}>{t}</em>
-        ))}
-      </span>
-    );
     const mail = (
       <span style={{ color: c.email ? "#0f6b3e" : "#68736e" }}>
         {c.email ? <><Mail /> Email</> : "No email"}
@@ -506,7 +499,6 @@ export default function DiscoveryPage({ brandId }) {
             flag,
             ...stats,
             mail,
-            tag,
             buttons,
           ].map((x, i) => (
             <td key={i}>{x}</td>
@@ -953,7 +945,6 @@ export default function DiscoveryPage({ brandId }) {
                           "Engagement",
                           "Avg. views",
                           "Email",
-                          "Niche",
                           "Actions",
                         ].map((n) => (
                           <th key={n}>{n}</th>
