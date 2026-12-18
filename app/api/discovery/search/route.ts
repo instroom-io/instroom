@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { checkActivity, instroomUnavailable, metaUnavailable, recentFollowers } from "@/lib/discovery-activity.mjs"
+import { checkActivity, FRESH_MS, instroomUnavailable, metaUnavailable, statsFresh } from "@/lib/discovery-activity.mjs"
 
 const countries: Record<string, string[]> = {
   us: ["USA", "US", "United States"], gb: ["UK", "GB", "United Kingdom"],
@@ -59,22 +59,24 @@ export async function POST(req: Request) {
   const pageSize = 30
   if (Array.isArray(f.followerIds)) {
     const ids: string[] = f.followerIds
-    if (!ids.length || ids.length > 3 || ids.some(id => typeof id !== "string" || !id || id.length > 30))
+    if (!ids.length || ids.length > 10 || ids.some(id => typeof id !== "string" || !id || id.length > 30))
       return NextResponse.json({ error: "Invalid follower batch" }, { status: 400 })
     const batch = await prisma.influencer.findMany({
       where: { id: { in: ids }, platform: { in: ["Instagram", "TikTok"] }, is_draft: false, is_suspended: false },
-      select: { id: true, handle: true, platform: true },
+      select: { id: true, handle: true, platform: true, stats_checked_at: true },
     })
+    const started = new Date()
     await Promise.allSettled(batch.map(row => checkActivity(prisma, row, true)))
     const fresh = await prisma.influencer.findMany({
-      where: { id: { in: batch.map(row => row.id).filter(recentFollowers) } },
-      select: { id: true, follower_count: true, engagement_rate: true, avg_views: true },
+      where: { id: { in: batch.map(row => row.id) }, stats_checked_at: { gte: started } },
+      select: { id: true, follower_count: true, engagement_rate: true, avg_views: true, profile_image_url: true },
     })
     return NextResponse.json({ paused: instroomUnavailable(),
       followers: Object.fromEntries(fresh.map(row => [row.id, row.follower_count])),
       rates: Object.fromEntries(fresh.filter(row => Number(row.engagement_rate) > 0)
         .map(row => [row.id, Number(row.engagement_rate)])),
-      views: Object.fromEntries(fresh.filter(row => row.avg_views > 0).map(row => [row.id, row.avg_views])) })
+      views: Object.fromEntries(fresh.filter(row => row.avg_views > 0).map(row => [row.id, row.avg_views])),
+      photos: Object.fromEntries(fresh.filter(row => row.profile_image_url).map(row => [row.id, row.profile_image_url])) })
   }
   const requested = f.page ?? 1
   if (!Number.isSafeInteger(requested) || requested < 1) {
@@ -86,10 +88,10 @@ export async function POST(req: Request) {
     const stale: Prisma.InfluencerWhereInput = { AND: [
       { ...where }, { platform: "Instagram" },
       { OR: [{ last_post_at: null }, { last_post_at: { lt: cutoff } }] },
-      { OR: [{ posts_checked_at: null }, { posts_checked_at: { lt: new Date(now.getTime() - 6 * 3600000) } }] },
+      { OR: [{ posts_checked_at: null }, { posts_checked_at: { lt: new Date(now.getTime() - FRESH_MS) } }] },
     ] }
     if (Array.isArray(f.checkIds)) {
-      if (!f.checkIds.length || f.checkIds.length > 3 || f.checkIds.some((id: unknown) => typeof id !== "string"))
+      if (!f.checkIds.length || f.checkIds.length > 10 || f.checkIds.some((id: unknown) => typeof id !== "string"))
         return NextResponse.json({ error: "Invalid post batch" }, { status: 400 })
       const batch = await prisma.influencer.findMany({
         where: { ...stale, id: { in: f.checkIds } },
@@ -122,7 +124,7 @@ export async function POST(req: Request) {
     : []
   const linked = new Set(memberships.map(row => row.influencer_id))
   const creators = found.map(c => ({
-    needsFollowers: ["instagram", "tiktok"].includes(c.platform.toLowerCase()) && !recentFollowers(c.id),
+    needsFollowers: ["instagram", "tiktok"].includes(c.platform.toLowerCase()) && !statsFresh(c),
     inList: linked.has(c.id),
     id: c.id, name: c.full_name || c.handle, handle: c.handle, platform: c.platform,
     avatarUrl: c.profile_image_url || "", url: c.social_link,

@@ -56,11 +56,11 @@ async function searchCreators(brandId, f, page = 1, progress) {
   if (!res.ok) throw new Error(r.error || "Search failed.");
   if (progress && !r.paused && r.needsCheck?.length) {
     const batches = [];
-    for (let i = 0; i < r.needsCheck.length; i += 3) batches.push(r.needsCheck.slice(i, i + 3));
+    for (let i = 0; i < r.needsCheck.length; i += 5) batches.push(r.needsCheck.slice(i, i + 5));
     const total = batches.length;
     let done = 0, stop = false;
     progress({ label: "Checking Instagram posts", checked: 0, total });
-    // 3 batches of 3 at once; the server pauses all checks if Meta rate-limits.
+    // 2 batches of 5 at once; the server pauses all checks if Meta rate-limits.
     const worker = async () => {
       while (batches.length && !stop) {
         const batch = await fetch("/api/discovery/search", {
@@ -71,7 +71,7 @@ async function searchCreators(brandId, f, page = 1, progress) {
         progress({ label: "Checking Instagram posts", checked: ++done, total });
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all([worker(), worker()]);
     progress({ label: "Updating results" });
     r = await searchCreators(brandId, f, page);
   }
@@ -90,9 +90,9 @@ async function searchCreators(brandId, f, page = 1, progress) {
 async function refreshFollowers(creators, onUpdate, signal) {
   const ids = creators.filter(c => c.needsFollowers).map(c => c.id);
   const batches = [];
-  for (let i = 0; i < ids.length; i += 3) batches.push(ids.slice(i, i + 3));
+  for (let i = 0; i < ids.length; i += 6) batches.push(ids.slice(i, i + 6));
   let paused = false;
-  // 4 batches of 3 at once keeps Instroom API calls at 12, the same cap as photos.
+  // 2 batches of 6 at once keeps Instroom API calls at 12, the same cap as photos.
   const worker = async () => {
     while (batches.length && !paused && !signal.aborted) {
       const batch = await fetch("/api/discovery/search", {
@@ -101,10 +101,10 @@ async function refreshFollowers(creators, onUpdate, signal) {
       }).then(res => res.ok ? res.json() : null).catch(() => null);
       if (!batch) continue;
       if (batch.paused) paused = true;
-      if (!signal.aborted && batch.followers) onUpdate(batch.followers, batch.rates || {}, batch.views || {});
+      if (!signal.aborted && batch.followers) onUpdate(batch.followers, batch.rates || {}, batch.views || {}, batch.photos || {});
     }
   };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  await Promise.all([worker(), worker()]);
 }
 // Preload photos already saved in Discovery (capped at 5s) so the first paint has faces.
 async function preparePhotos(creators, progress, controller) {
@@ -128,11 +128,12 @@ async function preparePhotos(creators, progress, controller) {
 }
 // Looks up missing photos after results are shown, patching rows as batches return.
 async function fetchMissingPhotos(creators, onUpdate, signal) {
-  const missing = creators.filter(c => !c.avatarUrl && /^(instagram|tiktok)$/i.test(c.platform)).map(c => c.id);
+  // Rows waiting on a stats refresh get their photo from that same Instroom call.
+  const missing = creators.filter(c => !c.avatarUrl && !c.needsFollowers && /^(instagram|tiktok)$/i.test(c.platform)).map(c => c.id);
   let retries = 5;
   const worker = async () => {
     while (missing.length && !signal.aborted) {
-      const ids = missing.splice(0, 3);
+      const ids = missing.splice(0, 6);
       let res = await fetch("/api/discovery/photos", {
         method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }),
       }).catch(() => null);
@@ -319,12 +320,13 @@ export default function DiscoveryPage({ brandId }) {
     const [lo, hi] = [bound(range[0], -Infinity), bound(range[1], Infinity)];
     const rateMin = bound(minRate, -Infinity), viewsMin = bound(minViews, -Infinity);
     // Fresh numbers can leave the follower, engagement or views range the search used; drop those rows.
-    refreshFollowers(creators, (counts, rates, views) => {
+    refreshFollowers(creators, (counts, rates, views, photos) => {
       const out = Object.keys(counts).filter(id => counts[id] < lo || counts[id] > hi || rates[id] < rateMin || views[id] < viewsMin);
       setResults(old => old.filter(c => !out.includes(c.id)).map(c => counts[c.id] == null ? c : {
         ...c, followers: counts[c.id], needsFollowers: false,
         ...(rates[c.id] ? { engagementRate: rates[c.id], engagementPosts: null } : {}),
         ...(views[c.id] ? { avgViews: views[c.id], viewedVideos: null } : {}),
+        ...(photos[c.id] ? { avatarUrl: photos[c.id] } : {}),
       }));
       if (out.length) setPaging(p => ({ ...p, total: Math.max(0, p.total - out.length) }));
     }, followers.signal);
