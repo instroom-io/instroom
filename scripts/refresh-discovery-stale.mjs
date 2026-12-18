@@ -1,7 +1,7 @@
 // Background refresh for Discovery so searches read saved data instead of waiting on APIs:
 // latest posts from Meta (Instagram) and followers, engagement, views and photo from the Instroom API.
 // Oldest or never-checked creators go first; stops early when Meta or the Instroom API pauses.
-// Run: node --env-file=.env scripts/refresh-discovery-stale.mjs [limit]   (default 200 per kind)
+// Run: node --env-file=.env --env-file=.env.local scripts/refresh-discovery-stale.mjs [limit]   (default 200 per kind)
 import { PrismaClient } from "@prisma/client"
 import { checkActivity, FRESH_MS, instroomUnavailable, metaUnavailable } from "../lib/discovery-activity.mjs"
 
