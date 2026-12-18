@@ -44,9 +44,7 @@ export type NavSection = {
 export const DASHBOARD_NAV: NavSection[] = [
   {
     items: [
-      // Temporarily hidden — page is still "Coming soon" with nothing to do
-      // yet. Restore this line to bring Discovery back into the sidebar.
-      // { href: "/dashboard/influencer-discovery", label: "Discovery", icon: Search },
+      { href: "/dashboard/influencer-discovery", label: "Discovery", icon: Search },
       { href: "/dashboard/manage-influencers", label: "Influencers List", icon: Users, tourId: "nav-influencers" },
       { href: "/dashboard/inbox", label: "Inbox", icon: Mail, tourId: "nav-inbox" },
       { href: "/dashboard/pipeline", label: "Pipeline", icon: GitBranch, tourId: "nav-pipeline" },
