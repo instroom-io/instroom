@@ -1621,8 +1621,12 @@ const styles = `
   height: 23px;
 }
 .instroom-discovery td:has(> .logo),
-.instroom-discovery th:nth-child(3) {
+.instroom-discovery th:nth-child(3),
+.instroom-discovery th:last-child {
   text-align: center;
+}
+.instroom-discovery td:last-child footer {
+  justify-content: center;
 }
 .instroom-discovery section > .logo {
   position: absolute;
