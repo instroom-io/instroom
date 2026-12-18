@@ -17,6 +17,16 @@ function place(location: string | null) {
   return code ? { country: code, countryName: countries[code].at(-1)! } : { country: location || "", countryName: location || "" }
 }
 
+// Words of 2+ letters or digits use the ngram full-text index (handle, niche, location) as a phrase,
+// so "trav" still finds "travel". Full-text skips "." and "_", so anything else falls back to LIKE.
+function keywordFilter(query: string): Prisma.InfluencerWhereInput {
+  if (/^[\p{L}\p{N} ]{2,}$/u.test(query)) {
+    const phrase = `"${query}"`
+    return { handle: { search: phrase }, niche: { search: phrase }, location: { search: phrase } }
+  }
+  return { OR: [{ handle: { contains: query } }, { niche: { contains: query } }, { location: { contains: query } }] }
+}
+
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -51,6 +61,7 @@ export async function POST(req: Request) {
         { engagement_rate: { gt: 0, gte: rate } },
         { engagement_rate: { lte: 0 }, discovery_engagement: { gte: rate } },
       ] }]),
+      ...(!query ? [] : [keywordFilter(query)]),
       ...(views === null ? [] : [{ OR: [
         { avg_views: { lte: 0 }, discovery_views: null },
         { avg_views: { gt: 0, gte: views } },
@@ -59,7 +70,6 @@ export async function POST(req: Request) {
     ],
     ...(f.p ? { platform: f.p } : {}),
     ...(gender ? { gender } : {}),
-    ...(query ? { OR: [{ handle: { contains: query } }, { niche: { contains: query } }, { location: { contains: query } }] } : {}),
     ...(countryValues.length ? { location: { in: countryValues } } : {}),
     ...(min !== null || max !== null ? { follower_count: { ...(min !== null ? { gte: min } : {}), ...(max !== null ? { lte: max } : {}) } } : {}),
     ...(f.e ? { email: { contains: "@", not: { contains: " " } } } : {}),

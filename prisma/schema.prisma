@@ -375,6 +375,8 @@ model Influencer {
   @@index([is_draft])
   @@index([last_post_at])
   @@index([follower_count])
+  // Built WITH PARSER ngram and stopwords off: see migration 20261218120000_influencer_fulltext.
+  @@fulltext([handle, niche, location])
 }
 
 model Campaign {
