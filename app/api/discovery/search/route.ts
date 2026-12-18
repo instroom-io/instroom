@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { checkActivity, metaUnavailable, recentFollowers } from "@/lib/discovery-activity.mjs"
+import { checkActivity, instroomUnavailable, metaUnavailable, recentFollowers } from "@/lib/discovery-activity.mjs"
 
 const countries: Record<string, string[]> = {
   us: ["USA", "US", "United States"], gb: ["UK", "GB", "United Kingdom"],
@@ -66,7 +66,7 @@ export async function POST(req: Request) {
       select: { id: true, handle: true },
     })
     await Promise.allSettled(batch.map(row => checkActivity(prisma, row, true)))
-    return NextResponse.json({ paused: metaUnavailable(), updated: ids.filter(recentFollowers).length })
+    return NextResponse.json({ paused: instroomUnavailable(), updated: ids.filter(recentFollowers).length })
   }
   const requested = f.page ?? 1
   if (!Number.isSafeInteger(requested) || requested < 1) {
