@@ -16,7 +16,7 @@ import type { Influencer, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { logActivity } from "@/lib/activity-log"
 import { fillSourcedBy } from "@/lib/researcher-code"
-import { persistAvatarUrl } from "@/lib/avatar-storage"
+import { persistAvatarUrl } from "@/lib/avatar-storage.mjs"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 
 export type InfluencerInput = {
