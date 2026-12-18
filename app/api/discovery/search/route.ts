@@ -1,0 +1,131 @@
+import { NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
+import { prisma } from "@/lib/prisma"
+import { checkActivity, metaUnavailable, recentFollowers } from "@/lib/discovery-activity.mjs"
+
+const countries: Record<string, string[]> = {
+  us: ["USA", "US", "United States"], gb: ["UK", "GB", "United Kingdom"],
+  nl: ["Netherlands"], ca: ["Canada"], fr: ["France"], au: ["Australia"],
+  de: ["Germany"], be: ["Belgium"],
+}
+
+export async function POST(req: Request) {
+  const session = await getServerSession(authOptions)
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const f = await req.json().catch(() => null)
+  if (!f || typeof f !== "object") return NextResponse.json({ error: "Invalid filters" }, { status: 400 })
+  if (f.v) return NextResponse.json({ error: "Verified status is unavailable." }, { status: 400 })
+  const rate = f.rate == null || f.rate === "" ? null : Number(f.rate)
+  const views = f.views == null || f.views === "" ? null : Number(f.views)
+  if ((rate !== null && (!Number.isFinite(rate) || rate < 0)) ||
+      (views !== null && (!Number.isSafeInteger(views) || views < 0))) {
+    return NextResponse.json({ error: "Enter a nonnegative percentage and whole video views." }, { status: 400 })
+  }
+
+  const days = Number(f.days || 0)
+  if (![0,7,14,30,60,90].includes(days)) return NextResponse.json({ error: "Invalid post range" }, { status: 400 })
+  const now = new Date()
+  const min = f.min === "" || f.min == null ? null : Number(f.min)
+  const max = f.max === "" || f.max == null ? null : Number(f.max)
+  if ((min !== null && (!Number.isSafeInteger(min) || min < 0)) ||
+      (max !== null && (!Number.isSafeInteger(max) || max < 0)) ||
+      (min !== null && max !== null && min > max)) {
+    return NextResponse.json({ error: "Invalid follower range" }, { status: 400 })
+  }
+  const query = String(f.q || "").trim().replace(/^@/, "").slice(0,100)
+  const countryValues = Array.isArray(f.c) ? f.c.flatMap((c: string) => countries[c] || []) : []
+  const where: Prisma.InfluencerWhereInput = {
+    is_draft: false, is_suspended: false,
+    AND: [
+      ...(rate === null ? [] : [{ OR: [
+        { engagement_rate: { lte: 0 }, discovery_engagement: null },
+        { engagement_rate: { gt: 0, gte: rate } },
+        { engagement_rate: { lte: 0 }, discovery_engagement: { gte: rate } },
+      ] }]),
+      ...(views === null ? [] : [{ OR: [
+        { avg_views: { lte: 0 }, discovery_views: null },
+        { avg_views: { gt: 0, gte: views } },
+        { avg_views: { lte: 0 }, discovery_views: { gte: views } },
+      ] }]),
+    ],
+    ...(f.p ? { platform: f.p } : {}),
+    ...(query ? { OR: [{ handle: { contains: query } }, { niche: { contains: query } }, { location: { contains: query } }] } : {}),
+    ...(countryValues.length ? { location: { in: countryValues } } : {}),
+    ...(min !== null || max !== null ? { follower_count: { ...(min !== null ? { gte: min } : {}), ...(max !== null ? { lte: max } : {}) } } : {}),
+    ...(f.e ? { email: { contains: "@", not: { contains: " " } } } : {}),
+  }
+  const pageSize = 30
+  if (Array.isArray(f.followerIds)) {
+    const ids: string[] = f.followerIds
+    if (!ids.length || ids.length > 3 || ids.some(id => typeof id !== "string" || !id || id.length > 30))
+      return NextResponse.json({ error: "Invalid follower batch" }, { status: 400 })
+    const batch = await prisma.influencer.findMany({
+      where: { id: { in: ids }, platform: "Instagram", is_draft: false, is_suspended: false },
+      select: { id: true, handle: true },
+    })
+    await Promise.allSettled(batch.map(row => checkActivity(prisma, row, true)))
+    return NextResponse.json({ paused: metaUnavailable(), updated: ids.filter(recentFollowers).length })
+  }
+  const requested = f.page ?? 1
+  if (!Number.isSafeInteger(requested) || requested < 1) {
+    return NextResponse.json({ error: "Invalid page" }, { status: 400 })
+  }
+  let needsCheck: string[] = []
+  if (days) {
+    const cutoff = new Date(now.getTime() - days * 86400000)
+    const stale: Prisma.InfluencerWhereInput = { AND: [
+      { ...where }, { platform: "Instagram" },
+      { OR: [{ last_post_at: null }, { last_post_at: { lt: cutoff } }] },
+      { OR: [{ posts_checked_at: null }, { posts_checked_at: { lt: new Date(now.getTime() - 6 * 3600000) } }] },
+    ] }
+    if (Array.isArray(f.checkIds)) {
+      if (!f.checkIds.length || f.checkIds.length > 3 || f.checkIds.some((id: unknown) => typeof id !== "string"))
+        return NextResponse.json({ error: "Invalid post batch" }, { status: 400 })
+      const batch = await prisma.influencer.findMany({
+        where: { ...stale, id: { in: f.checkIds } },
+        select: { id: true, handle: true, posts_checked_at: true },
+      })
+      await Promise.allSettled(batch.map(row => checkActivity(prisma, row)))
+      return NextResponse.json({ paused: metaUnavailable() })
+    }
+    const candidates = await prisma.influencer.findMany({
+      where: stale, select: { id: true }, take: pageSize,
+      orderBy: [{ follower_count: "desc" }, { id: "asc" }],
+    })
+    needsCheck = candidates.map(row => row.id)
+    where.last_post_at = { gte: cutoff, lte: now }
+  }
+  const total = await prisma.influencer.count({ where })
+  const page = Math.min(requested, Math.max(1, Math.ceil(total / pageSize)))
+  const found = await prisma.influencer.findMany({
+    where, take: pageSize, skip: (page - 1) * pageSize,
+    orderBy: [{ follower_count: "desc" }, { id: "asc" }],
+  })
+  const memberships = typeof f.brandId === "string" && f.brandId
+    ? await prisma.brandInfluencer.findMany({
+        where: {
+          brand_id: f.brandId, influencer_id: { in: found.map(c => c.id) },
+          brand: { OR: [{ owner_id: session.user.id }, { members: { some: { user_id: session.user.id } } }] },
+        },
+        select: { influencer_id: true },
+      })
+    : []
+  const linked = new Set(memberships.map(row => row.influencer_id))
+  const creators = found.map(c => ({
+    needsFollowers: c.platform.toLowerCase() === "instagram" && !recentFollowers(c.id),
+    inList: linked.has(c.id),
+    id: c.id, name: c.full_name || c.handle, handle: c.handle, platform: c.platform,
+    avatarUrl: c.profile_image_url || "", url: c.social_link,
+    country: c.location || "", countryName: c.location || "",
+    followers: c.follower_count,
+    engagementRate: Number(c.engagement_rate) > 0 ? Number(c.engagement_rate) : c.discovery_engagement == null ? null : Number(c.discovery_engagement),
+    avgViews: c.avg_views > 0 ? c.avg_views : c.discovery_views,
+    engagementPosts: Number(c.engagement_rate) > 0 ? null : c.engagement_posts,
+    viewedVideos: c.avg_views > 0 ? null : c.viewed_videos,
+    email: c.email?.includes("@") && !c.email.includes(" ") ? c.email : null, verified: false, tags: c.niche || "",
+    bio: c.bio || "", lastPostAt: c.last_post_at, lastPostUrl: c.last_post_url, postsCheckedAt: c.posts_checked_at,
+  }))
+  return NextResponse.json({ creators, total, page, pageSize, needsCheck, paused: !!days && metaUnavailable(), totalShown: creators.length })
+}

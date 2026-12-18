@@ -323,7 +323,14 @@ model Influencer {
   gender              String?  @db.VarChar(20)
   social_link         String?
   bio                 String?  @db.Text
-  profile_image_url   String?
+  profile_image_url   String?  @db.Text
+  last_post_at        DateTime?
+  last_post_url       String?  @db.Text
+  posts_checked_at    DateTime?
+  discovery_engagement Decimal? @db.Decimal(15, 2)
+  discovery_views      Float?
+  engagement_posts     Int?
+  viewed_videos        Int?
   follower_count      Int      @default(0)
   engagement_rate     Decimal  @default(0.000000000000000000000000000000)
   avg_likes           Int      @default(0)
@@ -365,6 +372,7 @@ model Influencer {
   @@index([email])
   @@index([niche])
   @@index([is_draft])
+  @@index([last_post_at])
 }
 
 model Campaign {
