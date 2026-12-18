@@ -68,10 +68,12 @@ export async function POST(req: Request) {
     await Promise.allSettled(batch.map(row => checkActivity(prisma, row, true)))
     const fresh = await prisma.influencer.findMany({
       where: { id: { in: batch.map(row => row.id).filter(recentFollowers) } },
-      select: { id: true, follower_count: true },
+      select: { id: true, follower_count: true, engagement_rate: true },
     })
     return NextResponse.json({ paused: instroomUnavailable(),
-      followers: Object.fromEntries(fresh.map(row => [row.id, row.follower_count])) })
+      followers: Object.fromEntries(fresh.map(row => [row.id, row.follower_count])),
+      rates: Object.fromEntries(fresh.filter(row => Number(row.engagement_rate) > 0)
+        .map(row => [row.id, Number(row.engagement_rate)])) })
   }
   const requested = f.page ?? 1
   if (!Number.isSafeInteger(requested) || requested < 1) {
