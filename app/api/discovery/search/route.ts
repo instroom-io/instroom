@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { checkActivity, FRESH_MS, instroomUnavailable, metaUnavailable, statsFresh } from "@/lib/discovery-activity.mjs"
+import { checkActivity, POSTS_FRESH_MS, instroomUnavailable, metaUnavailable, statsFresh } from "@/lib/discovery-activity.mjs"
 
 const countries: Record<string, string[]> = {
   us: ["USA", "US", "United State", "United States"], gb: ["UK", "GB", "United Kingdom"],
@@ -96,7 +96,7 @@ export async function POST(req: Request) {
     const stale: Prisma.InfluencerWhereInput = { AND: [
       { ...where }, { platform: "Instagram" },
       { OR: [{ last_post_at: null }, { last_post_at: { lt: cutoff } }] },
-      { OR: [{ posts_checked_at: null }, { posts_checked_at: { lt: new Date(now.getTime() - FRESH_MS) } }] },
+      { OR: [{ posts_checked_at: null }, { posts_checked_at: { lt: new Date(now.getTime() - POSTS_FRESH_MS) } }] },
     ] }
     if (Array.isArray(f.checkIds)) {
       if (!f.checkIds.length || f.checkIds.length > 10 || f.checkIds.some((id: unknown) => typeof id !== "string"))
