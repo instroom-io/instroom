@@ -162,6 +162,7 @@ const zero = {
   max: "",
   days: "",
   views: "",
+  g: "",
 };
 function KeywordInput({ value, platform, onChange }) {
   const [open, setOpen] = useState(false);
@@ -535,6 +536,7 @@ export default function DiscoveryPage({ brandId }) {
       x.e && "Has email",
       x.days && x.days + " days",
       x.views && x.views + "+ views",
+      x.g,
       x.v && "Verified",
     ]
       .filter(Boolean)
@@ -635,6 +637,7 @@ export default function DiscoveryPage({ brandId }) {
               ["Has email", Mail, f.e],
               ["Last post", CalendarDays, f.days],
               ["Avg. views", Play, f.views],
+              ["Gender", UserRound, f.g],
             ].map(([n, Icon, on], i) => (
               <div className="anchor" key={n}>
                 <button
@@ -773,6 +776,18 @@ export default function DiscoveryPage({ brandId }) {
                         <small>Checks up to 30 missing or stale Instagram post dates per search.</small>
                       </>
                     )}
+                    {i === 6 && (
+                      <>
+                        {["", "Female", "Male", "Couple"].map(g => (
+                          <label key={g}>
+                            <input type="radio" name="gender" checked={f.g === g}
+                              onChange={() => update({ g })} />
+                            {g || "Any"}
+                          </label>
+                        ))}
+                        <small>Uses the gender saved on each creator.</small>
+                      </>
+                    )}
                     <button
                       type="button"
                       className="green"
@@ -791,6 +806,7 @@ export default function DiscoveryPage({ brandId }) {
             f.rate ||
             f.days ||
             f.views ||
+            f.g ||
             f.v ||
             f.e ||
             f.p) && (
