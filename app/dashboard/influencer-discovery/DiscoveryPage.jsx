@@ -456,7 +456,7 @@ export default function DiscoveryPage({ brandId }) {
     const stats = [
       fmt(c.followers),
       c.engagementRate == null ? null : <span title={c.engagementPosts == null ? "Influencers List" : `Meta · Average likes and comments per post ÷ followers · ${c.engagementPosts} posts`}>{c.engagementRate.toFixed(2)}%</span>,
-      c.avgViews == null ? null : <span title={c.viewedVideos == null ? "Influencers List" : `Meta · Average across ${c.viewedVideos} videos`}>{c.avgViews.toLocaleString()}</span>,
+      c.avgViews == null ? null : <span title={c.viewedVideos == null ? "Influencers List" : `Meta · Average across ${c.viewedVideos} videos`}>{fmt(c.avgViews)}</span>,
     ];
     const select = (
       <input

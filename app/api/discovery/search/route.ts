@@ -62,8 +62,8 @@ export async function POST(req: Request) {
     if (!ids.length || ids.length > 3 || ids.some(id => typeof id !== "string" || !id || id.length > 30))
       return NextResponse.json({ error: "Invalid follower batch" }, { status: 400 })
     const batch = await prisma.influencer.findMany({
-      where: { id: { in: ids }, platform: "Instagram", is_draft: false, is_suspended: false },
-      select: { id: true, handle: true },
+      where: { id: { in: ids }, platform: { in: ["Instagram", "TikTok"] }, is_draft: false, is_suspended: false },
+      select: { id: true, handle: true, platform: true },
     })
     await Promise.allSettled(batch.map(row => checkActivity(prisma, row, true)))
     const fresh = await prisma.influencer.findMany({
@@ -122,7 +122,7 @@ export async function POST(req: Request) {
     : []
   const linked = new Set(memberships.map(row => row.influencer_id))
   const creators = found.map(c => ({
-    needsFollowers: c.platform.toLowerCase() === "instagram" && !recentFollowers(c.id),
+    needsFollowers: ["instagram", "tiktok"].includes(c.platform.toLowerCase()) && !recentFollowers(c.id),
     inList: linked.has(c.id),
     id: c.id, name: c.full_name || c.handle, handle: c.handle, platform: c.platform,
     avatarUrl: c.profile_image_url || "", url: c.social_link,
