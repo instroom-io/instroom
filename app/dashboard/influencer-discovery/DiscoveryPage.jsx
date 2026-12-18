@@ -633,19 +633,19 @@ export default function DiscoveryPage({ brandId }) {
             {[
               ["Country", MapPin, !!f.c.length],
               ["Followers", Users, f.min || f.max],
+              ["Gender", UserRound, f.g],
               ["Engagement", ChartNoAxesCombined, f.rate],
               ["Has email", Mail, f.e],
               ["Last post", CalendarDays, f.days],
               ["Avg. views", Play, f.views],
-              ["Gender", UserRound, f.g],
-            ].map(([n, Icon, on], i) => (
+            ].map(([n, Icon, on]) => (
               <div className="anchor" key={n}>
                 <button
                   type="button"
                   className={on || more === n ? "picked" : ""}
-                  aria-expanded={i === 3 ? undefined : more === n}
+                  aria-expanded={n === "Has email" ? undefined : more === n}
                   onClick={() => {
-                    if (i === 3) {
+                    if (n === "Has email") {
                       update({ e: !f.e });
                       setMenu(false);
                     } else setMenu(more === n ? false : n);
@@ -653,7 +653,7 @@ export default function DiscoveryPage({ brandId }) {
                 >
                   <Icon />
                   {n}
-                  {i === 3 ? (
+                  {n === "Has email" ? (
                     <i className={f.e ? "yes" : ""} />
                   ) : (
                     <ChevronDown size={13} />
@@ -671,7 +671,7 @@ export default function DiscoveryPage({ brandId }) {
                         <X />
                       </button>
                     </header>
-                    {i === 0 && (
+                    {n === "Country" && (
                       <>
                         <small>Choose up to 5 countries · {f.c.length}/5</small>
                         <div className="countrySearch">
@@ -719,7 +719,7 @@ export default function DiscoveryPage({ brandId }) {
                         </div>
                       </>
                     )}
-                    {i === 1 &&
+                    {n === "Followers" &&
                       [
                         ["Nano", "1K – 10K", "1000", "9999"],
                         ["Micro", "10K – 100K", "10000", "99999"],
@@ -736,11 +736,11 @@ export default function DiscoveryPage({ brandId }) {
                           <small>{range}</small>
                         </label>
                       ))}
-                    {(i === 1
+                    {(n === "Followers"
                       ? ["min", "max"]
-                      : i === 2
+                      : n === "Engagement"
                         ? ["rate"]
-                        : i === 5 ? ["views"] : []
+                        : n === "Avg. views" ? ["views"] : []
                     ).map((k) => (
                       <label className="field" key={k}>
                         {
@@ -762,9 +762,9 @@ export default function DiscoveryPage({ brandId }) {
                         />
                       </label>
                     ))}
-                    {i === 2 && <small>Uses saved Influencers List rates first, then Meta estimates.</small>}
-                    {i === 5 && <small>Uses saved Influencers List views first, then Meta video averages.</small>}
-                    {i === 4 && (
+                    {n === "Engagement" && <small>Uses saved Influencers List rates first, then Meta estimates.</small>}
+                    {n === "Avg. views" && <small>Uses saved Influencers List views first, then Meta video averages.</small>}
+                    {n === "Last post" && (
                       <>
                         {["", "7", "14", "30", "60", "90"].map(days => (
                           <label key={days}>
@@ -776,7 +776,7 @@ export default function DiscoveryPage({ brandId }) {
                         <small>Checks up to 30 missing or stale Instagram post dates per search.</small>
                       </>
                     )}
-                    {i === 6 && (
+                    {n === "Gender" && (
                       <>
                         {["", "Female", "Male", "Couple"].map(g => (
                           <label key={g}>
