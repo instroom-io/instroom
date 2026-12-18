@@ -1,6 +1,6 @@
 // Background refresh for Discovery so searches read saved data instead of waiting on APIs:
 // latest posts from Meta (Instagram) and followers, engagement, views and photo from the Instroom API.
-// Oldest or never-checked creators go first; stops early when Meta or the Instroom API pauses.
+// Creators on a brand's list go first, then the rest, oldest first; stops early when Meta or the Instroom API pauses.
 // Run: node --env-file=.env --env-file=.env.local scripts/refresh-discovery-stale.mjs [limit]   (default 200 per kind)
 import { PrismaClient } from "@prisma/client"
 import { checkActivity, FRESH_MS, instroomUnavailable, metaUnavailable } from "../lib/discovery-activity.mjs"
@@ -22,15 +22,19 @@ async function run(rows, followersOnly, paused) {
   return done
 }
 
+// Priority: creators on a brand's list first, then everyone else; oldest or never checked first in each.
+async function stale(kind, platforms, field, select) {
+  const where = { ...live, platform: { in: platforms }, OR: [{ [field]: null }, { [field]: { lt: cutoff } }] }
+  const query = extra => db.influencer.findMany({ where: { ...where, ...extra }, orderBy: { [field]: "asc" }, take: limit, select })
+  const listed = await query({ brandInfluencers: { some: {} } })
+  const rest = listed.length < limit ? await query({ brandInfluencers: { none: {} } }) : []
+  console.log({ [kind]: { onBrandLists: listed.length, others: Math.min(rest.length, limit - listed.length) } })
+  return [...listed, ...rest].slice(0, limit)
+}
+
 try {
-  const posts = await db.influencer.findMany({
-    where: { ...live, platform: "Instagram", OR: [{ posts_checked_at: null }, { posts_checked_at: { lt: cutoff } }] },
-    orderBy: { posts_checked_at: "asc" }, take: limit, select: { id: true, handle: true, posts_checked_at: true },
-  })
-  const stats = await db.influencer.findMany({
-    where: { ...live, platform: { in: ["Instagram", "TikTok"] }, OR: [{ stats_checked_at: null }, { stats_checked_at: { lt: cutoff } }] },
-    orderBy: { stats_checked_at: "asc" }, take: limit, select: { id: true, handle: true, platform: true, stats_checked_at: true },
-  })
+  const posts = await stale("posts", ["Instagram"], "posts_checked_at", { id: true, handle: true, posts_checked_at: true })
+  const stats = await stale("stats", ["Instagram", "TikTok"], "stats_checked_at", { id: true, handle: true, platform: true, stats_checked_at: true })
   const queued = { posts: posts.length, stats: stats.length }
   const [postsDone, statsDone] = await Promise.all([run(posts, false, metaUnavailable), run(stats, true, instroomUnavailable)])
   console.log({ queued, postsChecked: postsDone, statsChecked: statsDone, metaPaused: metaUnavailable(), instroomPaused: instroomUnavailable() })
