@@ -83,6 +83,7 @@ async function searchCreators(brandId, f, page = 1, progress) {
     creators: r.creators.map((c, i) => ({ ...c, i })),
     range: [f.min, f.max],
     minRate: f.rate,
+    minViews: f.views,
   };
 }
 // Refreshes follower counts after results are shown, patching rows as batches return.
@@ -100,7 +101,7 @@ async function refreshFollowers(creators, onUpdate, signal) {
       }).then(res => res.ok ? res.json() : null).catch(() => null);
       if (!batch) continue;
       if (batch.paused) paused = true;
-      if (!signal.aborted && batch.followers) onUpdate(batch.followers, batch.rates || {});
+      if (!signal.aborted && batch.followers) onUpdate(batch.followers, batch.rates || {}, batch.views || {});
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
@@ -310,19 +311,20 @@ export default function DiscoveryPage({ brandId }) {
   };
   const followerController = React.useRef(null);
   React.useEffect(() => () => followerController.current?.abort(), []);
-  const showResults = ({ creators, total, page, pageSize, incomplete, range = [], minRate }) => {
+  const showResults = ({ creators, total, page, pageSize, incomplete, range = [], minRate, minViews }) => {
     followerController.current?.abort();
     const followers = new AbortController();
     followerController.current = followers;
     const bound = (v, none) => v === "" || v == null ? none : Number(v);
     const [lo, hi] = [bound(range[0], -Infinity), bound(range[1], Infinity)];
-    const rateMin = bound(minRate, -Infinity);
-    // Fresh numbers can leave the follower or engagement range the search used; drop those rows.
-    refreshFollowers(creators, (counts, rates) => {
-      const out = Object.keys(counts).filter(id => counts[id] < lo || counts[id] > hi || rates[id] < rateMin);
+    const rateMin = bound(minRate, -Infinity), viewsMin = bound(minViews, -Infinity);
+    // Fresh numbers can leave the follower, engagement or views range the search used; drop those rows.
+    refreshFollowers(creators, (counts, rates, views) => {
+      const out = Object.keys(counts).filter(id => counts[id] < lo || counts[id] > hi || rates[id] < rateMin || views[id] < viewsMin);
       setResults(old => old.filter(c => !out.includes(c.id)).map(c => counts[c.id] == null ? c : {
         ...c, followers: counts[c.id], needsFollowers: false,
         ...(rates[c.id] ? { engagementRate: rates[c.id], engagementPosts: null } : {}),
+        ...(views[c.id] ? { avgViews: views[c.id], viewedVideos: null } : {}),
       }));
       if (out.length) setPaging(p => ({ ...p, total: Math.max(0, p.total - out.length) }));
     }, followers.signal);
