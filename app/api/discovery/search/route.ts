@@ -125,12 +125,14 @@ export async function POST(req: Request) {
     needsCheck = candidates.map(row => row.id)
     where.last_post_at = { gte: cutoff, lte: now }
   }
-  const total = await prisma.influencer.count({ where })
-  const page = Math.min(requested, Math.max(1, Math.ceil(total / pageSize)))
-  const found = await prisma.influencer.findMany({
-    where, take: pageSize, skip: (page - 1) * pageSize,
+  // Count and page run together (each is a round trip to the remote database); a page past the end is fetched again.
+  const pageOf = (n: number) => prisma.influencer.findMany({
+    where, take: pageSize, skip: (n - 1) * pageSize,
     orderBy: [{ follower_count: "desc" }, { id: "asc" }],
   })
+  const [total, firstTry] = await Promise.all([prisma.influencer.count({ where }), pageOf(requested)])
+  const page = Math.min(requested, Math.max(1, Math.ceil(total / pageSize)))
+  const found = page === requested ? firstTry : await pageOf(page)
   const memberships = typeof f.brandId === "string" && f.brandId
     ? await prisma.brandInfluencer.findMany({
         where: {
