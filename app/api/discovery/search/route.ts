@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { checkActivity, POSTS_FRESH_MS, instroomUnavailable, metaUnavailable, statsFresh } from "@/lib/discovery-activity.mjs"
+import { checkActivity, POSTS_FRESH_MS, SEARCH_STATS_FRESH_MS, instroomUnavailable, metaUnavailable, statsFresh } from "@/lib/discovery-activity.mjs"
 
 const countries: Record<string, string[]> = {
   us: ["USA", "US", "United State", "United States"], gb: ["UK", "GB", "United Kingdom"],
@@ -124,6 +124,25 @@ export async function POST(req: Request) {
     })
     needsCheck = candidates.map(row => row.id)
     where.last_post_at = { gte: cutoff, lte: now }
+  }
+  // Followers decide who is in range: refresh matching creators with day-old stats (biggest first) before counting,
+  // so the total shown doesn't shrink once the page's numbers update.
+  // shortcut: at most 60 creators and ~8s per search; creators the Instroom API is slow on can still shift the total after.
+  const refreshStarted = Date.now()
+  const tried: string[] = []
+  while (tried.length < 60 && Date.now() - refreshStarted < 8000 && !instroomUnavailable()) {
+    const stale = await prisma.influencer.findMany({
+      where: { AND: [where, { platform: { in: ["Instagram", "TikTok"] }, id: { notIn: tried },
+        OR: [{ stats_checked_at: null }, { stats_checked_at: { lt: new Date(Date.now() - SEARCH_STATS_FRESH_MS) } }] }] },
+      orderBy: [{ follower_count: "desc" }, { id: "asc" }], take: 20,
+      select: { id: true, handle: true, platform: true, stats_checked_at: true },
+    })
+    if (!stale.length) break
+    tried.push(...stale.map(row => row.id))
+    // Slow lookups keep running and save after the deadline; the page then updates those rows in place.
+    const left = 8000 - (Date.now() - refreshStarted)
+    await Promise.race([Promise.allSettled(stale.map(row => checkActivity(prisma, row, true))),
+      new Promise(resolve => setTimeout(resolve, Math.max(0, left)))])
   }
   // Count and page run together (each is a round trip to the remote database); a page past the end is fetched again.
   const pageOf = (n: number) => prisma.influencer.findMany({
