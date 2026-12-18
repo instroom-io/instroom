@@ -73,6 +73,7 @@ async function searchCreators(brandId, f, page = 1, progress) {
     page: r.page,
     pageSize: r.pageSize,
     creators: r.creators.map((c, i) => ({ ...c, i })),
+    range: [f.min, f.max],
   };
 }
 // Refreshes follower counts after results are shown, patching rows as batches return.
@@ -314,12 +315,19 @@ export default function DiscoveryPage({ brandId }) {
   };
   const followerController = React.useRef(null);
   React.useEffect(() => () => followerController.current?.abort(), []);
-  const showResults = ({ creators, total, page, pageSize, incomplete }) => {
+  const showResults = ({ creators, total, page, pageSize, incomplete, range = [] }) => {
     followerController.current?.abort();
     const followers = new AbortController();
     followerController.current = followers;
-    refreshFollowers(creators, counts => setResults(old => old.map(c =>
-      counts[c.id] == null ? c : { ...c, followers: counts[c.id], needsFollowers: false })), followers.signal);
+    const bound = (v, none) => v === "" || v == null ? none : Number(v);
+    const [lo, hi] = [bound(range[0], -Infinity), bound(range[1], Infinity)];
+    // Fresh counts can leave the follower range the search used; drop those rows.
+    refreshFollowers(creators, counts => {
+      const out = Object.keys(counts).filter(id => counts[id] < lo || counts[id] > hi);
+      setResults(old => old.filter(c => !out.includes(c.id)).map(c =>
+        counts[c.id] == null ? c : { ...c, followers: counts[c.id], needsFollowers: false }));
+      if (out.length) setPaging(p => ({ ...p, total: Math.max(0, p.total - out.length) }));
+    }, followers.signal);
     setIncomplete(incomplete);
     setSaved(old => [...new Set([...old, ...creators.filter(c => c.inList).map(c => c.id)])]);
     setSelected(old => old.filter(id => !creators.some(c => c.id === id && c.inList)));
