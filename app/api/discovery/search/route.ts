@@ -125,16 +125,16 @@ export async function POST(req: Request) {
     needsCheck = candidates.map(row => row.id)
     where.last_post_at = { gte: cutoff, lte: now }
   }
-  // Followers decide who is in range: refresh matching creators with day-old stats (biggest first) before counting,
-  // so the total shown doesn't shrink once the page's numbers update.
-  // shortcut: at most 60 creators and ~8s per search; creators the Instroom API is slow on can still shift the total after.
+  // Followers decide who is in range: refresh matching creators not checked in 3 days (biggest first) before counting,
+  // so the total shown doesn't shrink once the page's numbers update. Lookups are paid, so at most one page's worth.
+  // shortcut: at most 30 creators and ~8s per search; creators beyond page 1 or slow to answer can still shift the total.
   const refreshStarted = Date.now()
   const tried: string[] = []
-  while (tried.length < 60 && Date.now() - refreshStarted < 8000 && !instroomUnavailable()) {
+  while (tried.length < pageSize && Date.now() - refreshStarted < 8000 && !instroomUnavailable()) {
     const stale = await prisma.influencer.findMany({
       where: { AND: [where, { platform: { in: ["Instagram", "TikTok"] }, id: { notIn: tried },
         OR: [{ stats_checked_at: null }, { stats_checked_at: { lt: new Date(Date.now() - SEARCH_STATS_FRESH_MS) } }] }] },
-      orderBy: [{ follower_count: "desc" }, { id: "asc" }], take: 20,
+      orderBy: [{ follower_count: "desc" }, { id: "asc" }], take: pageSize - tried.length,
       select: { id: true, handle: true, platform: true, stats_checked_at: true },
     })
     if (!stale.length) break
