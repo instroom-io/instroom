@@ -3,15 +3,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { Logo } from "@/components/brand/logo"
 import { useState, useEffect, Suspense } from "react";
 import { useSession } from "next-auth/react";
-import Script from "next/script";
-import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check, LEMON_SQUEEZY_VARIANTS } from "@/lib/pricing-plans";
-
-declare global {
-  interface Window {
-    createLemonSqueezy?: () => void
-    LemonSqueezy?: { Url: { Open: (url: string) => void } }
-  }
-}
+import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check, SHOPIFY_INSTALL_URL } from "@/lib/pricing-plans";
 
 function PaymentPageInner() {
   const searchParams = useSearchParams();
@@ -41,75 +33,26 @@ function PaymentPageInner() {
   const isFree = plan ? Number(plan.price_monthly) === 0 : false;
   const price = plan ? formatPrice(plan, cycle) : null;
 
-  const handleCheckout = async () => {
+  const startBasic = async () => {
     if (!userId) {
       router.push("/login");
       return;
     }
-
     setError(null);
-
-    if (isFree) {
-      try {
-        setLoading(true);
-        const response = await fetch("/api/subscription/start-trial", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ planName: "basic", cycle: "monthly" }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          // If user already has a subscription, just send them to dashboard
-          if (response.status === 400 && data.error?.includes("already has")) {
-            router.push("/dashboard");
-            return;
-          }
-          setError(data.error || "Failed to get started. Please try again.");
-          return;
-        }
-
-        router.push("/dashboard");
-      } catch (err) {
-        setError("Something went wrong. Please try again.");
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    // Paid plan — go through Lemon Squeezy checkout
     try {
       setLoading(true);
-
-      const variantId = LEMON_SQUEEZY_VARIANTS[planKey]?.[cycle];
-      if (!variantId) return;
-
-      const response = await fetch("/api/lemon-squeezy/create-checkout-plan", {
+      const response = await fetch("/api/subscription/start-trial", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variantId, planKey, cycle, userId }),
+        body: JSON.stringify({ planName: "basic", cycle: "monthly" }),
       });
-
       const data = await response.json();
-
-      if (!response.ok) {
-        setError(data.error || "Failed to create checkout. Please try again.");
+      if (!response.ok && !(response.status === 400 && data.error?.includes("already has"))) {
+        setError(data.error || "Failed to get started. Please try again.");
         return;
       }
-
-      if (data.url) {
-        const overlayUrl = data.url.includes("?") ? `${data.url}&embed=1` : `${data.url}?embed=1`;
-        // Open as an in-page overlay when the SDK is ready; fall back to a
-        // full redirect if lemon.js hasn't loaded yet so checkout never stalls.
-        if (window.LemonSqueezy) {
-          window.LemonSqueezy.Url.Open(overlayUrl);
-        } else {
-          window.location.href = data.url;
-        }
-      }
-    } catch (err) {
+      router.push("/dashboard");
+    } catch {
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
@@ -127,7 +70,7 @@ function PaymentPageInner() {
   if (!plan) {
     return (
       <div className="min-h-screen bg-[#F7F9F8] flex flex-col items-center justify-center gap-4 text-[#1E1E1E]">
-        <p>We couldn't find that plan.</p>
+        <p>We couldn&apos;t find that plan.</p>
         <button
           onClick={() => router.push("/pricing")}
           className="rounded-lg py-2 px-5 text-sm font-semibold bg-[#1FAE5B] text-white"
@@ -140,11 +83,6 @@ function PaymentPageInner() {
 
   return (
     <div className="relative min-h-screen bg-[#F7F9F8] text-[#1E1E1E] overflow-hidden">
-      <Script
-        src="https://assets.lemonsqueezy.com/lemon.js"
-        strategy="afterInteractive"
-        onLoad={() => window.createLemonSqueezy?.()}
-      />
       <div className="pointer-events-none fixed top-0 left-0 w-64 sm:w-96 h-64 sm:h-96 rounded-full bg-[#1FAE5B]/8 blur-3xl -translate-x-1/2 -translate-y-1/2" />
       <div className="pointer-events-none fixed bottom-0 right-0 w-56 sm:w-80 h-56 sm:h-80 rounded-full bg-[#0F6B3E]/6 blur-3xl translate-x-1/3 translate-y-1/3" />
       <div className="pointer-events-none hidden sm:block fixed top-1/3 right-1/4 w-64 h-64 rounded-full bg-[#2C8EC4]/5 blur-3xl" />
@@ -186,25 +124,55 @@ function PaymentPageInner() {
           </div>
           <div className="md:w-1/2 p-6 sm:p-8 flex flex-col justify-center">
             <h2 className="text-xl sm:text-2xl font-bold mb-2 text-center md:text-left text-[#1E1E1E]">
-              {isFree ? "Get Started for Free" : "Payment Information"}
+              {isFree ? "Get Started for Free" : "Subscribe through Shopify"}
             </h2>
-            <p className="text-sm sm:text-base text-[#666666] text-center md:text-left mb-6 sm:mb-8">
-              {isFree
-                ? "Click below to get started — free forever."
-                : "Click the button below to securely complete your subscription."}
-            </p>
+            {isFree ? (
+              <p className="text-sm sm:text-base text-[#666666] text-center md:text-left mb-6 sm:mb-8">
+                Click below to get started — free forever.
+              </p>
+            ) : (
+              <ol className="text-sm text-[#666666] mb-6 sm:mb-8 space-y-2 list-decimal pl-5">
+                <li>Install Instroom on your Shopify store.</li>
+                <li>Choose the {plan.display_name} plan on Shopify&apos;s plan page. It&apos;s added to your Shopify bill.</li>
+                <li>Click <strong>Link to your Instroom workspace</strong> in the app to connect your store.</li>
+              </ol>
+            )}
             {error && (
               <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
                 {error}
               </div>
             )}
-            <button
-              onClick={handleCheckout}
-              disabled={loading}
-              className="w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] text-white shadow-lg shadow-[#1FAE5B]/25 hover:shadow-xl hover:shadow-[#1FAE5B]/35 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {loading ? "Processing..." : isFree ? "Get Started" : "Subscribe Now"}
-            </button>
+            {isFree ? (
+              <button
+                onClick={startBasic}
+                disabled={loading}
+                className="w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] text-white shadow-lg shadow-[#1FAE5B]/25 hover:shadow-xl hover:shadow-[#1FAE5B]/35 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? "Processing..." : "Get Started"}
+              </button>
+            ) : SHOPIFY_INSTALL_URL ? (
+              <a
+                href={SHOPIFY_INSTALL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] text-white shadow-lg shadow-[#1FAE5B]/25 hover:shadow-xl hover:shadow-[#1FAE5B]/35"
+              >
+                Install on Shopify
+              </a>
+            ) : (
+              <p className="text-sm text-[#666666]">
+                Contact <a className="text-[#0F6B3E] underline" href="mailto:support@instroom.io">support@instroom.io</a> to subscribe.
+              </p>
+            )}
+            {!isFree && (
+              <button
+                onClick={startBasic}
+                disabled={loading}
+                className="w-full text-sm text-[#0F6B3E] hover:underline mt-4 disabled:opacity-50"
+              >
+                {loading ? "Processing..." : "No Shopify store? Start on Basic for free"}
+              </button>
+            )}
             <button
               onClick={() => router.push("/pricing")}
               disabled={loading}
@@ -212,11 +180,6 @@ function PaymentPageInner() {
             >
               Cancel
             </button>
-            {!isFree && (
-              <p className="text-xs text-[#999999] text-center mt-4">
-                Powered by Lemon Squeezy
-              </p>
-            )}
           </div>
         </div>
       </div>

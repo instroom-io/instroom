@@ -7,8 +7,8 @@ import { getPendingInstallationTokens } from "@/lib/shopify-installation"
 import { getBrandIdByShopDomain, getShopifyConnection } from "@/lib/shopify-connection"
 import { syncBrandActivityWithSubscription } from "@/lib/subscription-limits"
 
-// Shopify App Pricing (rule 1.2.1): accounts with a Shopify store are billed by Shopify,
-// others by Lemon Squeezy. Plan read via the Admin API (test charges included), else Partner API.
+// Paid plans are billed by Shopify; a store can pick one before linking.
+// Plan read via the Admin API (test charges included), else the Partner API.
 
 const PARTNER_API_VERSION = "2026-07"
 
@@ -18,7 +18,7 @@ const PLAN_BY_HANDLE: Record<string, string> = { basic: "basic", free: "basic", 
 const PERIOD_GRACE_MS = 2 * 24 * 60 * 60 * 1000
 
 export type BillingSource = {
-  provider: "shopify" | "lemonsqueezy" | null
+  provider: "shopify" | null
   shopDomain: string | null
   manageUrl: string | null
 }
@@ -127,14 +127,6 @@ async function resolvePlanName(active: ActiveSubscription, hint?: string | null)
   throw new Error(`Unrecognised Shopify plan (items: ${active.items.map((i) => i.handle).join(", ")})`)
 }
 
-/** A current non-Shopify paid plan, left alone until it ends. */
-function hasOtherActivePlan(sub: UserSubscription & { plan: SubscriptionPlan }) {
-  if (sub.billing_provider === "shopify") return false
-  if (sub.plan.name === "basic") return false
-  if (!["active", "trialing", "paused"].includes(sub.status)) return false
-  return !sub.current_period_end || sub.current_period_end.getTime() > Date.now()
-}
-
 async function shopAccessToken(shop: string): Promise<string | null> {
   const pending = await getPendingInstallationTokens(shop)
   if (pending) return pending.accessToken
@@ -164,13 +156,9 @@ async function setBasic(where: { user_id: string } | { shopify_shop_domain: stri
   await Promise.all(rows.map((r) => syncBrandActivityWithSubscription(r.user_id)))
 }
 
-/**
- * Makes the account Shopify-billed for `shop`; false if it still has a current
- * non-Shopify paid plan. `takeOver` moves the store from another account (→ Basic).
- */
+/** Makes the account Shopify-billed for `shop`. `takeOver` moves the store from another account (→ Basic). */
 export async function markShopifyBilled(userId: string, shop: string, opts: { shopGid?: string | null; takeOver?: boolean } = {}) {
-  const existing = await prisma.userSubscription.findUnique({ where: { user_id: userId }, include: { plan: true } })
-  if (existing && hasOtherActivePlan(existing)) return false
+  const existing = await prisma.userSubscription.findUnique({ where: { user_id: userId } })
 
   const holder = await prisma.userSubscription.findFirst({
     where: { shopify_shop_domain: shop, user_id: { not: userId } },
@@ -323,7 +311,7 @@ export async function getBillingSource(userId: string): Promise<BillingSource> {
     where: { user_id: userId },
     select: { billing_provider: true, shopify_shop_domain: true },
   })
-  const provider = sub?.billing_provider === "shopify" || sub?.billing_provider === "lemonsqueezy" ? sub.billing_provider : null
+  const provider = sub?.billing_provider === "shopify" ? "shopify" : null
   const shopDomain = provider === "shopify" ? sub?.shopify_shop_domain ?? null : null
   return { provider, shopDomain, manageUrl: shopDomain ? shopifyPlanSelectionUrl(shopDomain) : null }
 }

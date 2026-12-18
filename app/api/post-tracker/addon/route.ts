@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
 //
 // Claims the add-on for a workspace off the back of the app's EXISTING
 // subscription. There is no payment logic here and no second checkout: the user
-// pays through the normal Pricing → Lemon Squeezy flow, and this endpoint only
+// pays for a plan through Shopify, and this endpoint only
 // asks "does this user hold a paid subscription?" before persisting the
 // entitlement.
 //

@@ -105,7 +105,7 @@ export async function POST(req: Request) {
       try {
         // Upserted on (brand_id, influencer_id): re-adding is a no-op that keeps
         // the existing stage, status and notes; only a new membership logs
-        // "influencer.added" and fills Sourced By.
+        // "influencer.added".
         await linkInfluencerToBrand({
           brandId: data.brandId,
           influencerId: influencer.id,

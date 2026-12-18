@@ -435,7 +435,7 @@ function CollaboratorsContent() {
                   </div>
                   {inviteRole === "researcher" && (
                     <p className="text-[11px] text-muted-foreground">
-                      Fills the &quot;Sourced By&quot; column for influencers this researcher adds.
+                      A short label for this researcher, shown in the team list.
                     </p>
                   )}
                   <div className="flex justify-end border-t pt-3">

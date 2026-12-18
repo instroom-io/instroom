@@ -9,6 +9,7 @@ import {
   serializeCustomField,
 } from "@/lib/custom-fields"
 import { NextRequest, NextResponse } from "next/server"
+import { canManageColumns } from "@/lib/role-capabilities"
 
 // The Influencer List's own columns, one set per brand. Values live in
 // BrandInfluencerCustomValue and are written through the influencer PUT route.
@@ -23,17 +24,21 @@ async function authorize(brandId: string) {
   if (!brand) {
     return { error: NextResponse.json({ error: "Workspace not found" }, { status: 404 }) }
   }
-  const isMember =
-    brand.owner_id === session.user.id ||
-    !!(await prisma.brandMember.findFirst({
-      where: { brand_id: brandId, user_id: session.user.id },
-      select: { id: true },
-    }))
-  if (!isMember) {
+  const member =
+    brand.owner_id === session.user.id
+      ? { role: "owner" }
+      : await prisma.brandMember.findFirst({
+          where: { brand_id: brandId, user_id: session.user.id },
+          select: { role: true },
+        })
+  if (!member) {
     return { error: NextResponse.json({ error: "Access denied" }, { status: 403 }) }
   }
-  return { userId: session.user.id }
+  return { userId: session.user.id, role: member.role }
 }
+
+const COLUMNS_DENIED = () =>
+  NextResponse.json({ error: "Only the owner or a manager can add or delete columns." }, { status: 403 })
 
 function failure(err: unknown, label: string) {
   const message = err instanceof Error ? err.message : String(err)
@@ -102,6 +107,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ bra
 
     // Always through withUtf8mb4: names and options may carry emoji, and a
     // column is created rarely enough that the extra round trip doesn't matter.
+    if (!canManageColumns(auth.role)) {
+      const existing = await prisma.brandCustomField.findUnique({
+        where: { brand_id_field_key: { brand_id: brandId, field_key: fieldKey } },
+        select: { id: true },
+      })
+      if (!existing) return COLUMNS_DENIED()
+    }
+
     const saved = await withUtf8mb4(async (tx) => {
       const sortOrder = await tx.brandCustomField.count({ where: { brand_id: brandId } })
       return tx.brandCustomField.upsert({
@@ -129,6 +142,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ b
     const { brandId } = await params
     const auth = await authorize(brandId)
     if (auth.error) return auth.error
+
+    if (!canManageColumns(auth.role)) return COLUMNS_DENIED()
 
     const fieldKey = new URL(req.url).searchParams.get("field_key") ?? ""
     if (!fieldKey) {
