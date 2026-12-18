@@ -6,9 +6,15 @@ import { prisma } from "@/lib/prisma"
 import { checkActivity, FRESH_MS, instroomUnavailable, metaUnavailable, statsFresh } from "@/lib/discovery-activity.mjs"
 
 const countries: Record<string, string[]> = {
-  us: ["USA", "US", "United States"], gb: ["UK", "GB", "United Kingdom"],
+  us: ["USA", "US", "United State", "United States"], gb: ["UK", "GB", "United Kingdom"],
   nl: ["Netherlands"], ca: ["Canada"], fr: ["France"], au: ["Australia"],
   de: ["Germany"], be: ["Belgium"],
+}
+
+// "USA", "US" and "United States" all show as United States with the us flag.
+function place(location: string | null) {
+  const code = Object.keys(countries).find(k => countries[k].some(v => v.toLowerCase() === location?.trim().toLowerCase()))
+  return code ? { country: code, countryName: countries[code].at(-1)! } : { country: location || "", countryName: location || "" }
 }
 
 export async function POST(req: Request) {
@@ -130,7 +136,7 @@ export async function POST(req: Request) {
     inList: linked.has(c.id),
     id: c.id, name: c.full_name || c.handle, handle: c.handle, platform: c.platform,
     avatarUrl: c.profile_image_url || "", url: c.social_link,
-    country: c.location || "", countryName: c.location || "",
+    ...place(c.location),
     followers: c.follower_count,
     engagementRate: Number(c.engagement_rate) > 0 ? Number(c.engagement_rate) : c.discovery_engagement == null ? null : Number(c.discovery_engagement),
     avgViews: c.avg_views > 0 ? c.avg_views : c.discovery_views,
