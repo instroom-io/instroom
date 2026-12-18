@@ -67,29 +67,6 @@ async function searchCreators(brandId, f, page = 1, progress) {
     progress({ label: "Updating results" });
     r = await searchCreators(brandId, f, page);
   }
-  if (progress) {
-    const ids = r.creators.filter(c => c.needsFollowers).map(c => c.id);
-    let updated = 0;
-    const deadline = Date.now() + 20000;
-    for (let i = 0; i < ids.length && Date.now() < deadline; i += 3) {
-      progress({ label: "Refreshing Instagram followers", checked: i, total: ids.length });
-      const batch = await fetch("/api/discovery/search", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ followerIds: ids.slice(i, i + 3) }),
-        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-      }).then(res => res.ok ? res.json() : null).catch(() => null);
-      if (!batch) break;
-      updated += batch.updated;
-      if (batch.paused) break;
-    }
-    if (ids.length) {
-      progress({ label: "Applying filters" });
-      const final = await searchCreators(brandId, f, page);
-      if (updated < ids.length || final.creators.some(c => c.needsFollowers))
-        toast.info("Some follower counts are from saved data.");
-      return final;
-    }
-  }
   return {
     incomplete: r.incomplete ?? (r.needsCheck?.length ? (r.paused ? "paused" : "partial") : false),
     total: r.total,
@@ -97,6 +74,26 @@ async function searchCreators(brandId, f, page = 1, progress) {
     pageSize: r.pageSize,
     creators: r.creators.map((c, i) => ({ ...c, i })),
   };
+}
+// Refreshes follower counts after results are shown, patching rows as batches return.
+async function refreshFollowers(creators, onUpdate, signal) {
+  const ids = creators.filter(c => c.needsFollowers).map(c => c.id);
+  const batches = [];
+  for (let i = 0; i < ids.length; i += 3) batches.push(ids.slice(i, i + 3));
+  let paused = false;
+  // 4 batches of 3 at once keeps Instroom API calls at 12, the same cap as photos.
+  const worker = async () => {
+    while (batches.length && !paused && !signal.aborted) {
+      const batch = await fetch("/api/discovery/search", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ followerIds: batches.shift() }), signal,
+      }).then(res => res.ok ? res.json() : null).catch(() => null);
+      if (!batch) continue;
+      if (batch.paused) paused = true;
+      if (!signal.aborted && batch.followers) onUpdate(batch.followers);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
 }
 // Preload the final filtered page, including photos already saved in Discovery.
 async function preparePhotos(creators, progress, controller) {
@@ -315,7 +312,14 @@ export default function DiscoveryPage({ brandId }) {
     }
     return result;
   };
+  const followerController = React.useRef(null);
+  React.useEffect(() => () => followerController.current?.abort(), []);
   const showResults = ({ creators, total, page, pageSize, incomplete }) => {
+    followerController.current?.abort();
+    const followers = new AbortController();
+    followerController.current = followers;
+    refreshFollowers(creators, counts => setResults(old => old.map(c =>
+      counts[c.id] == null ? c : { ...c, followers: counts[c.id], needsFollowers: false })), followers.signal);
     setIncomplete(incomplete);
     setSaved(old => [...new Set([...old, ...creators.filter(c => c.inList).map(c => c.id)])]);
     setSelected(old => old.filter(id => !creators.some(c => c.id === id && c.inList)));
