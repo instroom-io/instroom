@@ -3,7 +3,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { Logo } from "@/components/brand/logo"
 import { useState, useEffect, Suspense } from "react";
 import { useSession } from "next-auth/react";
-import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check, SHOPIFY_INSTALL_URL } from "@/lib/pricing-plans";
+import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check } from "@/lib/pricing-plans";
 
 function PaymentPageInner() {
   const searchParams = useSearchParams();
@@ -124,54 +124,32 @@ function PaymentPageInner() {
           </div>
           <div className="md:w-1/2 p-6 sm:p-8 flex flex-col justify-center">
             <h2 className="text-xl sm:text-2xl font-bold mb-2 text-center md:text-left text-[#1E1E1E]">
-              {isFree ? "Get Started for Free" : "Subscribe through Shopify"}
+              {isFree ? "Get Started for Free" : `Subscribe to ${plan.display_name}`}
             </h2>
-            {isFree ? (
-              <p className="text-sm sm:text-base text-[#666666] text-center md:text-left mb-6 sm:mb-8">
-                Click below to get started — free forever.
-              </p>
-            ) : (
-              <ol className="text-sm text-[#666666] mb-6 sm:mb-8 space-y-2 list-decimal pl-5">
-                <li>Install Instroom on your Shopify store.</li>
-                <li>Choose the {plan.display_name} plan on Shopify&apos;s plan page. It&apos;s added to your Shopify bill.</li>
-                <li>Click <strong>Link to your Instroom workspace</strong> in the app to connect your store.</li>
-              </ol>
-            )}
+            <p className="text-sm sm:text-base text-[#666666] text-center md:text-left mb-6 sm:mb-8">
+              {isFree
+                ? "Click below to get started — free forever."
+                : "Card checkout is opening soon. Start on Basic for free today and upgrade from Settings → Billing when it opens, or email billing@instroom.io to subscribe now."}
+            </p>
             {error && (
               <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
                 {error}
               </div>
             )}
-            {isFree ? (
-              <button
-                onClick={startBasic}
-                disabled={loading}
-                className="w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] text-white shadow-lg shadow-[#1FAE5B]/25 hover:shadow-xl hover:shadow-[#1FAE5B]/35 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? "Processing..." : "Get Started"}
-              </button>
-            ) : SHOPIFY_INSTALL_URL ? (
-              <a
-                href={SHOPIFY_INSTALL_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] text-white shadow-lg shadow-[#1FAE5B]/25 hover:shadow-xl hover:shadow-[#1FAE5B]/35"
-              >
-                Install on Shopify
-              </a>
-            ) : (
-              <p className="text-sm text-[#666666]">
-                Contact <a className="text-[#0F6B3E] underline" href="mailto:support@instroom.io">support@instroom.io</a> to subscribe.
-              </p>
-            )}
+            <button
+              onClick={startBasic}
+              disabled={loading}
+              className="w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] text-white shadow-lg shadow-[#1FAE5B]/25 hover:shadow-xl hover:shadow-[#1FAE5B]/35 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loading ? "Processing..." : isFree ? "Get Started" : "Start on Basic for free"}
+            </button>
             {!isFree && (
-              <button
-                onClick={startBasic}
-                disabled={loading}
-                className="w-full text-sm text-[#0F6B3E] hover:underline mt-4 disabled:opacity-50"
+              <a
+                href="mailto:billing@instroom.io"
+                className="block w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-white border-2 border-[#0F6B3E] text-[#0F6B3E] hover:bg-[#0F6B3E]/5 mt-3"
               >
-                {loading ? "Processing..." : "No Shopify store? Start on Basic for free"}
-              </button>
+                Email billing
+              </a>
             )}
             <button
               onClick={() => router.push("/pricing")}
