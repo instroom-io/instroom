@@ -67,6 +67,8 @@ type SheetRowProps = {
   isDuplicate: boolean
   isFetching: boolean
   readOnly: boolean
+  /** Matches the header's "Add column" cell. */
+  addColCell: boolean
   cols: AnyColDef[]
   /**
    * Everything about the SHEET's state that changes what this row renders, as
@@ -83,7 +85,7 @@ type SheetRowProps = {
 }
 
 function SheetRowBase({
-  row, rowIdx, isSelected, isDeclined, isDuplicate, isFetching, readOnly,
+  row, rowIdx, isSelected, isDeclined, isDuplicate, isFetching, readOnly, addColCell,
   cols, renderCell, onRowClick, onRowDoubleClick, onCheckboxToggle, onDeleteRow,
 }: SheetRowProps) {
   return (
@@ -102,7 +104,7 @@ function SheetRowBase({
         </div>
       </td>
       {cols.map((col, ci) => renderCell(row, rowIdx, col, ci))}
-      {!readOnly && <td className="border border-gray-200 bg-gray-50/40" />}
+      {addColCell && <td className="border border-gray-200 bg-gray-50/40" />}
       <td className="border border-gray-200 text-center bg-gray-50/40">
         {/* Delete only. The "view profile" eye that sat here was a second way in
             to the panel the handle cell's avatar already opens, so the row-end
@@ -128,6 +130,7 @@ const SheetRow = memo(SheetRowBase, (prev: SheetRowProps, next: SheetRowProps) =
   prev.isDuplicate === next.isDuplicate &&
   prev.isFetching === next.isFetching &&
   prev.readOnly === next.readOnly &&
+  prev.addColCell === next.addColCell &&
   prev.cols === next.cols &&
   prev.cellsKey === next.cellsKey
   // renderCell and the handlers are excluded on purpose — see the note above.
@@ -217,22 +220,12 @@ function EmptyState({
 /* ═══════════════════════════════════════════════════════════════════════════════
    MAIN TABLE SHEET
    ═══════════════════════════════════════════════════════════════════════════════ */
-/** Fields an approval changes; restores a cancelled one. */
-const approvalFieldsOf = (r: InfluencerRow): Partial<InfluencerRow> => ({
-  approval_status: r.approval_status,
-  transferred_date: r.transferred_date,
-  contact_status: r.contact_status,
-  stage: r.stage,
-  approval_notes: r.approval_notes,
-  decline_reason: r.decline_reason,
-  decline_notes: r.decline_notes,
-})
 
 export default function TableSheet({
   initialRows = [], initialCustomColumns = [],
   onRowsChange, onDeleteRow, onFetchComplete, onRegisterIdSwap,
-  onCustomColumnsChange, onImportRows, onBulkApprove, onBeforeApprove, readOnly = false, brandId,
-  subscriptionStatus, onShowTrialModal, canApproveInfluencers = true, canImportExport = true, onNotify, onLookupFailed, onIdentityChange,
+  onCustomColumnsChange, onImportRows, onBulkApprove, readOnly = false, brandId,
+  subscriptionStatus, onShowTrialModal, canApproveInfluencers = true, canImportExport = true, canManageColumns = true, onNotify, onLookupFailed, onIdentityChange,
   onCreateDraft, onSaveState, onEnrichmentStart, onEnrichmentFailed, onContactHoldChange,
 }: {
   initialRows?: InfluencerRow[]
@@ -285,13 +278,13 @@ export default function TableSheet({
   /** Approves a whole selection in one request; resolves with what the DB stored. */
   onBulkApprove?: (influencerIds: string[]) => Promise<BulkApprovalResult | null>
   /** Runs before a new approval; false cancels it. */
-  onBeforeApprove?: (influencerIds: string[]) => Promise<boolean>
   readOnly?: boolean
   brandId?: string
   subscriptionStatus?: { status: string; isExpired: boolean; subscription?: { plan?: { name?: string } } | null } | null
   onShowTrialModal?: () => void
   canApproveInfluencers?: boolean
   canImportExport?: boolean
+  canManageColumns?: boolean
   /**
    * Where this table's notifications should go.
    *
@@ -1020,11 +1013,6 @@ export default function TableSheet({
     }
     const save = (next: InfluencerRow) =>
       setRows(prev => { const n = prev.map(x => x.id === next.id ? next : x); onRowsChange?.(n); return n })
-    if (onBeforeApprove && current && r.approval_status === "Approved" && current.approval_status !== "Approved") {
-      const edited = r
-      void onBeforeApprove([r.id]).then(ok => save(ok ? edited : { ...edited, ...approvalFieldsOf(current) }))
-      return
-    }
     save(r)
   }
 
@@ -1049,10 +1037,6 @@ export default function TableSheet({
       .filter(r => selectedRowIds.has(r.id) && !r.id.startsWith("temp-") && !r.is_draft)
       .map(r => r.id)
     if (!ids.length) { setShowBulkTransferConfirm(false); return }
-    if (onBeforeApprove) {
-      setShowBulkTransferConfirm(false)
-      if (!(await onBeforeApprove(ids))) return
-    }
 
     setBulkApproving(true)
     try {
@@ -1906,18 +1890,9 @@ export default function TableSheet({
     void switchIdentity(row, handle, platform)
   }, [addToast, switchIdentity])
 
-  const applyCellValue = useCallback((rowIdx: number, colKey: string, value: string, approvalConfirmed = false) => {
+  const applyCellValue = useCallback((rowIdx: number, colKey: string, value: string) => {
     const actualRow = filteredRows[rowIdx]; const actualRowIdx = rows.findIndex(r => r.id === actualRow.id); if (actualRowIdx === -1) return
     if (colKey === "approval_status" && !canApproveInfluencers) return
-    if (colKey === "approval_status" && value === "Approved" && actualRow.approval_status !== "Approved" && onBeforeApprove && !approvalConfirmed) {
-      const rowId = actualRow.id
-      void onBeforeApprove([rowId]).then(ok => {
-        if (!ok) return
-        const idx = filteredRowsRef.current.findIndex(r => r.id === rowId)
-        if (idx !== -1) applyCellValueRef.current(idx, colKey, value, true)
-      })
-      return
-    }
     if (actualRow.approval_status === "Declined" && isOutreachField(colKey)) return
     const currentRow = rows[actualRowIdx]
     let shouldFetch = false, fetchRowId = currentRow.id, fetchHandle = "", fetchPlatform = ""
@@ -1977,11 +1952,7 @@ export default function TableSheet({
       const typed = cleanedValue
       if (typed) setTimeout(() => checkContactDuplicate(currentRow.id, typed), 0)
     }
-  }, [onRowsChange, customCols, filteredRows, rows, isOutreachField, nicheOptions, locationOptions, scheduleAutoFetch, canApproveInfluencers, checkContactDuplicate, addToast, requestIdentityChange, onBeforeApprove])
-
-  // Latest version, for the popup's resumed call.
-  const applyCellValueRef = useRef(applyCellValue)
-  useEffect(() => { applyCellValueRef.current = applyCellValue }, [applyCellValue])
+  }, [onRowsChange, customCols, filteredRows, rows, isOutreachField, nicheOptions, locationOptions, scheduleAutoFetch, canApproveInfluencers, checkContactDuplicate, addToast, requestIdentityChange])
 
   const addOptionToCol = useCallback((fk: string, no: string) => {
     setCustomCols(prev => { const n = prev.map(c => c.field_key !== fk ? c : { ...c, field_options: [...(c.field_options ?? []), no] }); onCustomColumnsChange?.(n); return n })
@@ -2847,7 +2818,7 @@ export default function TableSheet({
                   ) : <span className="text-xs text-gray-400">#</span>}
                 </th>
                 {groupSpans.map((g, i) => <th key={`${g.group}-${i}`} colSpan={g.span} className={`border border-gray-200 text-center text-xs font-semibold py-1.5 px-3 whitespace-nowrap ${getGroupBgClass(g.group)}`}>{g.group}</th>)}
-                {!readOnly && <th rowSpan={2} className="border border-gray-200 bg-gray-50 text-center whitespace-nowrap"><button onClick={() => setAddingCol(true)} className="px-2 py-1 mx-auto flex items-center justify-center gap-1 rounded hover:bg-gray-200 text-gray-500 hover:text-gray-700 transition text-xs whitespace-nowrap"><IconPlus size={12} /><span>Add column</span></button></th>}
+                {!readOnly && canManageColumns && <th rowSpan={2} className="border border-gray-200 bg-gray-50 text-center whitespace-nowrap"><button onClick={() => setAddingCol(true)} className="px-2 py-1 mx-auto flex items-center justify-center gap-1 rounded hover:bg-gray-200 text-gray-500 hover:text-gray-700 transition text-xs whitespace-nowrap"><IconPlus size={12} /><span>Add column</span></button></th>}
                 <th rowSpan={2} className="border border-gray-200 bg-gray-50 w-10 min-w-[2.5rem]" />
               </tr>
               <tr>
@@ -2862,7 +2833,7 @@ export default function TableSheet({
                           {!readOnly && <IconGripVertical size={10} className="text-gray-300 flex-shrink-0 opacity-0 group-hover/col:opacity-100 transition" />}
                           <span>{col.label}</span>
                         </div>
-                        {!readOnly && col.isCustom && <button onClick={() => deleteCustomCol((col as CustomColDef).fieldKey)} className="opacity-0 group-hover/col:opacity-100 p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition"><IconX size={12} /></button>}
+                        {!readOnly && canManageColumns && col.isCustom && <button onClick={() => deleteCustomCol((col as CustomColDef).fieldKey)} className="opacity-0 group-hover/col:opacity-100 p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition"><IconX size={12} /></button>}
                       </div>
                     </th>
                   )
@@ -2897,6 +2868,7 @@ export default function TableSheet({
                     isDuplicate={duplicateRowIds.has(row.id)}
                     isFetching={fetchingRows.has(row.id)}
                     readOnly={readOnly}
+                    addColCell={!readOnly && canManageColumns}
                     cols={allCols}
                     cellsKey={cellsKey}
                     renderCell={renderCell}

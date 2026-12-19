@@ -2,7 +2,6 @@
 "use client"
 
 import { useState, useRef, Suspense, useCallback, useEffect } from "react"
-import { AutoOutreachConfirm, type OutreachChoice, type OutreachPreview } from "@/components/auto-outreach-confirm"
 import { useSearchParams, useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 
@@ -323,8 +322,6 @@ type SavedInfluencer = {
   /** What the route actually STORED for the two fields it normalises. */
   email?: string | null
   profile_image_url?: string | null
-  /** Auto-filled Sourced By / Sourced Date. */
-  custom?: Record<string, string>
 }
 
 type QueueItem = {
@@ -458,7 +455,7 @@ function InfluencersContent() {
 
   const { rows, customColumns, isLoading, error, hasGivenUp, refetch, setRows, setCustomColumns } =
     useInfluencerData(brandId)
-  const { canManageInfluencers, canApproveInfluencers, canImportExport } = useBrandCapabilities(brandId)
+  const { canManageInfluencers, canApproveInfluencers, canImportExport, canManageColumns } = useBrandCapabilities(brandId)
 
   // The brand's custom columns as of now, read by the save path (which runs
   // from callbacks and timers) to build each row's custom values.
@@ -1031,9 +1028,6 @@ function InfluencersContent() {
               if (saved[field] === undefined) continue
               if (saved[field] !== sentPayload[field]) normalised[field] = saved[field]
             }
-            const filled = saved.custom ?? null
-            const custom = filled ? { ...(row.custom ?? {}), ...filled } : null
-            if (filled) normalised.custom = { ...((sentPayload.custom as Record<string, string>) ?? {}), ...filled }
             const wasNormalised = Object.keys(normalised).length > 0
 
             // ── 2. The baseline the next edit is diffed against ─────────────
@@ -1059,7 +1053,6 @@ function InfluencersContent() {
             const confirmed = {
               ...row,
               ...normalisedRow(normalised),
-              ...(custom ? { custom } : {}),
               ...(promoted ? { is_draft: false } : {}),
             }
             setRows((prev) => prev.map((r) => (r.id === row.id ? confirmed : r)))
@@ -1478,50 +1471,6 @@ function InfluencersContent() {
   )
 
   // ── handleBulkApprove ─────────────────────────────────────────────────────
-  // Auto outreach popup before an approval.
-  const [outreachPreview, setOutreachPreview] = useState<OutreachPreview | null>(null)
-  const outreachChoice = useRef<((choice: OutreachChoice) => void) | null>(null)
-  const handleBeforeApprove = useCallback(
-    async (influencerIds: string[]): Promise<boolean> => {
-      if (!brandId) return true
-      const url = `/api/brand/${brandId}/auto-outreach/queue`
-      const post = (preview: boolean) =>
-        fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ influencerIds, preview }),
-        }).then((r) => (r.ok ? r.json() : Promise.reject(r)))
-
-      let preview
-      try {
-        preview = await post(true)
-      } catch {
-        notify("error", "Couldn't check auto outreach. Approving without sending.")
-        return true
-      }
-      if (!preview.enabled) return true
-
-      const choice = await new Promise<OutreachChoice>((resolve) => {
-        outreachChoice.current = resolve
-        setOutreachPreview(preview)
-      })
-      setOutreachPreview(null)
-      if (choice === "cancel") return false
-      if (choice === "send") {
-        try {
-          const queued = await post(false)
-          if (queued.queued > 0) {
-            notify("success", `Outreach scheduled for ${queued.queued} influencer${queued.queued === 1 ? "" : "s"}`)
-          }
-        } catch {
-          notify("error", "Approved, but the outreach emails couldn't be scheduled. Please try again from the Pipeline.")
-        }
-      }
-      return true
-    },
-    [brandId, notify]
-  )
-
   // One request for the whole selection instead of one debounced PUT per row.
   // The route applies the writes in a transaction and returns the persisted
   // rows, which TableSheet then renders; the derived caches are marked stale
@@ -2101,7 +2050,6 @@ function InfluencersContent() {
 
   return (
     <div className="flex flex-col gap-4 p-6 relative min-h-screen">
-      <AutoOutreachConfirm preview={outreachPreview} onChoose={(c) => outreachChoice.current?.(c)} />
       {isLoading ? (
         <TableSkeleton rows={10} cols={7} label="Fetching data..." />
       ) : (
@@ -2114,7 +2062,6 @@ function InfluencersContent() {
           onCustomColumnsChange={handleCustomColumnsChange}
           onImportRows={handleImportRows}
           onBulkApprove={handleBulkApprove}
-          onBeforeApprove={handleBeforeApprove}
           onRegisterIdSwap={handleRegisterIdSwap}
           onCreateDraft={handleCreateDraft}
           onContactHoldChange={handleContactHoldChange}
@@ -2141,6 +2088,7 @@ function InfluencersContent() {
           readOnly={!canManageInfluencers}
           canApproveInfluencers={canApproveInfluencers}
           canImportExport={canImportExport}
+          canManageColumns={canManageColumns}
         />
       )}
 

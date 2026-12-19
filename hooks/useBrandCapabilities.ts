@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback } from "react"
-import { type AccessOverrides, type BrandPage, hasAccess, roleHasCapability } from "@/lib/role-capabilities"
+import { type AccessOverrides, type BrandPage, canManageColumns, hasAccess, roleHasCapability } from "@/lib/role-capabilities"
 import { useCachedFetch } from "@/lib/data-cache"
 
 export function useBrandCapabilities(brandId: string | null | undefined) {
@@ -31,6 +31,7 @@ export function useBrandCapabilities(brandId: string | null | undefined) {
     canManageCampaigns: !loading && roleHasCapability(role, "manageCampaigns", overrides),
     canManageInfluencers: !loading && roleHasCapability(role, "manageInfluencers", overrides),
     canImportExport: !loading && roleHasCapability(role, "importExport", overrides),
+    canManageColumns: !loading && canManageColumns(role),
     /** True while loading, to avoid a no-access flash. */
     canViewPage: (page: BrandPage) => loading || !role || hasAccess(role, `page.${page}`, overrides),
   }

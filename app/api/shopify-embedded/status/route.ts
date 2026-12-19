@@ -56,32 +56,14 @@ async function storePlan(shop: string, ownerId: string | null, planHandle: strin
     console.error("[shopify-embedded] plan sync failed", error)
   }
 
-  const select = {
-    billing_cycle: true,
-    current_period_end: true,
-    plan: { select: { name: true, display_name: true } },
-  } as const
   const sub = await prisma.userSubscription.findFirst({
     where: { shopify_shop_domain: shop, billing_provider: "shopify" },
-    select,
+    select: { billing_cycle: true, plan: { select: { name: true, display_name: true } } },
   })
-  if (sub) {
-    return {
-      plan: { name: sub.plan.name, displayName: sub.plan.display_name, cycle: sub.billing_cycle },
-      manageUrl: shopifyPlanSelectionUrl(shop),
-    }
+  return {
+    plan: sub ? { name: sub.plan.name, displayName: sub.plan.display_name, cycle: sub.billing_cycle } : null,
+    manageUrl: shopifyPlanSelectionUrl(shop),
   }
-
-  // Owner still on an Instroom-paid plan: no Shopify upgrade, to avoid double billing.
-  const ownerSub = ownerId ? await prisma.userSubscription.findUnique({ where: { user_id: ownerId }, select }) : null
-  if (ownerSub && ownerSub.plan.name !== "basic") {
-    return {
-      plan: { name: ownerSub.plan.name, displayName: ownerSub.plan.display_name, cycle: ownerSub.billing_cycle },
-      manageUrl: null,
-      billedByInstroomUntil: ownerSub.current_period_end?.toISOString() ?? null,
-    }
-  }
-  return { plan: null, manageUrl: shopifyPlanSelectionUrl(shop) }
 }
 
 // Auth: App Bridge ID token (no login cookie inside Shopify's iframe).

@@ -81,7 +81,7 @@ export async function exchangeShopifyIdToken(
   return { ok: true, tokens: tokensFrom(json), grantedScope: (json.scope as string | undefined) ?? "" }
 }
 
-const LINK_TICKET_MAX_AGE_MS = 30 * 60 * 1000
+const LINK_TICKET_MAX_AGE_MS = 2 * 60 * 60 * 1000
 
 export function createShopifyLinkTicket(shop: string) {
   return encrypt(JSON.stringify({ shop, ts: Date.now() }))

@@ -31,7 +31,7 @@ export type AccessOverrides = Partial<Record<AccessKey, boolean>>
 
 export const CAPABILITY_LABELS: { key: BrandCapability; label: string; description: string }[] = [
   { key: "manageInfluencers", label: "Add & edit influencers", description: "Add influencers, fill in details and move them on the Pipeline" },
-  { key: "approveInfluencers", label: "Approve & orders", description: "Approve or decline influencers, auto-outreach, Shopify orders, Post Tracker actions" },
+  { key: "approveInfluencers", label: "Approve & orders", description: "Approve or decline influencers, Shopify orders, Post Tracker actions" },
   { key: "manageCampaigns", label: "Campaigns & partners", description: "Campaigns, Brand Partners and SOPs" },
   { key: "importExport", label: "Import / Export", description: "Import and export the Influencers List" },
 ]
@@ -80,6 +80,11 @@ export function roleHasCapability(
   overrides?: AccessOverrides | null
 ): boolean {
   return hasAccess(role, capability, overrides)
+}
+
+/** Owner and managers only. */
+export function canManageColumns(role: string | null | undefined): boolean {
+  return !!role && role !== "researcher" && role !== "viewer"
 }
 
 export function pageForPath(pathname: string): BrandPage | null {
