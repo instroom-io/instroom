@@ -533,7 +533,17 @@ export async function PUT(
     // log on top of the save that is still finishing.
     const logs: (() => Promise<void>)[] = []
 
-    if (before && Object.keys(inf).length > 0) {
+    // Fields a person edited (not housekeeping like the cached avatar), plus
+    // the brand-level notes / rate and custom column values, so the Influencers
+    // List activity shows every edit.
+    const editedFields = [
+      ...Object.keys(inf).filter((k) => k !== "is_draft" && k !== "profile_image_url"),
+      ...(bi.notes !== undefined ? ["notes"] : []),
+      ...(bi.agreed_rate !== undefined ? ["agreed_rate"] : []),
+      ...(data.custom && typeof data.custom === "object" && !Array.isArray(data.custom) ? ["custom_columns"] : []),
+    ]
+    if (before && editedFields.length > 0) {
+      const who = savedInf ?? null
       logs.push(() =>
         logActivity({
           brandId,
@@ -541,7 +551,7 @@ export async function PUT(
           action: "influencer.updated",
           entityType: "brand_influencer",
           entityId: before.id,
-          details: { fields: Object.keys(inf) },
+          details: { fields: editedFields, ...(who ? { handle: who.handle, platform: who.platform } : {}) },
         })
       )
     }
@@ -704,7 +714,7 @@ export async function DELETE(
     // another brand still links it, it is that brand's data and must survive.
     const link = await prisma.brandInfluencer.findUnique({
       where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
-      select: { id: true },
+      select: { id: true, influencer: { select: { handle: true, platform: true } } },
     })
     if (!link) {
       return NextResponse.json({ error: "Not found" }, { status: 404 })
@@ -753,8 +763,10 @@ export async function DELETE(
       userId: session.user.id,
       action: "influencer.removed",
       entityType: "brand_influencer",
-      entityId: id,
-      details: {},
+      entityId: link.id,
+      // Kept in the log itself: the row is gone, so the activity list can only
+      // name the creator from here.
+      details: { handle: link.influencer?.handle ?? null, platform: link.influencer?.platform ?? null, influencerId: id },
     }).catch(console.error)
 
     // The id is returned so the client can drop exactly this row from its own

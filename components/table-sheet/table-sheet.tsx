@@ -37,7 +37,7 @@ import { MobileRowCards } from "./mobile-row-cards"
 import { ToastContainer } from "./toast"
 import { DataSyncStatus } from "@/components/data-sync-status"
 import ProfileSidebar from "./profile-sidebar"
-import { ColumnHistoryModal } from "./column-history-modal"
+import { ActivityModal } from "./activity-modal"
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -544,7 +544,7 @@ export default function TableSheet({
   const [showAddRowsModal, setShowAddRowsModal]   = useState(false)
   const [showImportExportMenu, setShowImportExportMenu]           = useState(false)
   const [showSettingsMenu, setShowSettingsMenu]       = useState(false)
-  const [showColumnHistory, setShowColumnHistory]     = useState(false)
+  const [showActivity, setShowActivity]               = useState(false)
   const [showManageNiches, setShowManageNiches]       = useState(false)
   const [showManageLocations, setShowManageLocations] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -2633,21 +2633,22 @@ export default function TableSheet({
               )}
             </div>}
 
+            {brandId && (
+              <button onClick={() => setShowActivity(true)} className="h-9 px-3 flex items-center border border-[#0F6B3E]/20 rounded-lg text-gray-600 hover:border-[#0F6B3E]/40 transition-colors" title="Activity" aria-label="Activity"><IconHistory size={15} /></button>
+            )}
+
             <div className="relative">
               <button ref={settingsBtnRef} onClick={() => setShowSettingsMenu(v => !v)} className="h-9 px-3 flex items-center border border-[#0F6B3E]/20 rounded-lg text-gray-600 hover:border-[#0F6B3E]/40 transition-colors" title="Settings" aria-label="Settings"><IconDotsVertical size={15} /></button>
               {showSettingsMenu && (
                 <div ref={settingsMenuRef} className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-lg shadow-xl w-52 py-1">
                   <button onClick={() => { setShowManageNiches(true); setShowSettingsMenu(false) }} className="flex items-center gap-2 w-full text-left px-3 py-2 text-xs hover:bg-gray-50 transition text-gray-700"><IconTags size={13} className="text-gray-400" /> Add Niche</button>
                   <button onClick={() => { setShowManageLocations(true); setShowSettingsMenu(false) }} className="flex items-center gap-2 w-full text-left px-3 py-2 text-xs hover:bg-gray-50 transition text-gray-700"><IconMapPin size={13} className="text-gray-400" /> Add Location</button>
-                  {brandId && (
-                    <button onClick={() => { setShowColumnHistory(true); setShowSettingsMenu(false) }} className="flex items-center gap-2 w-full text-left px-3 py-2 text-xs hover:bg-gray-50 transition text-gray-700 border-t border-gray-100"><IconHistory size={13} className="text-gray-400" /> Column history</button>
-                  )}
                 </div>
               )}
             </div>
 
             <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleImport} />
-            {brandId && showColumnHistory && <ColumnHistoryModal brandId={brandId} onClose={() => setShowColumnHistory(false)} />}
+            {brandId && showActivity && <ActivityModal brandId={brandId} onClose={() => setShowActivity(false)} />}
           </div>
         </div>
       )}
