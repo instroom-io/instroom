@@ -98,7 +98,7 @@ export function ActivityDrawer({ brandId, onClose }: { brandId: string; onClose:
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end bg-black/30" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <aside className="h-full w-[440px] max-w-[100vw] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200" role="dialog" aria-label="Influencers List activity">
+      <aside className="h-full w-[720px] max-w-[100vw] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200" role="dialog" aria-label="Influencers List activity">
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-gray-100">
           <div className="flex items-start gap-2.5">
             <div className="p-1.5 bg-gray-100 rounded-full flex-shrink-0"><IconHistory size={18} className="text-gray-600" /></div>
@@ -111,13 +111,14 @@ export function ActivityDrawer({ brandId, onClose }: { brandId: string; onClose:
         </div>
 
         <div className="px-5 py-3 border-b border-gray-100 space-y-2.5">
-          <label className="block">
-            <span className="block text-[11px] font-medium text-gray-500 mb-1">Activity</span>
-            <select value={filters.type} onChange={(e) => update({ type: e.target.value })} className={inputCls}>
-              {ACTIVITY_FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-            </select>
-          </label>
-          <div className="space-y-2.5">
+          {/* One line on wider screens: Activity · From · To. Stacks on a phone. */}
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)] gap-2">
+            <label className="block">
+              <span className="block text-[11px] font-medium text-gray-500 mb-1">Activity</span>
+              <select value={filters.type} onChange={(e) => update({ type: e.target.value })} className={inputCls}>
+                {ACTIVITY_FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+              </select>
+            </label>
             <label className="block">
               <span className="block text-[11px] font-medium text-gray-500 mb-1">From</span>
               <input type="datetime-local" value={filters.from} max={filters.to || undefined} onChange={(e) => update({ from: e.target.value })} className={inputCls} />
