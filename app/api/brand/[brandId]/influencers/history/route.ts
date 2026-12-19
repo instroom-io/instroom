@@ -13,7 +13,7 @@ import {
 
 const PAGE_SIZE = 50
 
-// GET ?type=all|added|edited|approval|deleted|columns&before=<ISO date>
+// GET ?type=all|added|edited|approval|deleted|columns&from=<ISO>&to=<ISO>&before=<ISO date>
 // The Influencers List activity, newest first, 50 at a time. Anyone on the
 // brand can read it.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ brandId: string }> }) {
@@ -36,13 +36,22 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ bran
   const actions = type in ACTIONS_BY_KIND ? ACTIONS_BY_KIND[type as ActivityKind] : ALL_ACTIVITY_ACTIONS
   const beforeParam = url.searchParams.get("before")
   const before = beforeParam ? new Date(beforeParam) : null
+  const asDate = (v: string | null) => {
+    const d = v ? new Date(v) : null
+    return d && !Number.isNaN(d.getTime()) ? d : null
+  }
+  const from = asDate(url.searchParams.get("from"))
+  const to = asDate(url.searchParams.get("to"))
+  // Paging cursor and the "to" end both cap created_at: use the earlier one.
+  const validBefore = before && !Number.isNaN(before.getTime()) ? before : null
+  const upper = validBefore && to ? (validBefore < to ? { lt: validBefore } : { lte: to }) : validBefore ? { lt: validBefore } : to ? { lte: to } : null
 
   try {
     const logs = await prisma.activityLog.findMany({
       where: {
         brand_id: brandId,
         action: { in: actions },
-        ...(before && !Number.isNaN(before.getTime()) ? { created_at: { lt: before } } : {}),
+        ...(upper || from ? { created_at: { ...(upper ?? {}), ...(from ? { gte: from } : {}) } } : {}),
       },
       orderBy: { created_at: "desc" },
       take: PAGE_SIZE + 1,
