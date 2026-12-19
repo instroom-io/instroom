@@ -5,7 +5,6 @@ import { MainHeader } from "@/components/shared/main-header";
 import { MainFooter } from "@/components/shared/main-footer";
 import { PricingFinalCTA } from "@/components/pricing-page/final-cta";
 import { PricingFaq } from "@/components/pricing-page/pricing-faq";
-import { SHOPIFY_INSTALL_URL } from "@/lib/pricing-plans";
 
 const PLAN_TAGLINES: Record<string, string> = {
   basic: "Run one brand, free — for as long as you like.",
@@ -66,7 +65,7 @@ function formatPriceSub(plan: any, cycle: "monthly" | "yearly") {
 function ctaFor(plan: any, cycle: "monthly" | "yearly") {
   const href = `/signup?plan=${plan.name}&cycle=${cycle}`;
   if (plan.name === "basic") return { href, label: "Get started free", cls: "plan-cta-quiet" };
-  return { href: SHOPIFY_INSTALL_URL ?? href, label: "Get started", cls: "plan-cta-solid" };
+  return { href, label: "Get started", cls: "plan-cta-solid" };
 }
 
 function Check() {
@@ -428,13 +427,6 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           padding: 8px 0 8px;
         }
 
-        .billing-note {
-          text-align: center;
-          margin: 16px auto 0;
-          font-size: 0.875rem;
-          color: #71717a;
-        }
-
         .reassure div {
           display: flex;
           align-items: center;
@@ -728,9 +720,6 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
             <div><Check /> Cancel anytime</div>
             <div><Check /> 7-day money-back for new subscribers</div>
           </div>
-          <p className="billing-note">
-            Paid plans are billed through Shopify. No Shopify store? Start on Basic for free.
-          </p>
         </div>
       </section>
 

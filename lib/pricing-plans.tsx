@@ -39,9 +39,6 @@ export function getPlanFeatures(plan: any): ReactNode[] {
   return []
 }
 
-// Installing the app opens Shopify's plan page.
-export const SHOPIFY_INSTALL_URL = process.env.NEXT_PUBLIC_SHOPIFY_INSTALL_URL || null
-
 export function formatPrice(plan: any, cycle: "monthly" | "yearly") {
   const price = cycle === "yearly" ? plan.price_yearly : plan.price_monthly
   if (Number(price) === 0) return { amount: "Free", period: "" }
