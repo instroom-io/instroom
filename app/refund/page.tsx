@@ -22,7 +22,6 @@ const plansBilling = [
   { plan: "Basic", price: "Free forever", billing: "No charge, no card required" },
   { plan: "Solo", price: "$19/mo, or $15/mo billed annually ($180/year)", billing: "Monthly or annual, in advance" },
   { plan: "Team", price: "$49/mo, or $39/mo billed annually ($468/year)", billing: "Monthly or annual, in advance" },
-  { plan: "Agency", price: "Custom", billing: "Quoted per agreement" },
 ]
 
 const eligibleScenarios = [
@@ -147,7 +146,7 @@ export default function RefundPolicy() {
                 using it.
               </>,
               <>
-                Paid subscriptions (Solo, Team, Agency) are billed{" "}
+                Paid subscriptions (Solo, Team) are billed{" "}
                 <strong className="text-[#1E1E1E] font-semibold">monthly or annually, in advance</strong>.
               </>,
               <>

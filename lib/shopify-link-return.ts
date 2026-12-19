@@ -1,9 +1,9 @@
 // Cookie that returns a merchant from the Shopify app to the link page after
-// signup, onboarding or brand creation. Expires with the ticket (30 min).
+// signup, onboarding or brand creation. Expires with the ticket (2 hours).
 
 export const SHOPIFY_LINK_PATH = "/dashboard/settings/integrations/shopify-link"
 export const SHOPIFY_LINK_COOKIE = "instroom_shopify_link"
-export const SHOPIFY_LINK_MAX_AGE = 30 * 60
+export const SHOPIFY_LINK_MAX_AGE = 2 * 60 * 60
 
 /** Only our link page, never an arbitrary redirect. */
 export function isShopifyLinkTarget(value: string | null | undefined): value is string {

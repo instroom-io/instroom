@@ -73,8 +73,6 @@ function keysOwnedByRoute(
   if (pathname.includes("/settings/integrations"))  return brandId ? [`/api/settings/integrations?brandId=${brandId}`] : []
   if (pathname.includes("/settings/billing"))       return [
     "/api/user/brand-usage",
-    "/api/subscription/payment-method",
-    "/api/subscription/payment-history",
     ...(userId ? [`/api/subscription/check?user=${userId}`] : []),
   ]
   // The Settings index is the Profile section.
@@ -146,8 +144,6 @@ export function prefetchSettings(
 
     // Billing & Subscription
     { key: "/api/user/brand-usage", run: () => getJson("/api/user/brand-usage") },
-    { key: "/api/subscription/payment-method", run: () => getJson("/api/subscription/payment-method") },
-    { key: "/api/subscription/payment-history", run: () => getJson("/api/subscription/payment-history") },
   ]
 
   if (userId) {

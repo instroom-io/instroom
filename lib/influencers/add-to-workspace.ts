@@ -15,7 +15,6 @@ import "server-only"
 import type { Influencer, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { logActivity } from "@/lib/activity-log"
-import { fillSourcedBy } from "@/lib/researcher-code"
 import { persistAvatarUrl } from "@/lib/avatar-storage"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 
@@ -148,7 +147,7 @@ export async function findOrCreateInfluencer(
  *
  * The upsert lets the unique (brand_id, influencer_id) key arbitrate two adds
  * that land together; only the call that actually created the row logs
- * "influencer.added" and fills Sourced By.
+ * "influencer.added".
  */
 export async function linkInfluencerToBrand(args: {
   brandId: string
@@ -190,7 +189,6 @@ export async function linkInfluencerToBrand(args: {
         is_new_global: args.isNewGlobal,
       },
     }).catch(console.error)
-    await fillSourcedBy(brandId, brandInfluencer.id, userId)
   }
 
   return { brandInfluencerId: brandInfluencer.id, created }

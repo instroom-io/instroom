@@ -78,14 +78,6 @@ export function GET() {
   function planSection(data) {
     var plan = data.plan;
     var paid = plan && plan.name !== "basic";
-    // Instroom-paid plan: moves to Shopify billing at renewal.
-    if (paid && data.billedByInstroomUntil !== undefined) {
-      var until = data.billedByInstroomUntil ? " until " + new Date(data.billedByInstroomUntil).toLocaleDateString() : "";
-      return section("Plan", el("s-stack", { gap: "base" }, [
-        el("s-text", { type: "strong" }, plan.displayName),
-        el("s-text", { color: "subdued" }, "Your current plan is paid in Instroom" + until + ". After that, your plan is billed through Shopify."),
-      ]));
-    }
     var children = [
       el("s-stack", { direction: "inline", gap: "small-200", alignItems: "center" }, [
         el("s-text", { type: "strong" }, plan ? plan.displayName : "Basic"),
@@ -93,21 +85,16 @@ export function GET() {
       ]),
       el("s-text", { color: "subdued" }, "Billed through Shopify. Upgrade, downgrade or cancel at any time."),
     ];
-    if (!data.connected) {
-      // Linking shows whether the account already pays through Instroom.
-      children.push(el("s-text", { color: "subdued" }, paid
-        ? "Link this store to your Instroom workspace to use this plan."
-        : "Link this store to your Instroom workspace, then choose a plan."));
-      children.push(el("s-button", { disabled: "" }, "Upgrade plan"));
-    } else if (data.manageUrl) {
-      children.push(el("s-button", { href: data.manageUrl, target: "_top" }, paid ? "Change plan" : "Upgrade plan"));
+    if (data.manageUrl) {
+      children.push(el("s-button", { variant: data.connected || paid ? "secondary" : "primary", href: data.manageUrl, target: "_top" }, paid ? "Change plan" : "Choose a plan"));
     }
-    return section("Plan", el("s-stack", { gap: "base" }, children));
+    return section(data.connected ? "Plan" : "1. Choose your plan", el("s-stack", { gap: "base" }, children));
   }
 
   function planChangedBanner(data) {
     if (!new URLSearchParams(location.search).get("plan_handle") || !data.plan) return null;
-    return el("s-banner", { tone: "success", heading: "You're on the " + data.plan.displayName + " plan" }, "Your Instroom limits have been updated.");
+    return el("s-banner", { tone: "success", heading: "You're on the " + data.plan.displayName + " plan" },
+      data.connected ? "Your Instroom limits have been updated." : "Next, link this store to your Instroom workspace.");
   }
 
   function showError(message) {
@@ -163,8 +150,9 @@ export function GET() {
   }
 
   function showLink(data) {
-    var note = el("s-paragraph", {}, "Instroom now has access to this store. Link it to your brand to start creating influencer orders and tracking shipments.");
-    var link = el("s-button", { variant: "primary" }, "Link to your Instroom workspace");
+    var note = el("s-paragraph", {}, "Create your Instroom account (or sign in), then link this store to your brand to start creating influencer orders and tracking shipments. Your plan is applied when the store is linked.");
+    var paid = data.plan && data.plan.name !== "basic";
+    var link = el("s-button", { variant: paid ? "primary" : "secondary" }, "Link to your Instroom workspace");
     var refresh = el("s-button", {}, "Refresh");
     refresh.addEventListener("click", load);
     link.addEventListener("click", async function () {
@@ -181,11 +169,11 @@ export function GET() {
     });
     show([
       planChangedBanner(data),
-      section("Link this store to Instroom", el("s-stack", { gap: "base" }, [
+      planSection(data),
+      section("2. Link this store to Instroom", el("s-stack", { gap: "base" }, [
         note,
         el("s-stack", { direction: "inline", gap: "small-200" }, [link, refresh]),
       ])),
-      planSection(data),
       section("Help", helpLinks(), "aside"),
     ].filter(Boolean));
   }

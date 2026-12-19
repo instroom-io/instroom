@@ -4,8 +4,8 @@ import { getActivePlans } from "@/prisma/plans";
 import { MainHeader } from "@/components/shared/main-header";
 import { MainFooter } from "@/components/shared/main-footer";
 import { PricingFinalCTA } from "@/components/pricing-page/final-cta";
-import { DemoCtaButton } from "@/components/pricing-page/demo-cta-button";
 import { PricingFaq } from "@/components/pricing-page/pricing-faq";
+import { SHOPIFY_INSTALL_URL } from "@/lib/pricing-plans";
 
 const PLAN_TAGLINES: Record<string, string> = {
   basic: "Run one brand, free — for as long as you like.",
@@ -66,7 +66,7 @@ function formatPriceSub(plan: any, cycle: "monthly" | "yearly") {
 function ctaFor(plan: any, cycle: "monthly" | "yearly") {
   const href = `/signup?plan=${plan.name}&cycle=${cycle}`;
   if (plan.name === "basic") return { href, label: "Get started free", cls: "plan-cta-quiet" };
-  return { href, label: "Get started", cls: "plan-cta-solid" };
+  return { href: SHOPIFY_INSTALL_URL ?? href, label: "Get started", cls: "plan-cta-solid" };
 }
 
 function Check() {
@@ -428,6 +428,13 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           padding: 8px 0 8px;
         }
 
+        .billing-note {
+          text-align: center;
+          margin: 16px auto 0;
+          font-size: 0.875rem;
+          color: #71717a;
+        }
+
         .reassure div {
           display: flex;
           align-items: center;
@@ -435,41 +442,6 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           color: #4B4B4B;
           font-size: 0.90625rem;
           font-weight: 500;
-        }
-
-        /* ── Volume banner ── */
-        .volume-banner {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 22px;
-          flex-wrap: wrap;
-          max-width: 900px;
-          margin: 36px auto 0;
-          background: white;
-          border: 1px solid rgba(15,107,62,0.15);
-          border-radius: 16px;
-          box-shadow: 0 4px 24px rgba(0,0,0,0.06);
-          padding: 22px 28px;
-        }
-
-        .volume-banner-text {
-          min-width: 260px;
-          flex: 1;
-        }
-
-        .volume-banner-text h3 {
-          font-family: 'Manrope', sans-serif;
-          font-size: 1.125rem;
-          font-weight: 700;
-          color: #0F6B3E;
-          margin: 0 0 6px;
-        }
-
-        .volume-banner-text p {
-          color: #52525b;
-          font-size: 0.90625rem;
-          margin: 0;
         }
 
         /* ── Compare table ── */
@@ -756,17 +728,9 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
             <div><Check /> Cancel anytime</div>
             <div><Check /> 7-day money-back for new subscribers</div>
           </div>
-
-          <div className="volume-banner">
-            <div className="volume-banner-text">
-              <h3>Running an agency, or need higher volume?</h3>
-              <p>
-                We build custom plans with volume influencer limits, unlimited workspaces, white-label reports,
-                and a dedicated manager — arranged directly and billed by agreement.
-              </p>
-            </div>
-            <DemoCtaButton className="compare-cta plan-cta-blue">Talk to us</DemoCtaButton>
-          </div>
+          <p className="billing-note">
+            Paid plans are billed through Shopify. No Shopify store? Start on Basic for free.
+          </p>
         </div>
       </section>
 

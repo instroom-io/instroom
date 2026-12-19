@@ -12,7 +12,7 @@ import { publicHandle } from "@/lib/influencer-draft"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 import { derivePipelineStage } from "@/lib/pipeline-transitions"
 import { replaceCustomValues } from "@/lib/custom-fields"
-import { addedByUserId, fillSourcedBy } from "@/lib/researcher-code"
+import { addedByUserId } from "@/lib/researcher-code"
 import { NextRequest, NextResponse } from "next/server"
 
 // Must cover every contact_status the app writes anywhere, because an unknown
@@ -27,7 +27,7 @@ const VALID_CONTACT_STATUSES = new Set([
 ])
 const VALID_APPROVAL_STATUSES = new Set(["Pending", "Approved", "Declined"])
 
-/** Draft became a real influencer: log the add once, fill Sourced By. */
+/** Draft became a real influencer: log the add once. */
 async function recordAdded(brandId: string, brandInfluencerId: string, userId: string, handle: string, platform: string) {
   if (!(await addedByUserId(brandId, brandInfluencerId))) {
     await logActivity({
@@ -39,7 +39,6 @@ async function recordAdded(brandId: string, brandInfluencerId: string, userId: s
       details: { method: "manual", handle, platform },
     }).catch(console.error)
   }
-  return fillSourcedBy(brandId, brandInfluencerId, userId)
 }
 
 export async function PUT(
@@ -508,23 +507,14 @@ export async function PUT(
       if (link) await replaceCustomValues(brandId, link.id, data.custom as Record<string, unknown>)
     }
 
-    // Also refilled after a save that rewrote custom values without it.
-    let sourced: Record<string, string> = {}
-    const customRewritten = data.custom && typeof data.custom === "object" && !Array.isArray(data.custom)
-    if (promotedNow || customRewritten) {
+    if (promotedNow) {
       const link =
         before ??
         (await prisma.brandInfluencer.findUnique({
           where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
           select: { id: true },
         }))
-      if (link) {
-        if (promotedNow) {
-          sourced = await recordAdded(brandId, link.id, session.user.id, inf.handle, inf.platform)
-        } else {
-          sourced = await fillSourcedBy(brandId, link.id, await addedByUserId(brandId, link.id))
-        }
-      }
+      if (link) await recordAdded(brandId, link.id, session.user.id, inf.handle, inf.platform)
     }
 
     // ── Provision GoAffPro affiliate on first transition into Deal Agreed ────
@@ -622,7 +612,6 @@ export async function PUT(
     return NextResponse.json({
       success: true,
       id,
-      ...(Object.keys(sourced).length ? { custom: sourced } : {}),
       ...(savedInf
         ? {
             // Blanked while the row is still a draft: the placeholder handle
