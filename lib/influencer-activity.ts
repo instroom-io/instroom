@@ -76,8 +76,14 @@ type Details = Record<string, unknown>
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
 /** One plain sentence for a log row. `handle` is the creator, when known. */
+/** A placeholder row the sheet saves before a handle is typed ("@draft:<uuid>"). */
+export function isDraftHandle(handle: string | null | undefined): boolean {
+  return !!handle && /^@?draft:/i.test(handle)
+}
+
 export function describeActivity(action: string, d: Details, handle: string | null): string {
-  const who = handle ? `@${handle.replace(/^@/, "")}` : "an influencer"
+  const draft = isDraftHandle(handle)
+  const who = draft ? "an empty row" : handle ? `@${handle.replace(/^@/, "")}` : "an influencer"
   switch (action) {
     case INFLUENCER_ACTIONS.added: {
       const method = str(d.method)
