@@ -91,6 +91,11 @@ export function canManageColumns(role: string | null | undefined): boolean {
   return role === "owner" || role === "manager"
 }
 
+/** Viewing the Influencers List activity (who added, edited, approved, deleted): owner (admin) and managers only. */
+export function canViewListActivity(role: string | null | undefined): boolean {
+  return role === "owner" || role === "manager"
+}
+
 export function pageForPath(pathname: string): BrandPage | null {
   for (const [page, path] of Object.entries(PAGE_PATHS) as [BrandPage, string][]) {
     if (pathname === path || pathname.startsWith(`${path}/`)) return page
