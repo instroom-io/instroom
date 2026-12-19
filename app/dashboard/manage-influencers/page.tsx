@@ -455,7 +455,7 @@ function InfluencersContent() {
 
   const { rows, customColumns, isLoading, error, hasGivenUp, refetch, setRows, setCustomColumns } =
     useInfluencerData(brandId)
-  const { canManageInfluencers, canApproveInfluencers, canImportExport, canManageColumns } = useBrandCapabilities(brandId)
+  const { canManageInfluencers, canApproveInfluencers, canImportExport, canManageColumns, canViewListActivity } = useBrandCapabilities(brandId)
 
   // The brand's custom columns as of now, read by the save path (which runs
   // from callbacks and timers) to build each row's custom values.
@@ -2089,6 +2089,7 @@ function InfluencersContent() {
           canApproveInfluencers={canApproveInfluencers}
           canImportExport={canImportExport}
           canManageColumns={canManageColumns}
+          canViewActivity={canViewListActivity}
         />
       )}
 

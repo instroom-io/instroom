@@ -10,12 +10,13 @@ import {
   type ActivityEntry,
   type ActivityKind,
 } from "@/lib/influencer-activity"
+import { canViewListActivity } from "@/lib/role-capabilities"
 
 const PAGE_SIZE = 50
 
 // GET ?type=all|added|edited|approval|deleted|columns&from=<ISO>&to=<ISO>&before=<ISO date>
-// The Influencers List activity, newest first, 50 at a time. Anyone on the
-// brand can read it.
+// The Influencers List activity, newest first, 50 at a time. Only the
+// brand owner and managers can read it.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ brandId: string }> }) {
   const { brandId } = await params
   const session = await getServerSession(authOptions)
@@ -23,12 +24,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ bran
 
   const brand = await prisma.brand.findUnique({ where: { id: brandId }, select: { owner_id: true } })
   if (!brand) return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
-  if (brand.owner_id !== session.user.id) {
-    const member = await prisma.brandMember.findFirst({
-      where: { brand_id: brandId, user_id: session.user.id },
-      select: { id: true },
-    })
-    if (!member) return NextResponse.json({ error: "Access denied" }, { status: 403 })
+  const role =
+    brand.owner_id === session.user.id
+      ? "owner"
+      : (await prisma.brandMember.findFirst({
+          where: { brand_id: brandId, user_id: session.user.id },
+          select: { role: true },
+        }))?.role ?? null
+  if (!role) return NextResponse.json({ error: "Access denied" }, { status: 403 })
+  if (!canViewListActivity(role)) {
+    return NextResponse.json({ error: "Only the owner or a manager can view the activity." }, { status: 403 })
   }
 
   const url = new URL(req.url)

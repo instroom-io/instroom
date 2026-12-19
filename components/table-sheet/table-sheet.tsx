@@ -226,7 +226,7 @@ export default function TableSheet({
   initialRows = [], initialCustomColumns = [],
   onRowsChange, onDeleteRow, onFetchComplete, onRegisterIdSwap,
   onCustomColumnsChange, onImportRows, onBulkApprove, readOnly = false, brandId,
-  subscriptionStatus, onShowTrialModal, canApproveInfluencers = true, canImportExport = true, canManageColumns = true, onNotify, onLookupFailed, onIdentityChange,
+  subscriptionStatus, onShowTrialModal, canApproveInfluencers = true, canImportExport = true, canManageColumns = true, canViewActivity = false, onNotify, onLookupFailed, onIdentityChange,
   onCreateDraft, onSaveState, onEnrichmentStart, onEnrichmentFailed, onContactHoldChange,
 }: {
   initialRows?: InfluencerRow[]
@@ -286,6 +286,8 @@ export default function TableSheet({
   canApproveInfluencers?: boolean
   canImportExport?: boolean
   canManageColumns?: boolean
+  /** Owner and managers only: the history button and drawer. */
+  canViewActivity?: boolean
   /**
    * Where this table's notifications should go.
    *
@@ -2633,7 +2635,7 @@ export default function TableSheet({
               )}
             </div>}
 
-            {brandId && (
+            {brandId && canViewActivity && (
               <button onClick={() => setShowActivity(true)} className="h-9 px-3 flex items-center border border-[#0F6B3E]/20 rounded-lg text-gray-600 hover:border-[#0F6B3E]/40 transition-colors" title="Activity" aria-label="Activity"><IconHistory size={15} /></button>
             )}
 
@@ -2648,7 +2650,7 @@ export default function TableSheet({
             </div>
 
             <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleImport} />
-            {brandId && showActivity && <ActivityDrawer brandId={brandId} onClose={() => setShowActivity(false)} />}
+            {brandId && canViewActivity && showActivity && <ActivityDrawer brandId={brandId} onClose={() => setShowActivity(false)} />}
           </div>
         </div>
       )}
