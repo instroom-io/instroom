@@ -37,7 +37,7 @@ import { MobileRowCards } from "./mobile-row-cards"
 import { ToastContainer } from "./toast"
 import { DataSyncStatus } from "@/components/data-sync-status"
 import ProfileSidebar from "./profile-sidebar"
-import { ActivityModal } from "./activity-modal"
+import { ActivityDrawer } from "./activity-drawer"
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -2648,7 +2648,7 @@ export default function TableSheet({
             </div>
 
             <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleImport} />
-            {brandId && showActivity && <ActivityModal brandId={brandId} onClose={() => setShowActivity(false)} />}
+            {brandId && showActivity && <ActivityDrawer brandId={brandId} onClose={() => setShowActivity(false)} />}
           </div>
         </div>
       )}
