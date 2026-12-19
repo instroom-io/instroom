@@ -6,6 +6,7 @@ import {
   ACTIONS_BY_KIND,
   ALL_ACTIVITY_ACTIONS,
   describeActivity,
+  isDraftHandle,
   kindOf,
   type ActivityEntry,
   type ActivityKind,
@@ -90,7 +91,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ bran
         kind: kindOf(l.action),
         at: l.created_at.toISOString(),
         by: l.user?.name || l.user?.email || "Unknown user",
-        subject: handle ? `@${handle.replace(/^@/, "")}` : null,
+        subject: handle && !isDraftHandle(handle) ? `@${handle.replace(/^@/, "")}` : null,
         text: describeActivity(l.action, d, handle),
       }
     })
