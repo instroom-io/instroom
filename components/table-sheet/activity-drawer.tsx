@@ -117,7 +117,7 @@ export function ActivityDrawer({ brandId, onClose }: { brandId: string; onClose:
               {ACTIVITY_FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select>
           </label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2.5">
             <label className="block">
               <span className="block text-[11px] font-medium text-gray-500 mb-1">From</span>
               <input type="datetime-local" value={filters.from} max={filters.to || undefined} onChange={(e) => update({ from: e.target.value })} className={inputCls} />
