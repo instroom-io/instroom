@@ -82,9 +82,13 @@ export function roleHasCapability(
   return hasAccess(role, capability, overrides)
 }
 
-/** Owner and managers only. */
+/**
+ * Adding or deleting an Influencers List column: the owner (admin) and
+ * managers only. Listed explicitly, so a legacy or unknown role (e.g. the
+ * retired "collaborator") can't add or delete columns either.
+ */
 export function canManageColumns(role: string | null | undefined): boolean {
-  return !!role && role !== "researcher" && role !== "viewer"
+  return role === "owner" || role === "manager"
 }
 
 export function pageForPath(pathname: string): BrandPage | null {

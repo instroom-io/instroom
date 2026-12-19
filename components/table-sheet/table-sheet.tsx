@@ -9,7 +9,7 @@ import {
   IconTrash, IconPlus, IconX, IconExternalLink, IconCheck, IconCalendar,
   IconGripVertical, IconSearch, IconFilter, IconTags, IconMapPin,
   IconCopy, IconAlertTriangle, IconDownload, IconUpload,
-  IconSettings, IconLoader2, IconDots, IconDotsVertical,
+  IconSettings, IconLoader2, IconDots, IconDotsVertical, IconHistory,
 } from "@tabler/icons-react"
 
 import type { InfluencerRow, CustomColumn, AnyColDef, CustomColDef, CellAddress, FilterState, ToastNotification, BulkApprovalResult } from "./types"
@@ -37,6 +37,7 @@ import { MobileRowCards } from "./mobile-row-cards"
 import { ToastContainer } from "./toast"
 import { DataSyncStatus } from "@/components/data-sync-status"
 import ProfileSidebar from "./profile-sidebar"
+import { ActivityModal } from "./activity-modal"
 import { useBrandTaxonomy } from "@/hooks/useBrandTaxonomy"
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -543,6 +544,7 @@ export default function TableSheet({
   const [showAddRowsModal, setShowAddRowsModal]   = useState(false)
   const [showImportExportMenu, setShowImportExportMenu]           = useState(false)
   const [showSettingsMenu, setShowSettingsMenu]       = useState(false)
+  const [showActivity, setShowActivity]               = useState(false)
   const [showManageNiches, setShowManageNiches]       = useState(false)
   const [showManageLocations, setShowManageLocations] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -2631,6 +2633,10 @@ export default function TableSheet({
               )}
             </div>}
 
+            {brandId && (
+              <button onClick={() => setShowActivity(true)} className="h-9 px-3 flex items-center border border-[#0F6B3E]/20 rounded-lg text-gray-600 hover:border-[#0F6B3E]/40 transition-colors" title="Activity" aria-label="Activity"><IconHistory size={15} /></button>
+            )}
+
             <div className="relative">
               <button ref={settingsBtnRef} onClick={() => setShowSettingsMenu(v => !v)} className="h-9 px-3 flex items-center border border-[#0F6B3E]/20 rounded-lg text-gray-600 hover:border-[#0F6B3E]/40 transition-colors" title="Settings" aria-label="Settings"><IconDotsVertical size={15} /></button>
               {showSettingsMenu && (
@@ -2642,6 +2648,7 @@ export default function TableSheet({
             </div>
 
             <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleImport} />
+            {brandId && showActivity && <ActivityModal brandId={brandId} onClose={() => setShowActivity(false)} />}
           </div>
         </div>
       )}
