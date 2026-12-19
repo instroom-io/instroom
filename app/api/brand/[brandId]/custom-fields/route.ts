@@ -10,6 +10,8 @@ import {
 } from "@/lib/custom-fields"
 import { NextRequest, NextResponse } from "next/server"
 import { canManageColumns } from "@/lib/role-capabilities"
+import { logActivity } from "@/lib/activity-log"
+import { COLUMN_ACTIONS, columnSnapshot } from "@/lib/column-history"
 
 // The Influencer List's own columns, one set per brand. Values live in
 // BrandInfluencerCustomValue and are written through the influencer PUT route.
@@ -107,13 +109,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ bra
 
     // Always through withUtf8mb4: names and options may carry emoji, and a
     // column is created rarely enough that the extra round trip doesn't matter.
-    if (!canManageColumns(auth.role)) {
-      const existing = await prisma.brandCustomField.findUnique({
-        where: { brand_id_field_key: { brand_id: brandId, field_key: fieldKey } },
-        select: { id: true },
-      })
-      if (!existing) return COLUMNS_DENIED()
-    }
+    const existing = await prisma.brandCustomField.findUnique({
+      where: { brand_id_field_key: { brand_id: brandId, field_key: fieldKey } },
+    })
+    if (!existing && !canManageColumns(auth.role)) return COLUMNS_DENIED()
 
     const saved = await withUtf8mb4(async (tx) => {
       const sortOrder = await tx.brandCustomField.count({ where: { brand_id: brandId } })
@@ -129,6 +128,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ bra
         update: data,
       })
     })
+
+    // Column history: who added a column, or changed one, and when.
+    const after = columnSnapshot(saved)
+    if (!existing) {
+      await logActivity({
+        brandId, userId: auth.userId, action: COLUMN_ACTIONS.added,
+        entityType: "custom_field", entityId: saved.id, details: { column: after },
+      })
+    } else {
+      const before = columnSnapshot(existing)
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        await logActivity({
+          brandId, userId: auth.userId, action: COLUMN_ACTIONS.updated,
+          entityType: "custom_field", entityId: saved.id, details: { before, column: after },
+        })
+      }
+    }
 
     return NextResponse.json({ customField: serializeCustomField(saved) })
   } catch (err) {
@@ -152,14 +168,18 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ b
 
     const field = await prisma.brandCustomField.findUnique({
       where: { brand_id_field_key: { brand_id: brandId, field_key: fieldKey } },
-      select: { id: true },
     })
     if (!field) return NextResponse.json({ success: true })
 
-    await prisma.$transaction([
+    const [removedValues] = await prisma.$transaction([
       prisma.brandInfluencerCustomValue.deleteMany({ where: { custom_field_id: field.id } }),
       prisma.brandCustomField.delete({ where: { id: field.id } }),
     ])
+    await logActivity({
+      brandId, userId: auth.userId, action: COLUMN_ACTIONS.removed,
+      entityType: "custom_field", entityId: field.id,
+      details: { column: columnSnapshot(field), valuesRemoved: removedValues.count },
+    })
     return NextResponse.json({ success: true })
   } catch (err) {
     return failure(err, "DELETE /custom-fields")
