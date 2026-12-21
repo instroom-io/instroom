@@ -1,0 +1,1 @@
+ALTER TABLE `Brand` ADD COLUMN `report_footer` BOOLEAN NULL;

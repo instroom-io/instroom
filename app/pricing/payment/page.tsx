@@ -4,6 +4,7 @@ import { Logo } from "@/components/brand/logo"
 import { useState, useEffect, Suspense } from "react";
 import { useSession } from "next-auth/react";
 import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check } from "@/lib/pricing-plans";
+import { gaIds, trackEvent } from "@/lib/analytics";
 
 function PaymentPageInner() {
   const searchParams = useSearchParams();
@@ -32,6 +33,38 @@ function PaymentPageInner() {
 
   const isFree = plan ? Number(plan.price_monthly) === 0 : false;
   const price = plan ? formatPrice(plan, cycle) : null;
+
+  const subscribe = async () => {
+    if (!userId) {
+      router.push("/login");
+      return;
+    }
+    setError(null);
+    try {
+      setLoading(true);
+      const response = await fetch("/api/polar/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: planKey, cycle, ga: gaIds() }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.url) {
+        setError(data.error || "Couldn't open checkout. Please try again.");
+        return;
+      }
+      const value = cycle === "yearly" ? Number(plan.price_yearly) * 12 : Number(plan.price_monthly);
+      await trackEvent("begin_checkout", {
+        currency: "USD",
+        value,
+        items: [{ item_id: `${planKey}_${cycle}`, item_name: plan.display_name, item_variant: cycle, price: value, quantity: 1 }],
+      });
+      window.location.href = data.url;
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const startBasic = async () => {
     if (!userId) {
@@ -129,7 +162,7 @@ function PaymentPageInner() {
             <p className="text-sm sm:text-base text-[#666666] text-center md:text-left mb-6 sm:mb-8">
               {isFree
                 ? "Click below to get started — free forever."
-                : "Card checkout is opening soon. Start on Basic for free today and upgrade from Settings → Billing when it opens, or email billing@instroom.io to subscribe now."}
+                : "Pay securely by card. Cancel anytime from Settings → Billing."}
             </p>
             {error && (
               <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
@@ -137,19 +170,20 @@ function PaymentPageInner() {
               </div>
             )}
             <button
-              onClick={startBasic}
+              onClick={isFree ? startBasic : subscribe}
               disabled={loading}
               className="w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] text-white shadow-lg shadow-[#1FAE5B]/25 hover:shadow-xl hover:shadow-[#1FAE5B]/35 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {loading ? "Processing..." : isFree ? "Get Started" : "Start on Basic for free"}
+              {loading ? "Processing..." : isFree ? "Get Started" : `Subscribe to ${plan.display_name}`}
             </button>
             {!isFree && (
-              <a
-                href="mailto:billing@instroom.io"
-                className="block w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-white border-2 border-[#0F6B3E] text-[#0F6B3E] hover:bg-[#0F6B3E]/5 mt-3"
+              <button
+                onClick={startBasic}
+                disabled={loading}
+                className="w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-white border-2 border-[#0F6B3E] text-[#0F6B3E] hover:bg-[#0F6B3E]/5 disabled:opacity-50 disabled:cursor-not-allowed mt-3"
               >
-                Email billing
-              </a>
+                Start on Basic for free
+              </button>
             )}
             <button
               onClick={() => router.push("/pricing")}
@@ -158,6 +192,11 @@ function PaymentPageInner() {
             >
               Cancel
             </button>
+            {!isFree && (
+              <p className="mt-4 text-center text-xs text-[#71717a]">
+                Questions? <a href="mailto:billing@instroom.io" className="text-[#0F6B3E] hover:underline">Email billing</a>
+              </p>
+            )}
           </div>
         </div>
       </div>

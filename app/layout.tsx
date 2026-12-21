@@ -6,6 +6,7 @@ import { AuthProvider } from "./providers";
 import { Toaster } from "sonner";
 import SessionGuard from "@/components/SessionGuard";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import { GoogleAnalytics, GoogleSignUpTracker } from "@/components/google-analytics";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -18,8 +19,9 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Instroom | Simplify your influencer marketing workflow",
-  description: "Instroom is a workspace for brands and agencies to manage influencer partnerships: pipeline, creator inbox, deals, payments and reporting in one place.",
+  metadataBase: new URL("https://instroom.io"),
+  title: "Instroom",
+  openGraph: { siteName: "Instroom", type: "website" },
 };
 
 export default function RootLayout({
@@ -37,9 +39,11 @@ export default function RootLayout({
           <SessionGuard>
             {children}
           </SessionGuard>
+          <GoogleSignUpTracker />
         </AuthProvider>
         <Toaster />
         <SpeedInsights />
+        <GoogleAnalytics />
       </body>
     </html>
   );

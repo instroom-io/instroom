@@ -5,6 +5,7 @@ import { LegalHero, LegalSection, LegalP, LegalH3, PlainList, Callout, ContactCa
 export const metadata = {
   title: "Terms of Service | Instroom",
   description: "Instroom's terms of service: the rules and conditions for creating an account and using the Instroom platform.",
+  alternates: { canonical: "/terms-of-service" },
 }
 
 const tocItems = [

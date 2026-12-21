@@ -1,6 +1,16 @@
+import type { Metadata } from "next"
 import { Suspense } from "react"
 import { Logo } from "@/components/brand/logo"
 import { SignupForm } from "@/components/signup-form"
+
+export const metadata: Metadata = {
+  title: "Sign Up Free | Instroom",
+  description:
+    "Create your free Instroom account. Free forever on Basic, no credit card required.",
+  alternates: { canonical: "/signup" },
+  robots: { index: false, follow: true },
+}
+
 
 export default function SignupPage() {
   return (

@@ -1,5 +1,12 @@
+import type { Metadata } from "next"
 import { Logo } from "@/components/brand/logo"
 import { PasswordResetForm } from "@/components/password-reset-form"
+
+export const metadata: Metadata = {
+  title: "Reset Password | Instroom",
+  robots: { index: false, follow: true },
+}
+
 
 export default async function PasswordResetPage({
   searchParams,

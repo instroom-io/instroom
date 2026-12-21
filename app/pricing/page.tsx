@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Logo } from "@/components/brand/logo"
 import type { ReactNode } from "react";
 import { getActivePlans } from "@/prisma/plans";
@@ -9,6 +10,12 @@ import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check } fr
 
 // Reads plans from the DB — render at request time, not at build.
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Choose Your Plan | Instroom",
+  alternates: { canonical: "/landing-nav/pricing" },
+  robots: { index: false, follow: true },
+};
 
 const planHierarchy: { [key: string]: number } = {
   basic: 0,
