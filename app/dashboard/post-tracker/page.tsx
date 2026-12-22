@@ -8,8 +8,9 @@
 
 "use client"
 
+import { ConfirmationDialog } from "@/components/table-sheet/modals"
 import {
-  collabLabel, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
+  collabLabel, removeRightsMessage, REMOVE_RIGHTS_TITLE, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
   usageRightsTimelineText, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
   type UsageRightsTimeline,
 } from "@/lib/collab-types"
@@ -31,10 +32,11 @@ import { completionBlockedMessage, postsProgress } from "@/lib/post-tracker/comp
 import {
   DEAL_PLATFORMS, MAX_PER_FORMAT, bonusPostLabel, isBonusPost, dealPlatformFor, dealProgress, dealTotal, deliverablesForDeal, formatProgressLine, isUgcDeal,
   type DealInput,
+  platformStatuses, platformStatusLine, type PlatformStatus,
 } from "@/lib/deal-posts"
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
-import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
+import { LATE_TOOLTIP, LOST_TOOLTIP, NO_POST_AFTER_DAYS, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
@@ -806,10 +808,25 @@ function postsView(inf: ClosedInfluencer) {
   const ugc = isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)
   if (inf.deal && dealTotal(inf.deal) > 0) {
     const p = dealProgress(inf.deal, inf.paidCollabData, ugc)
-    return { ugc, required: p.required, delivered: p.delivered, detail: formatProgressLine(p.lines), unchecked: !inf.deal.confirmed }
+    const platforms = platformStatuses(p.lines)
+    return {
+      ugc, required: p.required, delivered: p.delivered, detail: formatProgressLine(p.lines), unchecked: !inf.deal.confirmed,
+      platformLine: platforms.length > 1 ? platformStatusLine(platforms, ugc) : "",
+      missingPlatforms: missingAfterDelivery(inf, platforms, ugc),
+    }
   }
   const p = postsProgress(inf.paidCollabData, inf.postUrl, ugc, inf.driveLink)
-  return { ugc, required: p.required, delivered: p.delivered, detail: "", unchecked: !inf.deal }
+  return { ugc, required: p.required, delivered: p.delivered, detail: "", unchecked: !inf.deal, platformLine: "", missingPlatforms: [] as { label: string; day: number }[] }
+}
+
+// Per-platform No post (INS-042): 10+ days after delivery, a platform of a
+// cross-posted deal with nothing on it is flagged on its own, even while the
+// card sits in Posted because another platform delivered.
+function missingAfterDelivery(inf: ClosedInfluencer, platforms: PlatformStatus[], ugc: boolean) {
+  if (ugc || platforms.length < 2 || !inf.deliveredAt) return []
+  const day = noPostDays(new Date(inf.deliveredAt))
+  if (day === null || day < NO_POST_AFTER_DAYS) return []
+  return platforms.filter((r) => r.delivered === 0).map((r) => ({ label: r.label, day }))
 }
 
 function PostsProgress({ inf, compact = false }: { inf: ClosedInfluencer; compact?: boolean }) {
@@ -842,6 +859,20 @@ function PostsProgress({ inf, compact = false }: { inf: ClosedInfluencer; compac
         <div className={`h-full rounded-full ${done ? "bg-[#1FAE5B]" : "bg-[#F4B740]"}`} style={{ width: `${pct}%` }} />
       </div>
       {v.detail && <p className={`${compact ? "mt-1 text-[10px]" : "text-[11px]"} text-gray-500 leading-snug`}>{v.detail}</p>}
+      {v.platformLine && <p className={`${compact ? "mt-0.5 text-[10px]" : "text-[11px]"} text-gray-600 font-medium leading-snug`}>{v.platformLine}</p>}
+      {v.missingPlatforms.length > 0 && (
+        <div className={`flex flex-wrap gap-1 ${compact ? "mt-1" : ""}`}>
+          {v.missingPlatforms.map((m) => (
+            <span
+              key={m.label}
+              className="text-[10px] text-[#7a5300] bg-[#F4B740]/20 border border-[#F4B740] rounded-full px-1.5 py-px font-semibold"
+              title={`Delivered ${m.day} days ago and nothing posted on ${m.label} yet. Still watched: a post on ${m.label} clears this.`}
+            >
+              No post on {m.label} · day {m.day}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -883,7 +914,7 @@ function EditDealDialog({ inf, onSave, onCancel }: {
           <button onClick={onCancel} className="text-gray-400 hover:text-gray-600 transition ml-4 mt-0.5" aria-label="Close"><IconX size={18} /></button>
         </div>
         <div className="pt-4">
-          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)} />
+          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)} profilePlatform={dealPlatformFor(inf.platform)} />
         </div>
         <div className="sticky bottom-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-3 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
           <p className={`text-[11px] ${blocked ? "text-amber-600 font-medium" : "text-gray-400"}`}>{blocked ?? "Completed moves only once every post is in."}</p>
@@ -1215,6 +1246,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   }, [focusPostUrl])
 
   const avgs = useMissingAverages(brandId, inf.id, inf.avgLikes, inf.avgComments, inf.avgViews)
+  // Yes → No asks first (INS-041): saved Drive files go to the trash.
+  const [removeRights, setRemoveRights] = useState<{ scope: "deal" } | { scope: "post"; index: number } | null>(null)
   const rightsTimeline = rightsTimelineOf(inf)
   // Payment only with the Paid add-on (INS-038).
   const showPaidCollabTab = inf.collab?.paid === true
@@ -1691,6 +1724,21 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
 
   return (
     <>
+      <ConfirmationDialog
+        isOpen={removeRights !== null}
+        onClose={() => setRemoveRights(null)}
+        onConfirm={() => {
+          const r = removeRights
+          setRemoveRights(null)
+          if (!r) return
+          if (r.scope === "deal") void onUsageRightsChange(inf.id, { usageRights: "not_granted" })
+          else updateDeliverable(r.index, { usageRights: "not_granted" })
+        }}
+        title={REMOVE_RIGHTS_TITLE}
+        message={removeRightsMessage(inf.influencer || "This creator", removeRights?.scope ?? "deal") + (removeRights?.scope === "post" ? " Takes effect when you save." : "")}
+        confirmText="Remove usage rights"
+        variant="danger"
+      />
 
       {showEmailModal && (
         <EmailModal
@@ -1745,7 +1793,11 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               <select
                 className="csel"
                 value={inf.usageRights === "granted" || inf.usageRights === "not_granted" ? inf.usageRights : ""}
-                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, { usageRights: v }) }}
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (v === "not_granted" && inf.usageRights === "granted") setRemoveRights({ scope: "deal" })
+                  else if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, { usageRights: v })
+                }}
                 disabled={!canApproveInfluencers || usageRightsLocked(inf.collab?.type)}
                 title={usageRightsLocked(inf.collab?.type) ? "Always included with UGC" : !canApproveInfluencers ? "Only Owners and Managers can change usage rights" : USAGE_RIGHTS_LINE}
                 style={{ opacity: canApproveInfluencers ? undefined : 0.5 }}
@@ -2121,7 +2173,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                       </div>
                       <UgcFields
                         driveLink={d.driveLink ?? ""} onDriveLink={v => updateDeliverable(i, { driveLink: v })}
-                        rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
+                        rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => { if (v === "not_granted" && effectiveUsageRights(d, inf.usageRights) === "granted") setRemoveRights({ scope: "post", index: i }); else updateDeliverable(i, { usageRights: v }) }}
                         brandId={brandId} driveConnected={driveConnected}
                       />
                       {/* This post's own date and metrics — each deliverable is a different post. */}
