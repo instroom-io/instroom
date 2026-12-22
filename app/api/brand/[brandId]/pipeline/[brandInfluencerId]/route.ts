@@ -59,7 +59,7 @@ export async function PATCH(
     const { brandId, brandInfluencerId } = await params
 
     const body = await req.json()
-    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, usageRightsPeriod: rawPeriod, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate, commissionFixed } = body as {
+    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, usageRightsPeriod: rawPeriod, notes, campaignDeliverables, deal: rawDeal, agreedRate, currency: rawCurrency, commissionRate, commissionFixed } = body as {
       pipelineStatus?: string
       niReason?: string
       /** Free-text explanation, sent only with an "Others" decline. */
@@ -91,6 +91,11 @@ export async function PATCH(
       agreedRate !== undefined && collaborationType !== undefined ? Number(agreedRate) : undefined
     if (handoffAgreedRate !== undefined && (!Number.isFinite(handoffAgreedRate) || handoffAgreedRate <= 0)) {
       return NextResponse.json({ error: "Flat fee must be a positive amount" }, { status: 400 })
+    }
+    const handoffCurrency =
+      handoffAgreedRate !== undefined && rawCurrency !== undefined ? String(rawCurrency).toUpperCase() : undefined
+    if (handoffCurrency !== undefined && !isCurrencyCode(handoffCurrency)) {
+      return NextResponse.json({ error: "Invalid currency" }, { status: 400 })
     }
     const handoffFixed =
       commissionFixed !== undefined && collaborationType !== undefined ? Number(commissionFixed) : undefined
