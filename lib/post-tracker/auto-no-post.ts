@@ -1,4 +1,5 @@
 import "server-only"
+import { NO_POST_AFTER_DAYS } from "@/lib/post-tracker/no-post"
 
 // Delivered 10+ days with no post → No post, as a follow-up: only the column
 // changes (stage 7 and dates kept), so detection still moves it to Posted.
@@ -10,7 +11,7 @@ import { getDeliverables, isNoPostRequired, isUgcOnly } from "@/lib/deliverables
 import { parseDetails, postTrackerColumn } from "./apply"
 import { NO_POST_LOST_ACTION, NO_POST_LOST_DAYS, isNoPostLost, noPostClockStart } from "./no-post"
 
-export const AUTO_NO_POST_DAYS = 10
+export const AUTO_NO_POST_DAYS = NO_POST_AFTER_DAYS
 const DAY_MS = 24 * 60 * 60 * 1000
 const LOG = "[auto-no-post]"
 

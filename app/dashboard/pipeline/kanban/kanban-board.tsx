@@ -596,7 +596,7 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
         {/* Platforms and posts required by format — Post Tracker counts the
             creator's progress against these (lib/deal-posts). */}
         {selectedType && (
-          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} />
+          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} profilePlatform={bulkCount ? null : dealPlatformFor(influencer.platform)} />
         )}
 
         {selectedType && selectedType !== "seeding" && (

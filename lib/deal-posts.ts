@@ -243,6 +243,31 @@ export function formatProgressLine(lines: FormatProgress[]): string {
     .join(" · ")
 }
 
+export type PlatformStatus = { platform: DealPlatformId; label: string; required: number; delivered: number }
+
+/** Progress per platform, in deal order (INS-042). */
+export function platformStatuses(lines: FormatProgress[]): PlatformStatus[] {
+  const out: PlatformStatus[] = []
+  for (const l of lines) {
+    let row = out.find((r) => r.platform === l.platform)
+    if (!row) { row = { platform: l.platform, label: platformDef(l.platform)?.label ?? l.platform, required: 0, delivered: 0 }; out.push(row) }
+    row.required += l.required
+    row.delivered += l.delivered
+  }
+  return out
+}
+
+/** "Posted on Instagram · No post on TikTok yet" — only meaningful with 2+ platforms. */
+export function platformStatusLine(rows: PlatformStatus[], ugc = false): string {
+  return rows
+    .map((r) => {
+      if (r.delivered >= r.required) return ugc ? `${r.label}: all content in` : `Posted on ${r.label}`
+      if (r.delivered === 0) return ugc ? `No content for ${r.label} yet` : `No post on ${r.label} yet`
+      return `${r.label}: ${r.delivered} of ${r.required}`
+    })
+    .join(" · ")
+}
+
 /** What a post link says about its slot: the platform, and the format when the URL shows it. */
 export function slotHintForUrl(url: string | null | undefined): { platform: DealPlatformId; format?: string } | null {
   let u: URL
