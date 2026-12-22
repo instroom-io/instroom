@@ -1,11 +1,12 @@
 "use client"
 
 import {
-  collabLabel, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
+  collabLabel, removeRightsMessage, REMOVE_RIGHTS_TITLE, usageRightsLabel, usageRightsLocked, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
   type Collab, type UsageRightsAnswer,
 } from "@/lib/collab-types"
 import { useState, useEffect } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ConfirmationDialog } from "@/components/table-sheet/modals"
 import { getCachedHistory, loadHistory, prefetchHistory } from "@/lib/activity-history"
 import { EmailModal } from "@/components/shared/email-modal"
 import { contactStatusLabel } from "@/components/table-sheet/utils"
@@ -405,7 +406,12 @@ export default function InfluencerProfileSidebar({
       setSavingRights(false)
     }
   }
-  const handleUsageRightsChange = (v: UsageRightsAnswer) => saveRights({ usageRights: v })
+  // Yes → No asks first (INS-041): saved Drive files go to the trash.
+  const [confirmRemoveRights, setConfirmRemoveRights] = useState(false)
+  const handleUsageRightsChange = (v: UsageRightsAnswer) => {
+    if (v === "not_granted" && usageRights === "granted") setConfirmRemoveRights(true)
+    else void saveRights({ usageRights: v })
+  }
 
   // Notes uses the same pipeline route the Stage/Collaboration Type dropdowns use.
   const [notesValue, setNotesValue] = useState(partner.notes ?? "")
@@ -489,6 +495,15 @@ export default function InfluencerProfileSidebar({
 
   return (
     <>
+      <ConfirmationDialog
+        isOpen={confirmRemoveRights}
+        onClose={() => setConfirmRemoveRights(false)}
+        onConfirm={() => { setConfirmRemoveRights(false); void saveRights({ usageRights: "not_granted" }) }}
+        title={REMOVE_RIGHTS_TITLE}
+        message={removeRightsMessage(`${partner.firstName} ${partner.lastName}`.trim() || `@${partner.handle}`)}
+        confirmText="Remove usage rights"
+        variant="danger"
+      />
       {/* ── NI Modal ── */}
       {showNIModal && (
         <DeclineModal
