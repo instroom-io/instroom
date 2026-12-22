@@ -1,5 +1,6 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
+import { parseAdCodes, readAdCodes } from "@/lib/ads-setup"
 import {
   collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
 } from "@/lib/collab-types"
@@ -94,6 +95,8 @@ export async function PATCH(
       completedReason,
       // "Edit deal": platforms + posts required by format (INS-036).
       deal,
+      // Ad codes with how long they're valid (INS-046).
+      adCodes,
       // Usage rights "For how long?" (INS-040).
       usageRightsPeriod,
       // No-deliverable case only.
@@ -328,6 +331,12 @@ export async function PATCH(
       if (!next) return NextResponse.json({ error: "Invalid campaignType" }, { status: 400 })
       productDetails.collab = next
       productDetails.campaignType = next.type
+    }
+    if (adCodes !== undefined) {
+      const parsed = parseAdCodes(adCodes, readAdCodes(productDetails))
+      if (!parsed) return NextResponse.json({ error: "Each ad code needs a code, a platform, how long it's valid and the date received." }, { status: 400 })
+      if (parsed.length) productDetails.adCodes = parsed
+      else delete productDetails.adCodes
     }
     if (note !== undefined) {
       productDetails.note = note

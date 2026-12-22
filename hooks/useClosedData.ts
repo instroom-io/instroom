@@ -7,6 +7,7 @@
 //   4. On failure: silent rollback via snapshot
 //   5. updatePaidCollab / updateCampaignType: same pattern
 
+import type { AdCode } from "@/lib/ads-setup"
 import { deliverablesForDeal, isUgcDeal, type Deal, type DealInput } from "@/lib/deal-posts"
 import type { Collab } from "@/lib/collab-types"
 import { postsProgress } from "@/lib/post-tracker/completion"
@@ -95,6 +96,8 @@ export interface ClosedInfluencer {
   productDetails: string | null
   /** Platforms + posts required by format (INS-036); null on older deals. */
   deal: Deal | null
+  /** Ad codes with expiry (INS-046). */
+  adCodes?: AdCode[]
   shippedAt: string | null
   deliveredAt: string | null
   trackingNumber: string | null
@@ -238,6 +241,8 @@ interface UseClosedDataReturn {
   updateDeal: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039) and "For how long?" (INS-040) for the whole deal. */
   updateUsageRights: (id: string, patch: UsageRightsPatch) => Promise<boolean>
+  /** Replace the ad codes (INS-046). */
+  updateAdCodes: (id: string, adCodes: AdCode[]) => Promise<boolean>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
   /**
@@ -941,6 +946,33 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     [brandId, cacheKey, setDataCached, beginWrite, endWrite]
   )
 
+  // ── Ad codes (INS-046), optimistic ───────────────────────────────────────
+  const updateAdCodes = useCallback(
+    async (id: string, adCodes: AdCode[]): Promise<boolean> => {
+      if (!brandId) return false
+      let previous: ClosedInfluencer | undefined
+      setDataCached((prev) => {
+        previous = prev.find((item) => item.id === id)
+        return prev.map((item) => (item.id === id ? { ...item, adCodes } : item))
+      })
+      const rollback = () => { if (previous) setDataCached((prev) => prev.map((item) => (item.id === id ? previous! : item))) }
+      try {
+        const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
+          method:  "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify({ adCodes }),
+        })
+        if (!res.ok) { rollback(); return false }
+        invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
+        return true
+      } catch {
+        rollback()
+        return false
+      }
+    },
+    [brandId, setDataCached]
+  )
+
   // ── Update Post URL (optimistic) ──────────────────────────────────────────
   // Evidence that a post exists — the Posted stage requires it for manual moves.
   const updatePostUrl = useCallback(
@@ -1292,6 +1324,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     updateCampaignType,
     updateDeal,
     updateUsageRights,
+    updateAdCodes,
     updatePostUrl,
     updateOrderDetails,
     updatePostDetails,

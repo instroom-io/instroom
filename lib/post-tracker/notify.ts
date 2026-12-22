@@ -64,6 +64,18 @@ export function notifyUsageRightsEnding(
   }))
 }
 
+export function notifyAdCodeExpiring(
+  brandId: string,
+  brandInfluencerId: string,
+  opts: { platform: string; expiresLabel: string; daysLeft: number }
+): Promise<void> {
+  const kind = opts.platform === "tiktok" ? "Spark Ads code" : "partnership ad code"
+  return notifyBrandTeam(brandId, brandInfluencerId, "ad_code_expiring", (name, brand) => ({
+    title: `${name}'s ${kind} expires ${opts.daysLeft === 0 ? "today" : `in ${opts.daysLeft} day${opts.daysLeft === 1 ? "" : "s"}`}`,
+    message: `${name}${brand}: the ${kind} expires ${opts.expiresLabel}. Ask the creator for a new code before the ad stops running.`,
+  }))
+}
+
 export function notifyContentApproved(
   brandId: string,
   brandInfluencerId: string,

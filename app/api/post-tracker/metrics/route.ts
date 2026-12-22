@@ -78,7 +78,8 @@ export async function POST(req: NextRequest) {
     const links = Array.from(
       new Set(
         [
-          ...deliverables.map((d, i) => deliverablePostUrl(d, i, row.post_url)),
+          // Ad-only posts (INS-046) aren't public: nothing to fetch.
+          ...deliverables.filter((d) => !d.adOnly).map((d) => deliverablePostUrl(d, deliverables.indexOf(d), row.post_url)),
           (row.post_url ?? "").trim(),
         ].filter((u) => u && parsePostUrl(u))
       )
@@ -137,7 +138,7 @@ export async function POST(req: NextRequest) {
     const deliverableMetrics: { index: number; likes: number | null; comments: number | null; views: number | null }[] = []
     if (deliverables.length && byLink.size) {
       const nextDeliverables = deliverables.map((d, i) => {
-        const m = byLink.get(deliverablePostUrl(d, i, row.post_url))
+        const m = d.adOnly ? undefined : byLink.get(deliverablePostUrl(d, i, row.post_url))
         if (!m) return d
         deliverableMetrics.push({ index: i, ...m })
         return {

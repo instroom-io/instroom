@@ -35,6 +35,8 @@ import {
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
 import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
+import { ADS_ONLY_NOTE, ADS_ONLY_TIP, TRYBE_NOTE, adCodeState, adsNeedCode, adsSummary, type AdCode } from "@/lib/ads-setup"
+import { AdCodesPanel } from "@/components/collab/ad-codes-panel"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
@@ -756,6 +758,22 @@ function rightsTimelineOf(inf: ClosedInfluencer) {
 }
 
 /** Card: only when it needs action — ending within 7 days, or ended. */
+// ─── Ads (INS-046) ────────────────────────────────────────────────────────────
+// Card badge for an ad code that expires within 7 days or has expired, and
+// "Ads only, while permission lasts" when usage rights are No.
+function AdCodeBadge({ inf }: { inf: ClosedInfluencer }) {
+  const states = (inf.adCodes ?? []).map((c) => adCodeState(c))
+  if (states.some((st) => st.kind === "expired")) {
+    return <span title="An ad code has expired. Ask the creator for a new one before running the ad." className="text-[10px] text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 inline-block font-semibold">Ad code expired</span>
+  }
+  const ending = states.filter((st): st is Extract<typeof st, { kind: "ending" }> => st.kind === "ending")
+  if (!ending.length) return null
+  const d = Math.min(...ending.map((st) => st.daysLeft))
+  return <span title="An ad code expires soon." className="text-[10px] text-[#7a5300] bg-[#F4B740]/20 border border-[#F4B740] rounded-full px-2 py-0.5 inline-block font-semibold">Ad code ends {d === 0 ? "today" : `in ${d}d`}</span>
+}
+
+const adsOnlyWhilePermission = (inf: ClosedInfluencer) => Boolean(inf.collab?.ads) && inf.usageRights === "not_granted"
+
 function UsageRightsBadge({ inf }: { inf: ClosedInfluencer }) {
   const t = rightsTimelineOf(inf)
   if (!t || (t.kind !== "ending" && t.kind !== "ended")) return null
@@ -1003,6 +1021,10 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
           )}
           {isExit && <NoPostBadge inf={inf} />}
           <UsageRightsBadge inf={inf} />
+          <AdCodeBadge inf={inf} />
+          {adsOnlyWhilePermission(inf) && (
+            <span title={ADS_ONLY_TIP} className="text-[10px] text-gray-700 bg-gray-100 border border-gray-300 rounded-full px-2 py-0.5 inline-block font-semibold">{ADS_ONLY_NOTE}</span>
+          )}
           {isIssue && (
             <span className="text-[10px] text-purple-600 bg-purple-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
               <IconAlertTriangle size={10}/> Needs attention
@@ -1154,7 +1176,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onAdCodesChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -1172,6 +1194,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   onDealChange: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039). */
   onUsageRightsChange: (id: string, patch: UsageRightsPatch) => Promise<boolean>
+  onAdCodesChange: (id: string, adCodes: AdCode[]) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
   onRefreshMetrics: (id: string) => Promise<PostMetricsResult>
@@ -1779,6 +1802,18 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
             </div>
             )}
             {rightsTimeline && <UsageRightsNotice t={rightsTimeline} />}
+            {inf.collab?.ads && (
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11, color: "#4b5563" }}>
+                <AdCodeBadge inf={inf} />
+                {adsOnlyWhilePermission(inf) && (
+                  <span title={ADS_ONLY_TIP} style={{ fontWeight: 600, color: "#7a5300", background: "#FEF6E4", border: "1px solid #F4B740", borderRadius: 8, padding: "2px 8px" }}>
+                    {ADS_ONLY_NOTE}: usage rights are No, nothing is saved to Drive.
+                  </span>
+                )}
+                {adsSummary(inf.collab.ads) && <span>Ads: {adsSummary(inf.collab.ads)}</span>}
+                {Object.values(inf.collab.ads).includes("trybe") && <span title={TRYBE_NOTE}>· Trybe: nothing owed in Instroom</span>}
+              </div>
+            )}
           </>}
         />
 
@@ -2030,6 +2065,15 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
 
               {canTrackPost(inf) && (
                 <>
+              {inf.collab?.ads && adsNeedCode(inf.collab.ads) && (
+                <AdCodesPanel
+                  key={JSON.stringify(inf.adCodes ?? [])}
+                  ads={inf.collab.ads}
+                  codes={inf.adCodes ?? []}
+                  canEdit={canApproveInfluencers}
+                  onSave={(next) => onAdCodesChange(inf.id, next)}
+                />
+              )}
               {/* Posts owed, set on the deal (INS-036). The count changes only
                   through Edit deal; each slot below takes one post link. */}
               <div className="pfg">
@@ -2051,7 +2095,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                   const isWebLink = /^https?:\/\//i.test(link)
                   const open = isDeliverableOpen(d.id)
                   const summary = link
-                    ? ["✓ Posted",
+                    ? [d.adOnly ? "✓ Posted (ad-only)" : "✓ Posted",
                         d.postDate ? new Date(d.postDate.slice(0, 10)).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : null,
                         d.views != null ? `${d.views.toLocaleString()} views` : null,
                       ].filter(Boolean).join(" · ")
@@ -2096,6 +2140,13 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                           </a>
                         )}
                       </div>
+                      {inf.collab?.ads && (
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: "#4b5563", marginTop: 6, cursor: "pointer" }}
+                          title="Ad-only (dark) post: not on the creator's profile, so likes and views aren't fetched. It still counts as posted.">
+                          <input type="checkbox" checked={Boolean(d.adOnly)} onChange={e => updateDeliverable(i, { adOnly: e.target.checked || undefined })} className="accent-green-600" />
+                          Ad-only post (not public): counts as posted, enter numbers by hand
+                        </label>
+                      )}
                       <UgcFields
                         driveLink={d.driveLink ?? ""} onDriveLink={v => updateDeliverable(i, { driveLink: v })}
                         rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
@@ -2327,7 +2378,7 @@ function PostTrackerContent() {
   // feature for free-tier users. A cached answer resolves on mount instead.
   const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
 
-  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
+  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, updateAdCodes, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
 
   // Same approach and constant as the Pipeline board (kanban/kanban-board.tsx)
   // — see there for why it's measured rather than a flat vh, and why this
@@ -2795,6 +2846,19 @@ function PostTrackerContent() {
     return ok
   }, [updateUsageRights, canApprove])
 
+  const handleAdCodesChange = useCallback(async (id: string, adCodes: AdCode[]): Promise<boolean> => {
+    if (!canApprove) {
+      showToast("Only Owners and Managers can change ad codes")
+      return false
+    }
+    const ok = await updateAdCodes(id, adCodes)
+    if (ok) {
+      setSelectedInf(p => (p?.id === id ? { ...p, adCodes } : p))
+      showToast("Ad codes saved")
+    } else showToast("Failed to save ad codes", "error")
+    return ok
+  }, [updateAdCodes, canApprove])
+
   const handleDealChange = useCallback(async (id: string, deal: DealInput): Promise<boolean> => {
     if (!canApprove) {
       showToast("Only Owners and Managers can edit the deal")
@@ -2954,7 +3018,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onDealChange={handleDealChange}
+          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onAdCodesChange={handleAdCodesChange} onDealChange={handleDealChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}

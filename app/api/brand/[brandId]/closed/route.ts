@@ -1,6 +1,7 @@
 // app/api/brand/[brandId]/closed/route.ts
 // FIXED: removed NOT clause that conflicted with OR and blocked for_order_creation records
 
+import { readAdCodes } from "@/lib/ads-setup"
 import { collabOf } from "@/lib/collab-types"
 import { readDeal } from "@/lib/deal-posts"
 import { NextRequest, NextResponse } from "next/server"
@@ -294,6 +295,7 @@ export async function GET(
         collab:          collabOf(productDetails),
         productDetails:  row.product_details,
         deal:            readDeal(productDetails),
+        adCodes:         readAdCodes(productDetails),
 
         shippedAt:       row.shipped_at?.toISOString()   || null,
         deliveredAt:     row.delivered_at?.toISOString() || null,
