@@ -13,6 +13,8 @@
 //
 // Client-safe: no server imports.
 
+/** Days after delivery before a missing post counts as No post (cron + per-platform flag). */
+export const NO_POST_AFTER_DAYS = 10
 export const NO_POST_LOST_DAYS = 90
 export const NO_POST_LOST_ACTION = "posttracker.no_post_lost"
 

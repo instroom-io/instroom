@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/currencies"
 /**
  * The single source of truth for which Pipeline stage moves are allowed.
  *
@@ -272,11 +273,11 @@ export function resolveCommission({ partnerCommissionPaid, productDetails, goaff
 }
 
 /** "$100", "$100 + 10%", "10%" or "—". */
-export function formatDealRate(agreedRate?: number | string | null, commissionRate?: number | string | null): string {
+export function formatDealRate(agreedRate?: number | string | null, commissionRate?: number | string | null, currency?: string | null): string {
   const fee = Number(agreedRate ?? 0)
   const pct = commissionRate == null || commissionRate === "" ? NaN : Number(commissionRate)
   const parts: string[] = []
-  if (Number.isFinite(fee) && fee > 0) parts.push("$" + fee.toLocaleString())
+  if (Number.isFinite(fee) && fee > 0) parts.push(formatMoney(fee, currency))
   if (Number.isFinite(pct) && pct > 0) parts.push(`${pct}%`)
   return parts.length ? parts.join(" + ") : "—"
 }

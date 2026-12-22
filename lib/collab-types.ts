@@ -205,3 +205,14 @@ export function usageRightsTimelineText(t: UsageRightsTimeline): string {
     case "active": return `Usage rights end ${fmtDay(t.end)}.`
   }
 }
+
+/** Confirmation before switching usage rights from Yes to No (INS-041). */
+export const REMOVE_RIGHTS_TITLE = "Remove usage rights?"
+export function removeRightsMessage(who: string, scope: "deal" | "post" = "deal"): string {
+  return (
+    `${who} will no longer give usage rights${scope === "post" ? " for this post" : ""}. ` +
+    "The files Instroom saved to your Google Drive for " + (scope === "post" ? "this post" : "this creator") +
+    " move to the Drive trash (you can restore them there for 30 days). " +
+    "Your team is alerted to stop any ads or reposts using this content."
+  )
+}

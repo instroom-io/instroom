@@ -19,6 +19,7 @@
 //      client as soon as the update completes. Its two independent lookups
 //      (influencer, brand) run in parallel via Promise.all.
 
+import { isCurrencyCode } from "@/lib/currencies"
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
@@ -77,6 +78,8 @@ export async function PATCH(
       deal?: unknown
       /** Flat fee (agreed rate), paid types. */
       agreedRate?: unknown
+      /** ISO code of the flat fee (INS-044). */
+      currency?: unknown
       /** Commission rate (%), commission types. */
       commissionRate?: unknown
       /** Or a fixed commission per sale (INS-045). */
@@ -315,6 +318,7 @@ export async function PATCH(
         approval_status: fields.approval_status,
         ...(productDetailsJson !== undefined ? { product_details: productDetailsJson } : {}),
         ...(handoffAgreedRate !== undefined ? { agreed_rate: handoffAgreedRate } : {}),
+        ...(handoffCurrency !== undefined ? { currency: handoffCurrency } : {}),
         ...(postTrackerReset ?? {}),
         // Only write approval_notes for NI moves — don't overwrite on others.
         //

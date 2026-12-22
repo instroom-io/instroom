@@ -108,6 +108,8 @@ type MoveExtra = {
   usageRights?: UsageRightsAnswer
   usageRightsPeriod?: UsageRightsPeriod
   agreedRate?: number
+  /** Currency of the flat fee (INS-044). */
+  currency?: string
   commissionRate?: number
   /** A fixed commission per sale instead of a % (INS-045). */
   commissionFixed?: number
@@ -499,7 +501,10 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
 
   // Flat fee: required for paid types; not asked on bulk moves.
   const [flatFee, setFlatFee] = useState(influencer.agreedRate ? String(influencer.agreedRate) : "")
-  const [feeTouched, setFeeTouched] = useState(false)
+  // Currency (INS-044): the creator's saved one, else the workspace currency.
+  const workspaceCurrency = useWorkspaceCurrency()
+  const [pickedCurrency, setPickedCurrency] = useState<string | null>(isCurrencyCode(influencer.currency) ? influencer.currency : null)
+  const feeCurrency = pickedCurrency ?? workspaceCurrency ?? "USD"
   const needsFee = !bulkCount && addons.paid
   const parsedFee = Number(flatFee.replace(/[$,\s]/g, ""))
   const feeValid = flatFee.trim() !== "" && Number.isFinite(parsedFee) && parsedFee > 0
@@ -608,7 +613,7 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
         {/* Platforms and posts required by format — Post Tracker counts the
             creator's progress against these (lib/deal-posts). */}
         {selectedType && (
-          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} />
+          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} profilePlatform={bulkCount ? null : dealPlatformFor(influencer.platform)} />
         )}
 
         {selectedType && selectedType !== "seeding" && (
@@ -693,19 +698,21 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
               {needsFee && (
                 <div>
                   <p className="text-[11px] font-semibold text-gray-600 mb-1.5">Flat fee (agreed rate)</p>
-                  <div className={`flex items-center gap-2 h-9 px-3 bg-white border rounded-lg ${feeTouched && !feeValid ? "border-red-300" : "border-gray-200 focus-within:border-green-500"}`}>
-                    <span className="text-xs font-semibold text-gray-400">$</span>
-                    <input
-                      value={flatFee}
-                      inputMode="decimal"
-                      placeholder="e.g. 500"
-                      onChange={(e) => setFlatFee(e.target.value)}
-                      onBlur={() => setFeeTouched(true)}
-                      className="flex-1 min-w-0 text-xs text-gray-700 bg-transparent focus:outline-none"
-                    />
+                  <div className="flex items-center gap-1.5">
+                    <CurrencyPicker value={feeCurrency} onChange={setPickedCurrency} />
+                    <div className={`flex-1 flex items-center gap-2 h-9 px-3 bg-white border rounded-lg ${!feeValid ? "border-[#F4B740] ring-1 ring-[#F4B740]/40" : "border-gray-200 focus-within:border-green-500"}`}>
+                      <input
+                        value={flatFee}
+                        inputMode="decimal"
+                        placeholder="e.g. 500"
+                        aria-invalid={!feeValid}
+                        onChange={(e) => setFlatFee(e.target.value)}
+                        className="flex-1 min-w-0 text-xs text-gray-700 bg-transparent focus:outline-none"
+                      />
+                    </div>
                   </div>
-                  <p className={`text-[11px] mt-1.5 ${feeTouched && !feeValid ? "text-red-500" : "text-gray-400"}`}>
-                    {feeTouched && !feeValid ? "Enter the flat fee agreed with the influencer." : "Required. Used for spend and ROAS."}
+                  <p className={`text-[11px] mt-1.5 ${!feeValid ? "text-[#7a5300] font-medium" : "text-gray-400"}`}>
+                    {!feeValid ? "Enter the fee to continue" : "Required. Used for spend and ROAS."}
                   </p>
                 </div>
               )}
@@ -860,7 +867,7 @@ function PipelineCardBase({ influencer, onOpenSidebar, onStatusChange, canApprov
           // Title shows the add-ons too, e.g. "Gifting · Paid".
           const collab = collabType && { ...collabType, title: collabLabel(influencer.collab ?? { type: collabType.id, paid: false, affiliate: null }) }
 
-          const deal = collab ? formatDealRate(influencer.agreedRate, influencer.commissionRate) : "—"
+          const deal = collab ? formatDealRate(influencer.agreedRate, influencer.commissionRate, influencer.currency) : "—"
           if (!inPostTracker && !collab) return null
 
           const chip = "inline-flex items-center gap-1 h-5 px-2 text-[10px] font-medium rounded-full border [&_svg]:w-2.5 [&_svg]:h-2.5 [&_svg]:flex-shrink-0"
@@ -1161,7 +1168,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
       const m = byId.get(item.id)
       if (!m) return item
       const moved = withCollab(applyStatusChange(item, m.newStatus, m.extra?.niReason, m.extra?.collaborationType, m.extra?.declineNotes), m.extra?.collaborationType, m.extra?.addons)
-      return m.extra?.agreedRate !== undefined ? { ...moved, agreedRate: m.extra.agreedRate } : moved
+      return m.extra?.agreedRate !== undefined ? { ...moved, agreedRate: m.extra.agreedRate, ...(m.extra.currency ? { currency: m.extra.currency } : {}) } : moved
     })
   }, [serverData, pendingGroups])
 
