@@ -7,7 +7,7 @@
 //   4. On failure: silent rollback via snapshot
 //   5. updatePaidCollab / updateCampaignType: same pattern
 
-import { primaryMethod, type AffiliateSetup } from "@/lib/affiliate-setup"
+import type { AdCode } from "@/lib/ads-setup"
 import { deliverablesForDeal, isUgcDeal, type Deal, type DealInput } from "@/lib/deal-posts"
 import type { Collab } from "@/lib/collab-types"
 import { postsProgress } from "@/lib/post-tracker/completion"
@@ -103,6 +103,8 @@ export interface ClosedInfluencer {
   productDetails: string | null
   /** Platforms + posts required by format (INS-036); null on older deals. */
   deal: Deal | null
+  /** Ad codes with expiry (INS-046). */
+  adCodes?: AdCode[]
   shippedAt: string | null
   deliveredAt: string | null
   trackingNumber: string | null
@@ -246,10 +248,8 @@ interface UseClosedDataReturn {
   updateDeal: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039) and "For how long?" (INS-040) for the whole deal. */
   updateUsageRights: (id: string, patch: UsageRightsPatch) => Promise<boolean>
-  /** Tick Affiliate after the deal (INS-045). */
-  addAffiliate: (id: string, input: AddAffiliateInput) => Promise<{ ok: boolean; error?: string }>
-  /** Tick Paid after the deal, with its fee (INS-044). */
-  addPaid: (id: string, agreedRate: number, currency: string) => Promise<{ ok: boolean; error?: string }>
+  /** Replace the ad codes (INS-046). */
+  updateAdCodes: (id: string, adCodes: AdCode[]) => Promise<boolean>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
   /**
@@ -953,63 +953,28 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     [brandId, cacheKey, setDataCached, beginWrite, endWrite]
   )
 
-  // ── Add Paid later (INS-044) ──────────────────────────────────────────────
-  // Not optimistic: the server checks the type and logs History, and the
-  // Payment tab only appears once it has said yes.
-  const addPaid = useCallback(
-    async (id: string, agreedRate: number, currency: string): Promise<{ ok: boolean; error?: string }> => {
-      if (!brandId) return { ok: false }
+  // ── Ad codes (INS-046), optimistic ───────────────────────────────────────
+  const updateAdCodes = useCallback(
+    async (id: string, adCodes: AdCode[]): Promise<boolean> => {
+      if (!brandId) return false
+      let previous: ClosedInfluencer | undefined
+      setDataCached((prev) => {
+        previous = prev.find((item) => item.id === id)
+        return prev.map((item) => (item.id === id ? { ...item, adCodes } : item))
+      })
+      const rollback = () => { if (previous) setDataCached((prev) => prev.map((item) => (item.id === id ? previous! : item))) }
       try {
         const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
           method:  "PATCH",
           headers: { "Content-Type": "application/json" },
-          body:    JSON.stringify({ addPaid: { agreedRate, currency } }),
+          body:    JSON.stringify({ adCodes }),
         })
-        if (!res.ok) {
-          const body = await res.json().catch(() => null)
-          return { ok: false, error: typeof body?.error === "string" ? body.error : undefined }
-        }
-        setDataCached((prev) => prev.map((item) =>
-          item.id === id && item.collab
-            ? { ...item, collab: { ...item.collab, paid: true }, agreedRate, currency }
-            : item))
+        if (!res.ok) { rollback(); return false }
         invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
-        return { ok: true }
+        return true
       } catch {
-        return { ok: false }
-      }
-    },
-    [brandId, setDataCached]
-  )
-
-  // ── Add Affiliate later (INS-045) ─────────────────────────────────────────
-  // Not optimistic: the server checks the type and logs History.
-  const addAffiliate = useCallback(
-    async (id: string, input: AddAffiliateInput): Promise<{ ok: boolean; error?: string }> => {
-      if (!brandId) return { ok: false }
-      try {
-        const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
-          method:  "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body:    JSON.stringify({ addAffiliate: input }),
-        })
-        if (!res.ok) {
-          const body = await res.json().catch(() => null)
-          return { ok: false, error: typeof body?.error === "string" ? body.error : undefined }
-        }
-        setDataCached((prev) => prev.map((item) =>
-          item.id === id && item.collab
-            ? {
-                ...item,
-                collab: { ...item.collab, affiliate: primaryMethod(input.affiliateSetup), affiliateSetup: input.affiliateSetup },
-                ...(input.commissionFixed != null ? { commissionFixed: input.commissionFixed } : {}),
-                ...(input.commissionRate != null ? { commissionRate: input.commissionRate, commissionFixed: null } : {}),
-              }
-            : item))
-        invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
-        return { ok: true }
-      } catch {
-        return { ok: false }
+        rollback()
+        return false
       }
     },
     [brandId, setDataCached]
@@ -1366,8 +1331,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     updateCampaignType,
     updateDeal,
     updateUsageRights,
-    addAffiliate,
-    addPaid,
+    updateAdCodes,
     updatePostUrl,
     updateOrderDetails,
     updatePostDetails,

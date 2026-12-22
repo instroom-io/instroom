@@ -62,8 +62,8 @@ export async function sendNotification({
     refund_denied:    true,
     // Usage rights ending (INS-040): no preference column yet, always on.
     usage_rights_ending: true,
-    // Usage rights removed (INS-041): the team must stop ads, so always on.
-    usage_rights_removed: true,
+    // Ad code expiring (INS-046): no preference column yet, always on.
+    ad_code_expiring: true,
   }
 
   // Only these types have a NotificationPreference column (influencer_reply,

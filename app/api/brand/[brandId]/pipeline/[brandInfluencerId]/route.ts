@@ -66,7 +66,7 @@ export async function PATCH(
       declineNotes?: string
       collaborationType?: string
       /** Paid / Affiliate on top of the type (INS-038) — see lib/collab-types. */
-      addons?: { paid?: unknown; affiliate?: unknown }
+      addons?: { paid?: unknown; affiliate?: unknown; ads?: unknown }
       /** Usage rights answered on the hand-over (INS-039): "granted" / "not_granted". */
       usageRights?: unknown
       /** "For how long?" (INS-040), only with usage rights = Yes. */
@@ -121,7 +121,7 @@ export async function PATCH(
     let collab: Collab | undefined
     if (collaborationType !== undefined) {
       const parsed = isCollabType(collaborationType)
-        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate, affiliateSetup: (addons as { affiliateSetup?: unknown } | undefined)?.affiliateSetup })
+        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate, ads: addons?.ads })
         : LEGACY_COLLAB[collaborationType]
       if (!parsed) return NextResponse.json({ error: "Invalid collaborationType" }, { status: 400 })
       collab = parsed
