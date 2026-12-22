@@ -22,6 +22,7 @@ export type AffiliateMethod = "link" | "code" | "tiktok-shop"
 export interface Collab {
   type: CollabType
   paid: boolean
+  /** Null = no Affiliate. With a setup, the method that stands for it (older readers). */
   affiliate: AffiliateMethod | null
   /** Ads add-on (INS-046): how each platform runs the ad, see lib/ads-setup. */
   ads?: AdsSetup
@@ -202,4 +203,15 @@ export function usageRightsTimelineText(t: UsageRightsTimeline): string {
     case "ending": return `Usage rights end ${fmtDay(t.end)} (${t.daysLeft === 0 ? "today" : `in ${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"}`}).`
     case "active": return `Usage rights end ${fmtDay(t.end)}.`
   }
+}
+
+/** Confirmation before switching usage rights from Yes to No (INS-041). */
+export const REMOVE_RIGHTS_TITLE = "Remove usage rights?"
+export function removeRightsMessage(who: string, scope: "deal" | "post" = "deal"): string {
+  return (
+    `${who} will no longer give usage rights${scope === "post" ? " for this post" : ""}. ` +
+    "The files Instroom saved to your Google Drive for " + (scope === "post" ? "this post" : "this creator") +
+    " move to the Drive trash (you can restore them there for 30 days). " +
+    "Your team is alerted to stop any ads or reposts using this content."
+  )
 }

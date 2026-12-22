@@ -171,6 +171,8 @@ export async function GET(
         created_at: true,
         campaign: { select: { name: true } },
         partner: { select: { default_commission: true } },
+        // "Affiliate link missing" on the card (INS-045).
+        attribution: { select: { affiliate_link: true, coupon: true } },
         influencer: {
           select: {
             full_name: true,
@@ -285,6 +287,9 @@ export async function GET(
 
         agreedRate:      row.agreed_rate ? Number(row.agreed_rate) : null,
         commissionRate:  resolveCommissionRate({ partnerDefault: row.partner?.default_commission, productDetails: row.product_details }),
+        commissionFixed: fixedCommissionOf(row.product_details),
+        affiliateLink:   row.attribution?.affiliate_link ?? null,
+        coupon:          row.attribution?.coupon ?? null,
         currency:        row.currency,
         deliverables:    row.deliverables,
         deadline:        row.deadline?.toISOString()     || null,

@@ -19,6 +19,7 @@
 //      client as soon as the update completes. Its two independent lookups
 //      (influencer, brand) run in parallel via Promise.all.
 
+import { isCurrencyCode } from "@/lib/currencies"
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
@@ -58,7 +59,7 @@ export async function PATCH(
     const { brandId, brandInfluencerId } = await params
 
     const body = await req.json()
-    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, usageRightsPeriod: rawPeriod, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
+    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, usageRightsPeriod: rawPeriod, notes, campaignDeliverables, deal: rawDeal, agreedRate, currency: rawCurrency, commissionRate, commissionFixed } = body as {
       pipelineStatus?: string
       niReason?: string
       /** Free-text explanation, sent only with an "Others" decline. */
@@ -77,8 +78,12 @@ export async function PATCH(
       deal?: unknown
       /** Flat fee (agreed rate), paid types. */
       agreedRate?: unknown
+      /** ISO code of the flat fee (INS-044). */
+      currency?: unknown
       /** Commission rate (%), commission types. */
       commissionRate?: unknown
+      /** Or a fixed commission per sale (INS-045). */
+      commissionFixed?: unknown
     }
 
     // Hand-over only.
@@ -86,6 +91,16 @@ export async function PATCH(
       agreedRate !== undefined && collaborationType !== undefined ? Number(agreedRate) : undefined
     if (handoffAgreedRate !== undefined && (!Number.isFinite(handoffAgreedRate) || handoffAgreedRate <= 0)) {
       return NextResponse.json({ error: "Flat fee must be a positive amount" }, { status: 400 })
+    }
+    const handoffCurrency =
+      handoffAgreedRate !== undefined && rawCurrency !== undefined ? String(rawCurrency).toUpperCase() : undefined
+    if (handoffCurrency !== undefined && !isCurrencyCode(handoffCurrency)) {
+      return NextResponse.json({ error: "Invalid currency" }, { status: 400 })
+    }
+    const handoffFixed =
+      commissionFixed !== undefined && collaborationType !== undefined ? Number(commissionFixed) : undefined
+    if (handoffFixed !== undefined && (!Number.isFinite(handoffFixed) || handoffFixed <= 0)) {
+      return NextResponse.json({ error: "Commission amount must be above 0" }, { status: 400 })
     }
     const handoffCommission =
       commissionRate !== undefined && collaborationType !== undefined ? Number(commissionRate) : undefined
@@ -265,6 +280,9 @@ export async function PATCH(
       }
       // Partners: saved on the partner record below.
       if (handoffCommission !== undefined && !before?.partner) details.commissionRate = handoffCommission
+      // A fixed amount per sale replaces the % (INS-045); a % clears it.
+      if (handoffFixed !== undefined) { details.commission = { type: "fixed", amount: handoffFixed }; delete details.commissionRate }
+      else if (handoffCommission !== undefined) delete details.commission
       productDetailsJson = JSON.stringify(details)
     }
 
@@ -305,6 +323,7 @@ export async function PATCH(
         approval_status: fields.approval_status,
         ...(productDetailsJson !== undefined ? { product_details: productDetailsJson } : {}),
         ...(handoffAgreedRate !== undefined ? { agreed_rate: handoffAgreedRate } : {}),
+        ...(handoffCurrency !== undefined ? { currency: handoffCurrency } : {}),
         ...(postTrackerReset ?? {}),
         // Only write approval_notes for NI moves — don't overwrite on others.
         //
