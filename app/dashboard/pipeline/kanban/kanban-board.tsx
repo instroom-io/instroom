@@ -45,6 +45,10 @@ import InfluencerProfileSidebar, {
   type Campaign,
 } from "@/components/InfluencerProfileSidebar"
 
+import { CurrencyPicker, useWorkspaceCurrency } from "@/components/currency/currency-picker"
+import { isCurrencyCode } from "@/lib/currencies"
+import { AffiliateSetupEditor, CommissionInput, parseCommission, setupForPlatforms } from "@/components/collab/affiliate-setup-editor"
+import { primaryMethod, setupFromMethod, type AffiliateSetup, type CommissionType } from "@/lib/affiliate-setup"
 import { AdsSetupEditor, adsForPlatforms } from "@/components/collab/ads-setup-editor"
 import type { AdsSetup } from "@/lib/ads-setup"
 import { usePipelineData, applyStatusChange, withCollab, type PipelineInfluencer } from "@/hooks/usePipelineData"
@@ -494,13 +498,15 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
   // "For how long?" (INS-040), only with Yes. Default: not discussed yet.
   const [period, setPeriod] = useState<UsageRightsPeriod>("")
   const usageRightsPeriod = usageRights === "granted" ? period : undefined
+  const effSetup = setupForPlatforms(affSetup, deal.platforms)
   // Ads (INS-046): how each platform runs the ad. TikTok is always Spark.
   const [adsOn, setAdsOn] = useState(() => !bulkCount && Boolean(influencer.collab?.ads))
   const [adsSetup, setAdsSetup] = useState<AdsSetup>(() => influencer.collab?.ads ?? {})
   const effAds = adsForPlatforms(adsSetup, deal.platforms)
   const adsMissing = adsOn && (["instagram", "facebook"] as const).some((p) => deal.platforms.includes(p) && !effAds[p])
+    
   const addons: CollabAddons = showAddons
-    ? { paid, affiliate, ...(adsOn ? { ads: effAds } : {}) }
+    ? { paid, affiliate: affiliateOn ? primaryMethod(effSetup) : null, ...(affiliateOn ? { affiliateSetup: effSetup } : {}), ...(adsOn ? { ads: effAds } : {}) }
     : { paid: false, affiliate: null }
 
   // Flat fee: required for paid types; not asked on bulk moves.
@@ -527,7 +533,7 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
       ?? (rightsMissing ? "Answer usage rights (Yes or No) to continue"
       : needsFee && !feeValid ? "Enter the fee amount to continue"
       : adsMissing ? "Choose how Instagram / Facebook run the ad (code or Trybe) to continue"
-      : needsCommission && !commissionValid ? "Enter a commission between 0 and 100% to continue"
+      : needsCommission && !commissionValid ? (commissionType === "fixed" ? "Enter a commission amount above 0 to continue" : "Enter a commission between 0 and 100% to continue")
       : null)
 
   return (

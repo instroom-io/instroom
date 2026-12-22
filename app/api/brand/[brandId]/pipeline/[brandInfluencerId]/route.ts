@@ -121,7 +121,7 @@ export async function PATCH(
     let collab: Collab | undefined
     if (collaborationType !== undefined) {
       const parsed = isCollabType(collaborationType)
-        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate, ads: addons?.ads })
+        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate, affiliateSetup: (addons as { affiliateSetup?: unknown } | undefined)?.affiliateSetup, ads: addons?.ads })
         : LEGACY_COLLAB[collaborationType]
       if (!parsed) return NextResponse.json({ error: "Invalid collaborationType" }, { status: 400 })
       collab = parsed

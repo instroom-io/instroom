@@ -14,6 +14,7 @@
 //
 // Client-safe: no server imports.
 
+import { parseAffiliateSetup, primaryMethod, type AffiliateSetup } from "@/lib/affiliate-setup"
 import { parseAdsSetup, type AdsSetup } from "@/lib/ads-setup"
 
 export type CollabType = "seeding" | "gifting" | "ugc"
@@ -24,12 +25,14 @@ export interface Collab {
   paid: boolean
   /** Null = no Affiliate. With a setup, the method that stands for it (older readers). */
   affiliate: AffiliateMethod | null
+  /** Methods per platform (INS-045), see lib/affiliate-setup. */
+  affiliateSetup?: AffiliateSetup
   /** Ads add-on (INS-046): how each platform runs the ad, see lib/ads-setup. */
   ads?: AdsSetup
 }
 
 /** What the Deal Agreed pop-up sends next to the type. */
-export type CollabAddons = Pick<Collab, "paid" | "affiliate" | "ads">
+export type CollabAddons = Pick<Collab, "paid" | "affiliate" | "affiliateSetup" | "ads">
 
 export const COLLAB_TYPE_IDS: CollabType[] = ["seeding", "gifting", "ugc"]
 
@@ -73,13 +76,17 @@ const isAffiliateMethod = (v: unknown): v is AffiliateMethod => AFFILIATE_METHOD
 /** Validates a collab sent by a client (or stored). Seeding never has add-ons. */
 export function parseCollab(raw: unknown): Collab | null {
   if (!raw || typeof raw !== "object") return null
-  const r = raw as { type?: unknown; paid?: unknown; affiliate?: unknown; ads?: unknown }
+  const r = raw as { type?: unknown; paid?: unknown; affiliate?: unknown; affiliateSetup?: unknown; ads?: unknown }
   if (!isCollabType(r.type)) return null
   if (r.type === "seeding") return { type: "seeding", paid: false, affiliate: null }
+  const affiliate = isAffiliateMethod(r.affiliate) ? r.affiliate : null
+  const setup = affiliate ? parseAffiliateSetup(r.affiliateSetup) : undefined
   // Any object (even {}: Ads on YouTube only) means Ads is ticked.
   const ads = r.ads === true || (r.ads !== null && typeof r.ads === "object") ? parseAdsSetup(r.ads) ?? {} : undefined
   return {
-    type: r.type, paid: r.paid === true, affiliate: isAffiliateMethod(r.affiliate) ? r.affiliate : null,
+    type: r.type, paid: r.paid === true,
+    affiliate: setup ? primaryMethod(setup) : affiliate,
+    ...(setup ? { affiliateSetup: setup } : {}),
     ...(ads ? { ads } : {}),
   }
 }
