@@ -127,6 +127,8 @@ interface UsePipelineDataReturn {
     currency?: string
     /** Commission rate (%) entered on the hand-over. */
     commissionRate?: number
+    /** Or a fixed commission per sale (INS-045). */
+    commissionFixed?: number
     /**
      * Skip marking the OTHER views stale after this row succeeds.
      *
@@ -636,6 +638,8 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         currency?: string
         /** Commission rate (%) entered on the hand-over. */
         commissionRate?: number
+        /** Or a fixed commission per sale (INS-045). */
+        commissionFixed?: number
         /**
          * Skip marking the OTHER views stale after this row succeeds.
          *
@@ -782,6 +786,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
             ...(extra?.currency ? { currency: extra.currency } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
+            ...(extra?.commissionFixed !== undefined ? { commissionFixed: extra.commissionFixed } : {}),
           }),
         })
 

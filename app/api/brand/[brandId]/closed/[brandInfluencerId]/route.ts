@@ -1,6 +1,6 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
-import { formatMoney, isCurrencyCode } from "@/lib/currencies"
+import { affiliateSetupSummary, parseAffiliateSetup, primaryMethod } from "@/lib/affiliate-setup"
 import {
   collabLabel, collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
 } from "@/lib/collab-types"
@@ -96,8 +96,8 @@ export async function PATCH(
       completedReason,
       // "Edit deal": platforms + posts required by format (INS-036).
       deal,
-      // Tick Paid later, e.g. the brand pays for usage rights (INS-044).
-      addPaid,
+      // Tick Affiliate later, any stage (INS-045).
+      addAffiliate,
       // Usage rights "For how long?" (INS-040).
       usageRightsPeriod,
       // No-deliverable case only.
@@ -333,23 +333,31 @@ export async function PATCH(
       productDetails.collab = next
       productDetails.campaignType = next.type
     }
-    // Paid ticked after the deal (INS-044): needs the fee and its currency.
-    let addonChange: { from: string; to: string } | null = null
-    let paidFee: { agreed_rate: number; currency: string } | null = null
-    if (addPaid !== undefined) {
-      const fee = Number((addPaid as { agreedRate?: unknown })?.agreedRate)
-      const cur = String((addPaid as { currency?: unknown })?.currency ?? "").toUpperCase()
-      if (!Number.isFinite(fee) || fee <= 0) return NextResponse.json({ error: "Enter the fee to add Paid." }, { status: 400 })
-      if (!isCurrencyCode(cur)) return NextResponse.json({ error: "Invalid currency" }, { status: 400 })
+    // Affiliate ticked after the deal (INS-045): methods per platform and an
+    // optional commission (% or fixed per sale). Logged in History.
+    let affiliateChange: { from: string; to: string } | null = null
+    if (addAffiliate !== undefined) {
+      const a = (addAffiliate ?? {}) as { affiliateSetup?: unknown; commissionRate?: unknown; commissionFixed?: unknown }
       const current = collabOf(productDetails)
       if (!current || current.type === "seeding") {
-        return NextResponse.json({ error: "Paid can't be added to Seeding." }, { status: 400 })
+        return NextResponse.json({ error: "Affiliate can't be added to Seeding." }, { status: 400 })
       }
-      if (current.paid) return NextResponse.json({ error: "This deal is already Paid." }, { status: 409 })
-      const next = { ...current, paid: true }
+      if (current.affiliate) return NextResponse.json({ error: "This deal already has Affiliate." }, { status: 409 })
+      const setup = parseAffiliateSetup(a.affiliateSetup) ?? {}
+      const rate = a.commissionRate == null || a.commissionRate === "" ? null : Number(a.commissionRate)
+      const fixed = a.commissionFixed == null || a.commissionFixed === "" ? null : Number(a.commissionFixed)
+      if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100)) {
+        return NextResponse.json({ error: "Commission rate must be between 0 and 100" }, { status: 400 })
+      }
+      if (fixed !== null && (!Number.isFinite(fixed) || fixed <= 0)) {
+        return NextResponse.json({ error: "Commission amount must be above 0" }, { status: 400 })
+      }
+      const next = { ...current, affiliate: primaryMethod(setup), affiliateSetup: setup }
       productDetails.collab = next
-      paidFee = { agreed_rate: fee, currency: cur }
-      addonChange = { from: collabLabel(current), to: `${collabLabel(next)} (${formatMoney(fee, cur)})` }
+      if (fixed !== null) { productDetails.commission = { type: "fixed", amount: fixed }; delete productDetails.commissionRate }
+      else if (rate !== null) { productDetails.commissionRate = rate; delete productDetails.commission }
+      const summary = affiliateSetupSummary(setup)
+      affiliateChange = { from: collabLabel(current), to: collabLabel(next) + (summary ? " (" + summary + ")" : "") }
     }
     if (note !== undefined) {
       productDetails.note = note
@@ -685,10 +693,10 @@ export async function PATCH(
         entityType: "brand_influencer", entityId: brandInfluencerId, details: periodChange,
       }).catch(console.error)
     }
-    if (addonChange) {
+    if (affiliateChange) {
       logActivity({
-        brandId, userId: session.user.id, action: "influencer.addon_added",
-        entityType: "brand_influencer", entityId: brandInfluencerId, details: addonChange,
+        brandId, userId: session.user.id, action: "influencer.affiliate_added",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: affiliateChange,
       }).catch(console.error)
     }
     if (usageRightsChange) {
