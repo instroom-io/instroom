@@ -36,7 +36,7 @@ import {
 } from "@/lib/deal-posts"
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
-import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
+import { LATE_TOOLTIP, LOST_TOOLTIP, NO_POST_AFTER_DAYS, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
 import { CurrencyPicker, useWorkspaceCurrency } from "@/components/currency/currency-picker"
 import { formatMoney, isCurrencyCode } from "@/lib/currencies"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
