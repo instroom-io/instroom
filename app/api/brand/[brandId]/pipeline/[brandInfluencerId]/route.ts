@@ -58,7 +58,7 @@ export async function PATCH(
     const { brandId, brandInfluencerId } = await params
 
     const body = await req.json()
-    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, usageRightsPeriod: rawPeriod, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate } = body as {
+    const { pipelineStatus, niReason, declineNotes, collaborationType, addons, usageRights: rawUsageRights, usageRightsPeriod: rawPeriod, notes, campaignDeliverables, deal: rawDeal, agreedRate, commissionRate, commissionFixed } = body as {
       pipelineStatus?: string
       niReason?: string
       /** Free-text explanation, sent only with an "Others" decline. */
@@ -79,6 +79,8 @@ export async function PATCH(
       agreedRate?: unknown
       /** Commission rate (%), commission types. */
       commissionRate?: unknown
+      /** Or a fixed commission per sale (INS-045). */
+      commissionFixed?: unknown
     }
 
     // Hand-over only.
@@ -86,6 +88,11 @@ export async function PATCH(
       agreedRate !== undefined && collaborationType !== undefined ? Number(agreedRate) : undefined
     if (handoffAgreedRate !== undefined && (!Number.isFinite(handoffAgreedRate) || handoffAgreedRate <= 0)) {
       return NextResponse.json({ error: "Flat fee must be a positive amount" }, { status: 400 })
+    }
+    const handoffFixed =
+      commissionFixed !== undefined && collaborationType !== undefined ? Number(commissionFixed) : undefined
+    if (handoffFixed !== undefined && (!Number.isFinite(handoffFixed) || handoffFixed <= 0)) {
+      return NextResponse.json({ error: "Commission amount must be above 0" }, { status: 400 })
     }
     const handoffCommission =
       commissionRate !== undefined && collaborationType !== undefined ? Number(commissionRate) : undefined
@@ -106,7 +113,7 @@ export async function PATCH(
     let collab: Collab | undefined
     if (collaborationType !== undefined) {
       const parsed = isCollabType(collaborationType)
-        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate })
+        ? parseCollab({ type: collaborationType, paid: addons?.paid, affiliate: addons?.affiliate, affiliateSetup: (addons as { affiliateSetup?: unknown } | undefined)?.affiliateSetup })
         : LEGACY_COLLAB[collaborationType]
       if (!parsed) return NextResponse.json({ error: "Invalid collaborationType" }, { status: 400 })
       collab = parsed
@@ -265,6 +272,9 @@ export async function PATCH(
       }
       // Partners: saved on the partner record below.
       if (handoffCommission !== undefined && !before?.partner) details.commissionRate = handoffCommission
+      // A fixed amount per sale replaces the % (INS-045); a % clears it.
+      if (handoffFixed !== undefined) { details.commission = { type: "fixed", amount: handoffFixed }; delete details.commissionRate }
+      else if (handoffCommission !== undefined) delete details.commission
       productDetailsJson = JSON.stringify(details)
     }
 

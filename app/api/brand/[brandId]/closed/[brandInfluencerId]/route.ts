@@ -1,7 +1,8 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
+import { affiliateSetupSummary, parseAffiliateSetup, primaryMethod } from "@/lib/affiliate-setup"
 import {
-  collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
+  collabLabel, collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
 } from "@/lib/collab-types"
 import { NextRequest, NextResponse, after } from "next/server"
 import { getServerSession } from "next-auth/next"
@@ -94,6 +95,8 @@ export async function PATCH(
       completedReason,
       // "Edit deal": platforms + posts required by format (INS-036).
       deal,
+      // Tick Affiliate later, any stage (INS-045).
+      addAffiliate,
       // Usage rights "For how long?" (INS-040).
       usageRightsPeriod,
       // No-deliverable case only.
@@ -328,6 +331,32 @@ export async function PATCH(
       if (!next) return NextResponse.json({ error: "Invalid campaignType" }, { status: 400 })
       productDetails.collab = next
       productDetails.campaignType = next.type
+    }
+    // Affiliate ticked after the deal (INS-045): methods per platform and an
+    // optional commission (% or fixed per sale). Logged in History.
+    let affiliateChange: { from: string; to: string } | null = null
+    if (addAffiliate !== undefined) {
+      const a = (addAffiliate ?? {}) as { affiliateSetup?: unknown; commissionRate?: unknown; commissionFixed?: unknown }
+      const current = collabOf(productDetails)
+      if (!current || current.type === "seeding") {
+        return NextResponse.json({ error: "Affiliate can't be added to Seeding." }, { status: 400 })
+      }
+      if (current.affiliate) return NextResponse.json({ error: "This deal already has Affiliate." }, { status: 409 })
+      const setup = parseAffiliateSetup(a.affiliateSetup) ?? {}
+      const rate = a.commissionRate == null || a.commissionRate === "" ? null : Number(a.commissionRate)
+      const fixed = a.commissionFixed == null || a.commissionFixed === "" ? null : Number(a.commissionFixed)
+      if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100)) {
+        return NextResponse.json({ error: "Commission rate must be between 0 and 100" }, { status: 400 })
+      }
+      if (fixed !== null && (!Number.isFinite(fixed) || fixed <= 0)) {
+        return NextResponse.json({ error: "Commission amount must be above 0" }, { status: 400 })
+      }
+      const next = { ...current, affiliate: primaryMethod(setup), affiliateSetup: setup }
+      productDetails.collab = next
+      if (fixed !== null) { productDetails.commission = { type: "fixed", amount: fixed }; delete productDetails.commissionRate }
+      else if (rate !== null) { productDetails.commissionRate = rate; delete productDetails.commission }
+      const summary = affiliateSetupSummary(setup)
+      affiliateChange = { from: collabLabel(current), to: collabLabel(next) + (summary ? " (" + summary + ")" : "") }
     }
     if (note !== undefined) {
       productDetails.note = note
@@ -660,6 +689,12 @@ export async function PATCH(
       logActivity({
         brandId, userId: session.user.id, action: "influencer.usage_rights_period_changed",
         entityType: "brand_influencer", entityId: brandInfluencerId, details: periodChange,
+      }).catch(console.error)
+    }
+    if (affiliateChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.affiliate_added",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: affiliateChange,
       }).catch(console.error)
     }
     if (usageRightsChange) {

@@ -138,6 +138,7 @@ function formatActivityDetails(action: string, details: Record<string, unknown>)
     case "posttracker.no_post_lost":
     case "posttracker.deal_changed":
     case "influencer.collab_type_migrated":
+    case "influencer.affiliate_added":
     case "influencer.usage_rights_changed":
     case "influencer.usage_rights_period_changed":
       // Completed early (INS-037) carries why, e.g. "Accepted with 2 of 3: …".

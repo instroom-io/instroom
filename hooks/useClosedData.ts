@@ -7,6 +7,7 @@
 //   4. On failure: silent rollback via snapshot
 //   5. updatePaidCollab / updateCampaignType: same pattern
 
+import { primaryMethod, type AffiliateSetup } from "@/lib/affiliate-setup"
 import { deliverablesForDeal, isUgcDeal, type Deal, type DealInput } from "@/lib/deal-posts"
 import type { Collab } from "@/lib/collab-types"
 import { postsProgress } from "@/lib/post-tracker/completion"
@@ -40,6 +41,8 @@ export type { ClosedColumn } from "@/lib/post-tracker-status"
 import { CLOSED_COLUMNS, type ClosedColumn } from "@/lib/post-tracker-status"
 
 export type UsageRightsPatch = { usageRights?: "granted" | "not_granted"; usageRightsPeriod?: string }
+
+export type AddAffiliateInput = { affiliateSetup: AffiliateSetup; commissionRate?: number | null; commissionFixed?: number | null }
 
 export interface ClosedInfluencer {
   id: string
@@ -78,6 +81,11 @@ export interface ClosedInfluencer {
   agreedRate: number | null
   /** Commission rate (%), if set. */
   commissionRate?: number | null
+  /** A fixed commission per sale (INS-045); null when it's a %. */
+  commissionFixed?: number | null
+  /** From the Attribution tab, for "Affiliate link missing" (INS-045). */
+  affiliateLink?: string | null
+  coupon?: string | null
   currency: string | null
   deliverables: string | null
   deadline: string | null
@@ -238,6 +246,8 @@ interface UseClosedDataReturn {
   updateDeal: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039) and "For how long?" (INS-040) for the whole deal. */
   updateUsageRights: (id: string, patch: UsageRightsPatch) => Promise<boolean>
+  /** Tick Affiliate after the deal (INS-045). */
+  addAffiliate: (id: string, input: AddAffiliateInput) => Promise<{ ok: boolean; error?: string }>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
   /**
@@ -941,6 +951,39 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     [brandId, cacheKey, setDataCached, beginWrite, endWrite]
   )
 
+  // ── Add Affiliate later (INS-045) ─────────────────────────────────────────
+  // Not optimistic: the server checks the type and logs History.
+  const addAffiliate = useCallback(
+    async (id: string, input: AddAffiliateInput): Promise<{ ok: boolean; error?: string }> => {
+      if (!brandId) return { ok: false }
+      try {
+        const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
+          method:  "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify({ addAffiliate: input }),
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          return { ok: false, error: typeof body?.error === "string" ? body.error : undefined }
+        }
+        setDataCached((prev) => prev.map((item) =>
+          item.id === id && item.collab
+            ? {
+                ...item,
+                collab: { ...item.collab, affiliate: primaryMethod(input.affiliateSetup), affiliateSetup: input.affiliateSetup },
+                ...(input.commissionFixed != null ? { commissionFixed: input.commissionFixed } : {}),
+                ...(input.commissionRate != null ? { commissionRate: input.commissionRate, commissionFixed: null } : {}),
+              }
+            : item))
+        invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
+        return { ok: true }
+      } catch {
+        return { ok: false }
+      }
+    },
+    [brandId, setDataCached]
+  )
+
   // ── Update Post URL (optimistic) ──────────────────────────────────────────
   // Evidence that a post exists — the Posted stage requires it for manual moves.
   const updatePostUrl = useCallback(
@@ -1292,6 +1335,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     updateCampaignType,
     updateDeal,
     updateUsageRights,
+    addAffiliate,
     updatePostUrl,
     updateOrderDetails,
     updatePostDetails,

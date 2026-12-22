@@ -14,17 +14,22 @@
 //
 // Client-safe: no server imports.
 
+import { parseAffiliateSetup, primaryMethod, type AffiliateSetup } from "@/lib/affiliate-setup"
+
 export type CollabType = "seeding" | "gifting" | "ugc"
 export type AffiliateMethod = "link" | "code" | "tiktok-shop"
 
 export interface Collab {
   type: CollabType
   paid: boolean
+  /** Null = no Affiliate. With a setup, the method that stands for it (older readers). */
   affiliate: AffiliateMethod | null
+  /** Methods per platform (INS-045), see lib/affiliate-setup. */
+  affiliateSetup?: AffiliateSetup
 }
 
 /** What the Deal Agreed pop-up sends next to the type. */
-export type CollabAddons = Pick<Collab, "paid" | "affiliate">
+export type CollabAddons = Pick<Collab, "paid" | "affiliate" | "affiliateSetup">
 
 export const COLLAB_TYPE_IDS: CollabType[] = ["seeding", "gifting", "ugc"]
 
@@ -68,10 +73,16 @@ const isAffiliateMethod = (v: unknown): v is AffiliateMethod => AFFILIATE_METHOD
 /** Validates a collab sent by a client (or stored). Seeding never has add-ons. */
 export function parseCollab(raw: unknown): Collab | null {
   if (!raw || typeof raw !== "object") return null
-  const r = raw as { type?: unknown; paid?: unknown; affiliate?: unknown }
+  const r = raw as { type?: unknown; paid?: unknown; affiliate?: unknown; affiliateSetup?: unknown }
   if (!isCollabType(r.type)) return null
   if (r.type === "seeding") return { type: "seeding", paid: false, affiliate: null }
-  return { type: r.type, paid: r.paid === true, affiliate: isAffiliateMethod(r.affiliate) ? r.affiliate : null }
+  const affiliate = isAffiliateMethod(r.affiliate) ? r.affiliate : null
+  const setup = affiliate ? parseAffiliateSetup(r.affiliateSetup) : undefined
+  return {
+    type: r.type, paid: r.paid === true,
+    affiliate: setup ? primaryMethod(setup) : affiliate,
+    ...(setup ? { affiliateSetup: setup } : {}),
+  }
 }
 
 /** The deal's collab from product_details: the saved one, else the old campaignType mapped. */

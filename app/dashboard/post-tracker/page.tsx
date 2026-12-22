@@ -35,7 +35,9 @@ import {
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
 import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
-import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
+import { affiliateSetupSummary, missingAttribution, primaryMethod, setupFromMethod, type AffiliateSetup, type CommissionType } from "@/lib/affiliate-setup"
+import { AffiliateSetupEditor, CommissionInput, parseCommission, setupForPlatforms } from "@/components/collab/affiliate-setup-editor"
+import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch, type AddAffiliateInput } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
   getDeliverables, deliverablePostUrl,
@@ -812,6 +814,32 @@ function postsView(inf: ClosedInfluencer) {
   return { ugc, required: p.required, delivered: p.delivered, detail: "", unchecked: !inf.deal }
 }
 
+// ─── Affiliate link / code missing (INS-045) ─────────────────────────────────
+// The link and code are optional at the move and typed later in the
+// Attribution tab; until then the card says what's missing.
+function AffiliateMissingBadge({ inf }: { inf: ClosedInfluencer }) {
+  if (!inf.collab?.affiliate) return null
+  const setup = inf.collab.affiliateSetup ?? setupFromMethod(inf.collab.affiliate, ["instagram", "facebook", "youtube", "tiktok"])
+  const miss = missingAttribution(setup, { affiliateLink: inf.affiliateLink, coupon: inf.coupon })
+  if (!miss.link && !miss.code) return null
+  const text = miss.link && miss.code ? "Affiliate link & code missing" : miss.link ? "Affiliate link missing" : "Discount code missing"
+  return (
+    <span
+      className="text-[10px] text-[#7a5300] bg-[#F4B740]/20 border border-[#F4B740] rounded-full px-2 py-0.5 inline-block font-semibold"
+      title="Add it in the creator's Attribution tab so their sales are tracked."
+    >
+      {text}
+    </span>
+  )
+}
+
+/** "$500 + 10%" or "$500 + $5/sale" (INS-045). */
+function dealRateText(inf: ClosedInfluencer): string {
+  if (!inf.commissionFixed) return formatDealRate(inf.agreedRate, inf.commissionRate)
+  const per = "$" + inf.commissionFixed.toLocaleString() + "/sale"
+  return inf.agreedRate ? formatDealRate(inf.agreedRate, null) + " + " + per : per
+}
+
 function PostsProgress({ inf, compact = false }: { inf: ClosedInfluencer; compact?: boolean }) {
   if (isNoPostRequired(inf.campaignType)) {
     return (
@@ -854,6 +882,64 @@ function initialDeal(inf: ClosedInfluencer): DealInput {
   const required = postsProgress(inf.paidCollabData, inf.postUrl).required
   const firstFormat = DEAL_PLATFORMS.find((p) => p.id === platform)!.formats[0].id
   return { platforms: [platform], posts: { [platform]: { [firstFormat]: Math.min(required, MAX_PER_FORMAT) } } }
+}
+
+// ─── Add Affiliate later (INS-045) ────────────────────────────────────────────
+// Any stage. Methods per platform of the deal; commission optional.
+function AddAffiliateDialog({ inf, onSave, onCancel }: {
+  inf: ClosedInfluencer
+  onSave: (input: AddAffiliateInput) => Promise<boolean>
+  onCancel: () => void
+}) {
+  const platforms = inf.deal?.platforms?.length ? inf.deal.platforms : [dealPlatformFor(inf.platform) ?? "instagram"]
+  const [setup, setSetup] = useState<AffiliateSetup>({})
+  const eff = setupForPlatforms(setup, platforms)
+  const [type, setType] = useState<CommissionType>("percent")
+  const [commission, setCommission] = useState("")
+  const parsed = parseCommission(type, commission)
+  const valid = !Number.isNaN(parsed)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel() }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onCancel])
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3 sm:p-4" onClick={onCancel}>
+      <div className="bg-white rounded-2xl shadow-2xl w-[560px] max-w-[calc(100vw-2rem)] max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 pt-5 pb-3 border-b border-gray-100">
+          <h2 className="text-base font-semibold text-gray-900">Add Affiliate · {inf.influencer}</h2>
+          <p className="text-xs text-gray-500 mt-0.5">Earns a commission on each sale: a fixed amount ($) or a percentage (%). Saved in History.</p>
+        </div>
+        <div className="px-5 py-4 -ml-6">
+          <AffiliateSetupEditor platforms={platforms} value={eff} onChange={(n) => setSetup((prev) => ({ ...prev, ...n }))} />
+        </div>
+        <div className="px-5 pb-4">
+          <CommissionInput type={type} onType={setType} value={commission} onChange={setCommission} valid={valid} />
+        </div>
+        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
+          <button type="button" onClick={onCancel} className="px-4 py-2 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50">Cancel</button>
+          <button
+            type="button"
+            disabled={!valid || saving}
+            onClick={async () => {
+              setSaving(true)
+              const ok = await onSave({
+                affiliateSetup: eff,
+                commissionRate: type === "percent" ? parsed : null,
+                commissionFixed: type === "fixed" ? parsed : null,
+              })
+              setSaving(false)
+              if (ok) onCancel()
+            }}
+            className="px-4 py-2 text-sm font-medium text-white bg-green-500 rounded-lg hover:bg-green-600 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {saving ? "Saving…" : "Add Affiliate"}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function EditDealDialog({ inf, onSave, onCancel }: {
@@ -1003,6 +1089,7 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
           )}
           {isExit && <NoPostBadge inf={inf} />}
           <UsageRightsBadge inf={inf} />
+          <AffiliateMissingBadge inf={inf} />
           {isIssue && (
             <span className="text-[10px] text-purple-600 bg-purple-50 rounded-full px-2 py-0.5 inline-flex items-center gap-1 font-medium">
               <IconAlertTriangle size={10}/> Needs attention
@@ -1154,7 +1241,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onAddAffiliate, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -1172,6 +1259,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   onDealChange: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039). */
   onUsageRightsChange: (id: string, patch: UsageRightsPatch) => Promise<boolean>
+  onAddAffiliate: (id: string, input: AddAffiliateInput) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
   onRefreshMetrics: (id: string) => Promise<PostMetricsResult>
@@ -1319,6 +1407,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   // "Edit deal" rebuilds the slots; links typed here but not saved yet stay
   // in theirs (same rule as the server, lib/deal-posts).
   const [editDealOpen, setEditDealOpen] = useState(false)
+  const [addAffiliateOpen, setAddAffiliateOpen] = useState(false)
   const saveDeal = async (deal: DealInput) => {
     const ok = await onDealChange(inf.id, deal)
     if (ok) setDeliverableDrafts(ds => deliverablesForDeal(ds, deal, null))
@@ -1769,6 +1858,18 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               >
                 {collabLabel(inf.collab)}
               </div>
+              {inf.collab && inf.collab.type !== "seeding" && !inf.collab.affiliate && (
+                <button
+                  type="button"
+                  className="csel"
+                  style={{ marginTop: 4, cursor: canApproveInfluencers ? "pointer" : "not-allowed", opacity: canApproveInfluencers ? 1 : 0.5 }}
+                  disabled={!canApproveInfluencers}
+                  title={canApproveInfluencers ? "Add a commission on each sale" : "Only Owners and Managers can add Affiliate"}
+                  onClick={() => setAddAffiliateOpen(true)}
+                >
+                  + Add Affiliate
+                </button>
+              )}
             </DrawerControl>
           </>}
           notice={<>
@@ -1779,6 +1880,12 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
             </div>
             )}
             {rightsTimeline && <UsageRightsNotice t={rightsTimeline} />}
+            {inf.collab?.affiliate && (
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11, color: "#4b5563" }}>
+                <AffiliateMissingBadge inf={inf} />
+                {inf.collab.affiliateSetup && <span>Affiliate: {affiliateSetupSummary(inf.collab.affiliateSetup)}</span>}
+              </div>
+            )}
           </>}
         />
 
@@ -1797,7 +1904,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               <div className="sr4">
                 <div className="sbox"><div className="slb">Followers</div><div className="svl">{inf.followers}</div></div>
                 <div className="sbox"><div className="slb">Eng Rate</div><div className="svl" style={{ color: "#2c8ec4" }}>{inf.engagementRate || "—"}</div></div>
-                <div className="sbox" title="Flat fee + commission per sale"><div className="slb">Rate</div><div className="svl" style={{ color: "#1fae5b" }}>{formatDealRate(inf.agreedRate, inf.commissionRate)}</div></div>
+                <div className="sbox" title="Flat fee + commission per sale"><div className="slb">Rate</div><div className="svl" style={{ color: "#1fae5b" }}>{dealRateText(inf)}</div></div>
                 <div className="sbox"><div className="slb">Rating</div><div className="svl">{inf.internalRating ? `${inf.internalRating}/5` : "—"}</div></div>
               </div>
               <div>
@@ -2252,6 +2359,10 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
           )}
 
         </DrawerBody>
+        {addAffiliateOpen && createPortal(
+          <AddAffiliateDialog inf={inf} onSave={(input) => onAddAffiliate(inf.id, input)} onCancel={() => setAddAffiliateOpen(false)} />,
+          document.body
+        )}
         {editDealOpen && createPortal(
           <EditDealDialog inf={inf} onSave={saveDeal} onCancel={() => setEditDealOpen(false)} />,
           document.body
@@ -2327,7 +2438,7 @@ function PostTrackerContent() {
   // feature for free-tier users. A cached answer resolves on mount instead.
   const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
 
-  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
+  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, addAffiliate, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
 
   // Same approach and constant as the Pipeline board (kanban/kanban-board.tsx)
   // — see there for why it's measured rather than a flat vh, and why this
@@ -2795,6 +2906,24 @@ function PostTrackerContent() {
     return ok
   }, [updateUsageRights, canApprove])
 
+  const handleAddAffiliate = useCallback(async (id: string, input: AddAffiliateInput): Promise<boolean> => {
+    if (!canApprove) {
+      showToast("Only Owners and Managers can add Affiliate")
+      return false
+    }
+    const res = await addAffiliate(id, input)
+    if (res.ok) {
+      setSelectedInf(p => (p?.id === id && p.collab ? {
+        ...p,
+        collab: { ...p.collab, affiliate: primaryMethod(input.affiliateSetup), affiliateSetup: input.affiliateSetup },
+        ...(input.commissionFixed != null ? { commissionFixed: input.commissionFixed } : {}),
+        ...(input.commissionRate != null ? { commissionRate: input.commissionRate, commissionFixed: null } : {}),
+      } : p))
+      showToast("Affiliate added")
+    } else showToast(res.error ?? "Failed to add Affiliate", "error")
+    return res.ok
+  }, [addAffiliate, canApprove])
+
   const handleDealChange = useCallback(async (id: string, deal: DealInput): Promise<boolean> => {
     if (!canApprove) {
       showToast("Only Owners and Managers can edit the deal")
@@ -2954,7 +3083,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onDealChange={handleDealChange}
+          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onAddAffiliate={handleAddAffiliate} onDealChange={handleDealChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}
