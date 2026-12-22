@@ -29,7 +29,7 @@ import {
 } from "@tabler/icons-react"
 import { completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import {
-  DEAL_PLATFORMS, MAX_PER_FORMAT, dealPlatformFor, dealProgress, dealTotal, deliverablesForDeal, formatProgressLine, isUgcDeal,
+  DEAL_PLATFORMS, MAX_PER_FORMAT, bonusPostLabel, isBonusPost, dealPlatformFor, dealProgress, dealTotal, deliverablesForDeal, formatProgressLine, isUgcDeal,
   type DealInput,
 } from "@/lib/deal-posts"
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
@@ -38,7 +38,7 @@ import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
-  getDeliverables, deliverablePostUrl,
+  getDeliverables, deliverablePostUrl, blankDeliverable,
   effectiveUsageRights, isUgcOnly, isNoPostRequired, withoutPostUsageRights, type CampaignDeliverable,
 } from "@/lib/deliverables"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
@@ -1306,6 +1306,17 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   const deliverableDraftsRef = useRef(deliverableDrafts)
   deliverableDraftsRef.current = deliverableDrafts
   const hasDeliverables = deliverableDrafts.length > 0
+  // Bonus posts (INS-043): untagged entries on a deal with slots. They count
+  // toward the post rate (any link moves the card to Posted) but never toward
+  // posts required (postsProgress / dealProgress only count tagged slots).
+  const dealTagged = deliverableDrafts.some(d => d.platform)
+  const addBonusPost = () => {
+    const id = deliverableDrafts.reduce((m, d) => Math.max(m, Number(d.id) || 0), 0) + 1
+    setDeliverableDrafts(ds => [...ds, { ...blankDeliverable(id, "Bonus post"), postUrl: "" }])
+    setDeliverableOpen(id, true)
+  }
+  const removeBonusPost = (index: number) =>
+    setDeliverableDrafts(ds => ds.filter((_, i) => i !== index))
   // Collapsible cards: on open, only the first unposted one is expanded; ones added later start open.
   const [deliverableView] = useState(() => ({
     initialIds: new Set(deliverableDrafts.map(d => d.id)),
@@ -1526,7 +1537,9 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
           ? {
               paidCollabData: {
                 ...(inf.paidCollabData ?? {}),
-                deliverables: deliverableDrafts.map(d => ({
+                deliverables: deliverableDrafts
+                  .filter(d => !isBonusPost(d, dealTagged) || (d.postUrl ?? "").trim() || (d.driveLink ?? "").trim())
+                  .map(d => ({
                   ...d,
                   postUrl: (d.postUrl ?? "").trim(),
                   driveLink: (d.driveLink ?? "").trim(),
@@ -2078,7 +2091,17 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                         style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", background: "none", border: 0, padding: 0, cursor: "pointer", textAlign: "left", marginBottom: open ? 6 : 0 }}
                       >
                         <IconChevronDown size={14} style={{ color: "#6b7280", flexShrink: 0, transform: open ? "none" : "rotate(-90deg)", transition: "transform .15s" }} />
-                        <span style={{ fontSize: 11, fontWeight: 600, color: "#374151", whiteSpace: "nowrap" }}>{i + 1}. {d.name || `Deliverable ${i + 1}`}</span>
+                        {isBonusPost(d, dealTagged) ? (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: "#374151" }}>{bonusPostLabel(link)}</span>
+                            <span
+                              title="A post outside the deal. Counts toward the post rate, not toward posts required."
+                              style={{ fontSize: 9, fontWeight: 600, color: "#5b21b6", background: "#ede9fe", border: "1px solid #c4b5fd", borderRadius: 999, padding: "0 6px" }}
+                            >Bonus · not required</span>
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: 11, fontWeight: 600, color: "#374151", whiteSpace: "nowrap" }}>{i + 1}. {d.name || `Deliverable ${i + 1}`}</span>
+                        )}
                         <span style={{ fontSize: 10, color: link ? "#0F6B3E" : "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}{saved ? " · Saved" : ""}</span>
                       </button>
                       {open && (<>
@@ -2118,10 +2141,35 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                           <input className="pfi" inputMode="numeric" value={d.comments ?? ""} onChange={e => updateDeliverable(i, { comments: metricFromInput(e.target.value) })} />
                         </div>
                       </div>
+                      {isBonusPost(d, dealTagged) && (
+                        <button
+                          type="button"
+                          onClick={() => removeBonusPost(i)}
+                          style={{ marginTop: 6, fontSize: 11, color: "#b91c1c", background: "none", border: 0, padding: 0, cursor: "pointer" }}
+                        >
+                          Remove bonus post
+                        </button>
+                      )}
                       </>)}
                     </div>
                   )
                 })}
+                {dealTagged && (
+                  <div style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      onClick={addBonusPost}
+                      className="pfi"
+                      style={{ width: "auto", padding: "4px 10px", cursor: "pointer", whiteSpace: "nowrap" }}
+                      title="The creator also posted somewhere the deal doesn't ask for"
+                    >
+                      + Add bonus post
+                    </button>
+                    <div className="text-[10px] text-gray-400 mt-1">
+                      Any platform, even one not in the deal. Counts toward the post rate, not toward posts required. Saved with Update.
+                    </div>
+                  </div>
+                )}
                 {hasDeliverables && postUrlOrigin !== "stored" && (
                   <div className="text-[10px] text-gray-400 mt-1">
                     {postUrlOrigin === "detected" ? "Filled from Automatic Post Detection" : "Dropped from a detected post"} — Update to keep it.

@@ -243,6 +243,15 @@ export function formatProgressLine(lines: FormatProgress[]): string {
     .join(" · ")
 }
 
+/** A post that fills no deal slot (INS-043): counts toward the post rate, never toward posts required. */
+export const isBonusPost = (d: { platform?: string }, dealTagged: boolean) => dealTagged && !d.platform
+
+/** "Bonus post · TikTok" — the platform comes from the link when it shows one. */
+export function bonusPostLabel(url: string | null | undefined): string {
+  const hint = slotHintForUrl(url)
+  return hint ? `Bonus post · ${platformDef(hint.platform)?.label ?? hint.platform}` : "Bonus post"
+}
+
 /** What a post link says about its slot: the platform, and the format when the URL shows it. */
 export function slotHintForUrl(url: string | null | undefined): { platform: DealPlatformId; format?: string } | null {
   let u: URL
