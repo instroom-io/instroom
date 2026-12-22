@@ -1,6 +1,16 @@
+import type { Metadata } from "next"
 import { LoginForm } from "@/components/login-form"
 import { Logo } from "@/components/brand/logo"
 import { Suspense } from "react"
+
+export const metadata: Metadata = {
+  title: "Log In | Instroom",
+  description:
+    "Log in to your Instroom workspace.",
+  alternates: { canonical: "/login" },
+  robots: { index: false, follow: true },
+}
+
 
 export default function LoginPage() {
   return (

@@ -18,7 +18,7 @@ const PLAN_BY_HANDLE: Record<string, string> = { basic: "basic", free: "basic", 
 const PERIOD_GRACE_MS = 2 * 24 * 60 * 60 * 1000
 
 export type BillingSource = {
-  provider: "shopify" | null
+  provider: "shopify" | "polar" | null
   shopDomain: string | null
   manageUrl: string | null
 }
@@ -158,7 +158,9 @@ async function setBasic(where: { user_id: string } | { shopify_shop_domain: stri
 
 /** Makes the account Shopify-billed for `shop`. `takeOver` moves the store from another account (→ Basic). */
 export async function markShopifyBilled(userId: string, shop: string, opts: { shopGid?: string | null; takeOver?: boolean } = {}) {
-  const existing = await prisma.userSubscription.findUnique({ where: { user_id: userId } })
+  const existing = await prisma.userSubscription.findUnique({ where: { user_id: userId }, include: { plan: { select: { name: true } } } })
+  // Already paying by card: linking a store must not switch billing.
+  if (existing?.billing_provider === "polar" && existing.plan.name !== "basic" && ["active", "trialing"].includes(existing.status)) return false
 
   const holder = await prisma.userSubscription.findFirst({
     where: { shopify_shop_domain: shop, user_id: { not: userId } },
@@ -311,7 +313,7 @@ export async function getBillingSource(userId: string): Promise<BillingSource> {
     where: { user_id: userId },
     select: { billing_provider: true, shopify_shop_domain: true },
   })
-  const provider = sub?.billing_provider === "shopify" ? "shopify" : null
+  const provider = sub?.billing_provider === "shopify" || sub?.billing_provider === "polar" ? sub.billing_provider : null
   const shopDomain = provider === "shopify" ? sub?.shopify_shop_domain ?? null : null
   return { provider, shopDomain, manageUrl: shopDomain ? shopifyPlanSelectionUrl(shopDomain) : null }
 }
