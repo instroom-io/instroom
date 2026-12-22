@@ -12,6 +12,7 @@ import {
   collabLabel, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
   usageRightsTimelineText, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
   type UsageRightsTimeline,
+  isUgcContentOnly,
 } from "@/lib/collab-types"
 import { useState, useCallback, useMemo, useRef, Suspense, useEffect, memo, type CSSProperties } from "react"
 import { useSearchParams } from "next/navigation"
@@ -94,14 +95,14 @@ const COLUMNS: { key: ClosedColumn; title: string; color: string; description: s
     key:   "Delivered",
     title: "Delivered",
     color: "bg-cyan-500",
-    description: "Product delivered. The influencer has the product and content creation is underway. After 10 days with no post, the card moves to No post, except Gifting – No Obligation, which stays here.",
+    description: "Product delivered. The influencer has the product and content creation is underway. After 10 days with no post, the card moves to No post, except UGC without Affiliate, which moves on when its content is received.",
     move: "Move to Posted once the content goes live.",
   },
   {
     key:      "Posted",
-    title:    "Posted",
+    title:    "Posted / Content received",
     color:    "bg-[#0F6B3E]",
-    description: "Content is live. Moves here when a post is detected, or move it yourself after adding the post link.",
+    description: "Content is live, or UGC content received. Moves here when a post is detected, when you add the post link, or for UGC when the content (Drive link) is in. Posting is optional for UGC: a later post still counts as a bonus.",
   },
   {
     key:      "No post",
@@ -979,7 +980,7 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
           {inf.closedStatus === "Delivered" && !inf.postedAt && (isNoPostRequired(inf.campaignType) ? (
             <span
               className="text-[10px] text-gray-600 bg-gray-100 rounded-full px-2 py-0.5 inline-block font-medium"
-              title="Gifting – No Obligation: no post is owed, so this card never moves to No post. If they post, it moves to Posted."
+              title="Seeding: no post is owed. After 10 days without a post the card moves to No post so you can see who didn't post, but it never counts as Lost. If they post, it moves to Posted."
             >
               ✓ No post required
             </span>
@@ -1047,7 +1048,7 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
         <div className="flex flex-wrap gap-1.5 mt-2 pt-1.5 border-t border-gray-100">
           {nextStage && (
             <StageActionButton
-              destination={nextStage}
+              destination={nextStage === "Posted" && isUgcContentOnly(inf.collab) ? "Content received" : nextStage}
               label={`Move post to ${nextStage}`}
               tone="forward"
               disabled={!canApproveInfluencers}
@@ -1123,6 +1124,8 @@ function DraggableCard({ id, children, onClick, disabled }: { id: string; childr
 // Derived from COLUMNS rather than hand-listed, so a column added to the board
 // appears in the drawer's dropdown too. It was a separate literal, which is
 // exactly how a new column would have been silently missing here.
+/** The stage's display name: "Posted" reads "Posted / Content received" (INS-048). */
+const stageViewLabel = (s: StageView) => COLUMNS.find((c) => c.key === s)?.title ?? s
 const STAGE_OPTIONS: StageView[] = withCompleted<StageView>(COLUMNS.map((c) => c.key), (k) => k, "Completed")
 const PROFILE_TABS = ["Basic", "Order", "Post", "Stats", "Paid collab details", "History", "Attribution"]
 // Display order; Attribution (6) sits after Order without renumbering the others.
@@ -1720,7 +1723,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                     : s === "Issues" ? { color: "#7e22ce", fontWeight: 600 }
                     : undefined
                   }>
-                    {s}
+                    {stageViewLabel(s)}
                   </option>
                 ))}
               </select>

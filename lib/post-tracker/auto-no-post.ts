@@ -3,10 +3,10 @@ import "server-only"
 // Delivered 10+ days with no post → No post, as a follow-up: only the column
 // changes (stage 7 and dates kept), so detection still moves it to Posted.
 
-import { collabTypeOf } from "@/lib/collab-types"
+import { collabOf, collabTypeOf, isUgcContentOnly } from "@/lib/collab-types"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { logStageMove } from "@/lib/stage-history"
-import { getDeliverables, isNoPostRequired, isUgcOnly } from "@/lib/deliverables"
+import { getDeliverables, isNoPostRequired } from "@/lib/deliverables"
 import { parseDetails, postTrackerColumn } from "./apply"
 import { NO_POST_LOST_ACTION, NO_POST_LOST_DAYS, isNoPostLost, noPostClockStart } from "./no-post"
 
@@ -28,10 +28,11 @@ export function deliveredClockStart(deliveredAt: Date | null, details: Record<st
 
 function hasPostOnCard(postUrl: string | null, details: Record<string, unknown>): boolean {
   if ((postUrl ?? "").trim()) return true
-  const ugcOnly = isUgcOnly(collabTypeOf(details))
-  if (ugcOnly && String(details.driveLink ?? "").trim()) return true
+  // Content received only stands in for a post on UGC without Affiliate.
+  const contentOnly = isUgcContentOnly(collabOf(details))
+  if (contentOnly && String(details.driveLink ?? "").trim()) return true
   return getDeliverables(details.paidCollab).some(
-    (d) => Boolean((d.postUrl ?? "").trim()) || (ugcOnly && Boolean((d.driveLink ?? "").trim()))
+    (d) => Boolean((d.postUrl ?? "").trim()) || (contentOnly && Boolean((d.driveLink ?? "").trim()))
   )
 }
 
@@ -59,8 +60,10 @@ export async function runAutoNoPost(now: Date = new Date()): Promise<AutoNoPostS
   const due = rows.flatMap((row) => {
     const details = parseDetails(row.product_details)
     if (!details) return []
-    if (postTrackerColumn(row.stage, details) !== "Delivered") return []
-    if (isNoPostRequired(collabTypeOf(details))) return []
+    if (postTrackerColumn(row.stage, details) !== "Delivered") return []    // INS-048: off for UGC without Affiliate (it delivers content, not
+    // posts); on for everything else, Seeding included, so the team sees who
+    // didn't post.
+    if (isUgcContentOnly(collabOf(details))) return []
     const start = deliveredClockStart(row.delivered_at, details)
     if (!start || start > cutoff) return []
     return [{ row, details, start }]

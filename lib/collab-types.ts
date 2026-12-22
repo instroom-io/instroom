@@ -88,6 +88,14 @@ export function collabLabel(c: Pick<Collab, "type" | "paid" | "affiliate"> | nul
   return [COLLAB_TYPE_INFO[c.type].title, c.paid ? "Paid" : null, c.affiliate ? "Affiliate" : null].filter(Boolean).join(" · ")
 }
 
+/**
+ * UGC without Affiliate (INS-048): delivers content, not posts. Content
+ * received moves it to "Posted / Content received", and the No post rule is
+ * off. UGC with Affiliate still owes a post, so the rule stays on.
+ */
+export const isUgcContentOnly = (c: Pick<Collab, "type" | "affiliate"> | null | undefined) =>
+  c?.type === "ugc" && !c.affiliate
+
 /** Seeding: no post is owed. */
 export const isSeeding = (type: unknown) => type === "seeding"
 export const isUgcType = (type: unknown) => type === "ugc"
