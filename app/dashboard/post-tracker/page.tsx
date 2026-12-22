@@ -8,6 +8,7 @@
 
 "use client"
 
+import { ConfirmationDialog } from "@/components/table-sheet/modals"
 import { ContentReceivedPanel } from "@/components/content-upload/content-received-panel"
 import {
   collabLabel, removeRightsMessage, REMOVE_RIGHTS_TITLE, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
@@ -1364,7 +1365,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false, onContentChanged }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onAddAffiliate, onAddPaid, onAdCodesChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false, onContentChanged }: {
   /** UGC content arrived or was removed: refresh the board. */
   onContentChanged?: () => void
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
