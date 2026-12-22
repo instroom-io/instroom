@@ -19,6 +19,7 @@ import { logActivity } from "@/lib/activity-log"
 import { ALL_POSTS_DELIVERED_SOURCE, completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
+import { handleRightsRemoved, rightsWereRemoved } from "@/lib/post-tracker/rights-removed"
 
 // ✅ Safe JSON parse
 function safeParse(value: string | null) {
@@ -677,6 +678,16 @@ export async function PATCH(
         entityId: brandInfluencerId,
         details: dealChange,
       }).catch(console.error)
+    }
+
+    // Rights taken away (INS-041): trash the saved Drive files, log, alert.
+    {
+      const beforeDetails = safeParse(record.product_details)
+      if (rightsWereRemoved(beforeDetails, productDetails)) {
+        const actorId = session.user.id
+        const scope = beforeDetails.usageRights === "granted" && productDetails.usageRights === "not_granted" ? "deal" : "post"
+        after(() => handleRightsRemoved({ brandId, brandInfluencerId, userId: actorId, scope }).catch(console.error))
+      }
     }
 
     if (addedPostKeys.length) {

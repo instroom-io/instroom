@@ -8,8 +8,9 @@
 
 "use client"
 
+import { ConfirmationDialog } from "@/components/table-sheet/modals"
 import {
-  collabLabel, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
+  collabLabel, removeRightsMessage, REMOVE_RIGHTS_TITLE, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
   usageRightsTimelineText, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
   type UsageRightsTimeline,
 } from "@/lib/collab-types"
@@ -1215,6 +1216,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   }, [focusPostUrl])
 
   const avgs = useMissingAverages(brandId, inf.id, inf.avgLikes, inf.avgComments, inf.avgViews)
+  // Yes → No asks first (INS-041): saved Drive files go to the trash.
+  const [removeRights, setRemoveRights] = useState<{ scope: "deal" } | { scope: "post"; index: number } | null>(null)
   const rightsTimeline = rightsTimelineOf(inf)
   // Payment only with the Paid add-on (INS-038).
   const showPaidCollabTab = inf.collab?.paid === true
@@ -1678,6 +1681,21 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
 
   return (
     <>
+      <ConfirmationDialog
+        isOpen={removeRights !== null}
+        onClose={() => setRemoveRights(null)}
+        onConfirm={() => {
+          const r = removeRights
+          setRemoveRights(null)
+          if (!r) return
+          if (r.scope === "deal") void onUsageRightsChange(inf.id, { usageRights: "not_granted" })
+          else updateDeliverable(r.index, { usageRights: "not_granted" })
+        }}
+        title={REMOVE_RIGHTS_TITLE}
+        message={removeRightsMessage(inf.influencer || "This creator", removeRights?.scope ?? "deal") + (removeRights?.scope === "post" ? " Takes effect when you save." : "")}
+        confirmText="Remove usage rights"
+        variant="danger"
+      />
 
       {showEmailModal && (
         <EmailModal
@@ -1732,7 +1750,11 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               <select
                 className="csel"
                 value={inf.usageRights === "granted" || inf.usageRights === "not_granted" ? inf.usageRights : ""}
-                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, { usageRights: v }) }}
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (v === "not_granted" && inf.usageRights === "granted") setRemoveRights({ scope: "deal" })
+                  else if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, { usageRights: v })
+                }}
                 disabled={!canApproveInfluencers || usageRightsLocked(inf.collab?.type)}
                 title={usageRightsLocked(inf.collab?.type) ? "Always included with UGC" : !canApproveInfluencers ? "Only Owners and Managers can change usage rights" : USAGE_RIGHTS_LINE}
                 style={{ opacity: canApproveInfluencers ? undefined : 0.5 }}
@@ -2098,7 +2120,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                       </div>
                       <UgcFields
                         driveLink={d.driveLink ?? ""} onDriveLink={v => updateDeliverable(i, { driveLink: v })}
-                        rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
+                        rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => { if (v === "not_granted" && effectiveUsageRights(d, inf.usageRights) === "granted") setRemoveRights({ scope: "post", index: i }); else updateDeliverable(i, { usageRights: v }) }}
                         brandId={brandId} driveConnected={driveConnected}
                       />
                       {/* This post's own date and metrics — each deliverable is a different post. */}
