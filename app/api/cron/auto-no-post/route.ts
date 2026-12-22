@@ -2,6 +2,7 @@ import crypto from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { runAutoNoPost, runNoPostLost } from "@/lib/post-tracker/auto-no-post"
 import { runUsageRightsAlerts } from "@/lib/post-tracker/usage-rights-alerts"
+import { runAdCodeAlerts } from "@/lib/post-tracker/ad-code-alerts"
 
 // Daily auto No post (10 days after delivery), the 90-day Late → Lost rule, and
 // the usage-rights-ending alert (7 days before, INS-040). VPS crontab:
@@ -24,5 +25,6 @@ export async function GET(req: NextRequest) {
   const summary = await runAutoNoPost()
   const lost = await runNoPostLost()
   const usageRights = await runUsageRightsAlerts()
-  return NextResponse.json({ success: true, ...summary, lostRule: lost, usageRightsAlerts: usageRights })
+  const adCodes = await runAdCodeAlerts()
+  return NextResponse.json({ success: true, ...summary, lostRule: lost, usageRightsAlerts: usageRights, adCodeAlerts: adCodes })
 }

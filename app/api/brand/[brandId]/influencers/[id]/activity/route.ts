@@ -20,9 +20,23 @@ const ACTION_LABELS: Record<string, string> = {
   "posttracker.content_received": "Content received",
   "influencer.collab_type_migrated": "Collaboration type updated",
   "influencer.usage_rights_changed": "Changed usage rights",
+  "influencer.affiliate_added":   "Added Affiliate",
+  "influencer.usage_rights_removed": "Usage rights removed",
+  "influencer.addon_added":       "Added Paid",
   "influencer.usage_rights_period_changed": "Changed usage rights period",
   "outreach.auto_sent":          "Outreach email sent",
   "outreach.auto_followup_sent": "Follow-up email sent",
+}
+
+/** The History line; a few actions add what happened to the label. */
+function labelFor(action: string, details: Record<string, unknown>): string {
+  const base = ACTION_LABELS[action] ?? action
+  if (action === "influencer.usage_rights_removed") {
+    const n = typeof details.filesTrashed === "number" ? details.filesTrashed : 0
+    if (n > 0) return `${base}: ${n} saved file${n === 1 ? "" : "s"} moved to Google Drive trash`
+    return `${base}: ${details.driveConnected === false ? "Drive not connected, nothing moved" : "no saved files to move"}`
+  }
+  return base
 }
 
 export async function GET(
@@ -102,7 +116,7 @@ export async function GET(
         return {
           id: log.id,
           action: log.action,
-          label: ACTION_LABELS[log.action] ?? log.action,
+          label: labelFor(log.action, details),
           details,
           created_at: log.created_at.toISOString(),
           user: {
@@ -126,7 +140,7 @@ export async function GET(
       return {
         id: log.id,
         action: log.action,
-        label: ACTION_LABELS[log.action] ?? log.action,
+        label: labelFor(log.action, details),
         details,
         created_at: log.created_at.toISOString(),
         user: u

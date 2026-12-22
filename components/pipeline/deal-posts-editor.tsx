@@ -17,7 +17,7 @@ export function dealBlockReason(value: DealInput, needsPosts: boolean): string |
 }
 
 export function DealPostsEditor({
-  value, onChange, needsPosts, ugc,
+  value, onChange, needsPosts, ugc, profilePlatform = null,
 }: {
   value: DealInput
   onChange: (next: DealInput) => void
@@ -25,6 +25,8 @@ export function DealPostsEditor({
   needsPosts: boolean
   /** UGC counts content pieces, posted or not. */
   ugc: boolean
+  /** The platform of the creator's profile, marked "creator profile" (INS-042). */
+  profilePlatform?: DealPlatformId | null
 }) {
   const togglePlatform = (id: DealPlatformId) => {
     const on = value.platforms.includes(id)
@@ -55,11 +57,14 @@ export function DealPostsEditor({
                 }`}
               >
                 {on ? "✓ " : ""}{p.label}
+                {p.id === profilePlatform && (
+                  <span className={`ml-1.5 text-[10px] font-normal ${on ? "text-green-600" : "text-gray-400"}`}>· creator profile</span>
+                )}
               </button>
             )
           })}
         </div>
-        <p className="text-[11px] text-gray-400 mt-2">Where the creator will post. Pick at least one.</p>
+        <p className="text-[11px] text-gray-400 mt-2">Where the creator will post. Tick more than one for cross-posting. Pick at least one.</p>
       </div>
 
       {needsPosts && value.platforms.length > 0 && (
