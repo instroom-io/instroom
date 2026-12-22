@@ -8,6 +8,7 @@
 
 "use client"
 
+import { ContentReceivedPanel } from "@/components/content-upload/content-received-panel"
 import {
   collabLabel, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
   usageRightsTimelineText, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
@@ -1154,7 +1155,9 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false, onContentChanged }: {
+  /** UGC content arrived or was removed: refresh the board. */
+  onContentChanged?: () => void
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -2009,6 +2012,11 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                   subscriptionStatus={subscriptionStatus}
                   onDetectedPost={handleDetectedPost}
                 />
+              )}
+              {/* UGC: the creator's upload link and what has arrived (INS-049).
+                  Shown at any stage: content can come before or after delivery. */}
+              {isUgcOnly(inf.campaignType) && brandId && (
+                <ContentReceivedPanel brandId={brandId} brandInfluencerId={inf.id} canEdit={canApproveInfluencers} onChanged={onContentChanged} />
               )}
               {/* Before Delivered there is no post to describe, so the fields are
                   not offered — an empty Post URL / Posted At / Likes form on an
@@ -2959,7 +2967,7 @@ function PostTrackerContent() {
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}
           subscriptionStatus={subscriptionStatus}
-          initialTab={drawerFocusPostUrl ? 2 : 0} focusPostUrl={drawerFocusPostUrl}/>
+          initialTab={drawerFocusPostUrl ? 2 : 0} focusPostUrl={drawerFocusPostUrl} onContentChanged={refetch}/>
       )}
 
       {/* ── Single inline toolbar row — matches Manage Influencers layout ── */}
