@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getActivePlans } from "@/prisma/plans";
@@ -5,6 +6,14 @@ import { MainHeader } from "@/components/shared/main-header";
 import { MainFooter } from "@/components/shared/main-footer";
 import { PricingFinalCTA } from "@/components/pricing-page/final-cta";
 import { PricingFaq } from "@/components/pricing-page/pricing-faq";
+
+export const metadata: Metadata = {
+  title: "Pricing: Free Basic, Solo and Team Plans | Instroom",
+  description:
+    "Start free on Basic, forever. Solo is $19/month and Team is $49/month, with unlimited seats, a 7-day money-back window and no long contract.",
+  alternates: { canonical: "/landing-nav/pricing" },
+}
+
 
 const PLAN_TAGLINES: Record<string, string> = {
   basic: "Run one brand, free — for as long as you like.",

@@ -1,6 +1,15 @@
+import type { Metadata } from "next"
 import { MainHeader } from "@/components/shared/main-header";
 import { MainFooter } from "@/components/shared/main-footer";
 import { PricingFinalCTA } from "@/components/pricing-page/final-cta";
+
+export const metadata: Metadata = {
+  title: "Features: Influencer CRM, Pipeline & Reporting | Instroom",
+  description:
+    "See what's inside Instroom: creator lists, a drag-and-drop pipeline, Gmail and Outlook inbox, Shopify gifting, post tracking and client-ready reports.",
+  alternates: { canonical: "/landing-nav/features" },
+}
+
 
 function Check() {
   return (

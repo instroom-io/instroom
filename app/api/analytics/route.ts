@@ -38,22 +38,31 @@ import { declineBucket, type DeclineBucket } from "@/lib/decline-reasons"
 import { isListDeclined, productCostFromDetails, resolveFees, resolveCommission, resolveCommissionRate } from "@/lib/pipeline-transitions"
 import { goaffproCommissionByInfluencer } from "@/lib/goaffpro-commission"
 import { ugcStatus } from "@/lib/deliverables"
+import { cleanShareFilters, findShareLink } from "@/lib/report-share"
 
 export async function GET(req: Request) {
-  const session = await getServerSession(authOptions)
-  if (!session?.user?.id) {
+  const { searchParams } = new URL(req.url)
+  // A share link (INS-114) replaces the login; brand and filters come from the link.
+  const shareToken = searchParams.get("share")
+  const share = shareToken ? await findShareLink(shareToken) : null
+  if (shareToken && (!share || share.revoked_at)) {
+    return NextResponse.json({ error: "This report link was turned off", revoked: true }, { status: 404 })
+  }
+  const shared = share ? cleanShareFilters(share.filters) : null
+
+  const session = share ? null : await getServerSession(authOptions)
+  if (!share && !session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const { searchParams } = new URL(req.url)
-  const brandId   = searchParams.get("brandId")
-  const platform  = searchParams.get("platform")  || "all"
-  const niche     = searchParams.get("niche")      || "all"
-  const location  = searchParams.get("location")   || "all"
-  const dateRange = searchParams.get("dateRange")  || "all"
+  const brandId   = share ? share.brand_id : searchParams.get("brandId")
+  const platform  = shared?.platform  ?? (searchParams.get("platform")  || "all")
+  const niche     = shared?.niche     ?? (searchParams.get("niche")     || "all")
+  const location  = shared?.location  ?? (searchParams.get("location")  || "all")
+  const dateRange = shared?.dateRange ?? (searchParams.get("dateRange") || "all")
   // Only read for dateRange=custom; YYYY-MM-DD, either end may be blank.
-  const dateFrom  = searchParams.get("dateFrom")   || ""
-  const dateTo    = searchParams.get("dateTo")     || ""
+  const dateFrom  = shared?.dateFrom  ?? (searchParams.get("dateFrom")  || "")
+  const dateTo    = shared?.dateTo    ?? (searchParams.get("dateTo")    || "")
 
   if (!brandId) {
     return NextResponse.json({ error: "brandId is required" }, { status: 400 })
@@ -63,7 +72,7 @@ export async function GET(req: Request) {
     // Brand ownership gate: every row below is additionally constrained by
     // brand_id, so no other brand's, account's or user's data can be reached
     // even if this check were bypassed.
-    if (!(await checkBrandAccess(brandId, session.user.id))) {
+    if (!share && !(await checkBrandAccess(brandId, session!.user.id))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
@@ -275,7 +284,8 @@ export async function GET(req: Request) {
     })
 
     return NextResponse.json({
-      data: rows,
+      // Shared reports show handles and stats only, no names.
+      data: share ? rows.map((r) => ({ ...r, name: null })) : rows,
       // Declared so the client never has to guess whether a zero is real.
       meta: {
         brandId,

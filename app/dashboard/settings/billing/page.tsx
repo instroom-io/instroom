@@ -24,6 +24,24 @@ export default function BillingPage() {
     cachedCheck?.billing ?? null
   )
   const billedByShopify = billing?.provider === "shopify"
+  const billedByPolar = billing?.provider === "polar"
+  const [portalLoading, setPortalLoading] = useState(false)
+  const [portalError, setPortalError] = useState<string | null>(null)
+  const [justPaid, setJustPaid] = useState(false)
+
+  const openPortal = async () => {
+    setPortalError(null)
+    setPortalLoading(true)
+    try {
+      const r = await fetch("/api/polar/portal", { method: "POST" })
+      const d = await r.json()
+      if (!r.ok || !d.url) throw new Error(d.error || "Couldn't open billing. Please try again.")
+      window.location.href = d.url
+    } catch (e) {
+      setPortalError(e instanceof Error ? e.message : "Couldn't open billing. Please try again.")
+      setPortalLoading(false)
+    }
+  }
   const [subscriptionLoaded, setSubscriptionLoaded] = useState(cachedCheck !== undefined)
   // Seeded from the shared cache — a revisit renders the real figures rather
   // than the "loading" placeholders while they revalidate.
@@ -35,7 +53,7 @@ export default function BillingPage() {
     ? `/api/subscription/check?user=${session.user.id}`
     : null
 
-  const fetchSubscription = () => {
+  const fetchSubscription = (force = false) => {
     if (!session?.user?.id || !subscriptionKey) return
     fetchCached<any>(subscriptionKey, async () => {
       const r = await fetch("/api/subscription/check", {
@@ -45,7 +63,7 @@ export default function BillingPage() {
       })
       if (!r.ok) throw new Error(`Request failed (${r.status})`)
       return r.json()
-    })
+    }, { force })
       .then((d) => { setSubscription(d.subscription); setBilling(d.billing ?? null) })
       .catch(() => {})
       .finally(() => setSubscriptionLoaded(true))
@@ -69,6 +87,15 @@ export default function BillingPage() {
     }
     if (status !== "authenticated" || !session?.user?.id) return
     fetchSubscription()
+  }, [status, session?.user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back from Polar checkout: the webhook may land a few seconds later.
+  useEffect(() => {
+    if (status !== "authenticated" || !session?.user?.id) return
+    if (new URLSearchParams(window.location.search).get("checkout") !== "success") return
+    setJustPaid(true)
+    const timers = [0, 3000, 8000, 15000].map((ms) => setTimeout(() => fetchSubscription(true), ms))
+    return () => timers.forEach(clearTimeout)
   }, [status, session?.user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -129,6 +156,14 @@ export default function BillingPage() {
         <p className="text-xs text-muted-foreground">Manage your plan and usage</p>
       </div>
 
+      {justPaid && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          {isFreePlan
+            ? "Payment received. Your plan updates in a few seconds."
+            : `Payment received. You're on ${planLabel}.`}
+        </div>
+      )}
+
       {!subscription ? (
         <Card className="mb-4">
           <CardContent className="space-y-3 py-10 text-center">
@@ -158,7 +193,7 @@ export default function BillingPage() {
                   {isFreePlan
                     ? "Free plan"
                     : `Billed ${subscription.billing_cycle || "monthly"}${billedByShopify ? " through Shopify" : ""}`}
-                  {!isFreePlan && !billedByShopify && subscription.current_period_end &&
+                  {!isFreePlan && !billedByShopify && !subscription.cancel_at_period_end && subscription.current_period_end &&
                     ` · Next renewal ${new Date(subscription.current_period_end).toLocaleDateString()}`}
                 </p>
               </div>
@@ -225,9 +260,27 @@ export default function BillingPage() {
                 </p>
               )}
 
+              {billedByPolar && !isFreePlan && (
+                <p className="text-xs text-muted-foreground">
+                  Change your plan or card, cancel, or download invoices with Manage billing.
+                </p>
+              )}
+
+              {portalError && <p className="text-xs text-red-600">{portalError}</p>}
+
               <div className="flex flex-wrap gap-2 border-t pt-3">
                 {billedByShopify ? (
                   <ShopifyPlanAction manageUrl={shopifyManageUrl} label={isFreePlan ? "Upgrade plan in Shopify" : "Manage plan in Shopify"} />
+                ) : billedByPolar && !isFreePlan ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={openPortal}
+                    disabled={portalLoading}
+                    className="gap-1 border-emerald-600 text-emerald-800 hover:bg-emerald-600 hover:text-white"
+                  >
+                    {portalLoading ? "Opening…" : "Manage billing"} <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
                 ) : (
                   <Link href="/pricing?cycle=monthly">
                     <Button

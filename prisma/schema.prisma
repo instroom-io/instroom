@@ -259,6 +259,8 @@ model Brand {
   description String?  @db.Text
   website_url String?
   is_active   Boolean  @default(true)
+  // Report footer; null = by plan.
+  report_footer Boolean?
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
 
@@ -270,6 +272,7 @@ model Brand {
   partners     BrandPartner[]
   tierSettings BrandTierSettings?
   attributions Attribution[]
+  reportShareLinks ReportShareLink[]
 
   @@index([owner_id])
   @@index([slug])
@@ -1299,4 +1302,19 @@ model TikTokConnection {
   updated_at         DateTime  @updatedAt
 
   influencer Influencer @relation(fields: [influencer_id], references: [id], onDelete: Cascade)
+}
+
+model ReportShareLink {
+  id         String    @id @default(cuid()) @db.VarChar(30)
+  token      String    @unique @db.VarChar(64)
+  brand_id   String    @db.VarChar(30)
+  created_by String    @db.VarChar(30)
+  // Analytics filters when the link was made.
+  filters    Json
+  created_at DateTime  @default(now())
+  revoked_at DateTime?
+
+  brand Brand @relation(fields: [brand_id], references: [id], onDelete: Cascade)
+
+  @@index([brand_id])
 }

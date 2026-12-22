@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { signIn } from "next-auth/react"
+import { trackEvent } from "@/lib/analytics"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 import {
@@ -241,6 +242,8 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
         password: formData.password,
         redirect: false,
       })
+
+      trackEvent("sign_up", { method: "email" })
 
       if (signInResult?.error) {
         setError("Account created, but login failed. Please try signing in.")

@@ -4,7 +4,8 @@ import { MainFooter } from "@/components/shared/main-footer"
 
 export const metadata = {
   title: "Free Tools | Instroom",
-  description: "Free tools for creators and brands — rate calculator.",
+  description: "Free tools from Instroom for creators and brands, starting with an influencer rate calculator to estimate fair rates for sponsored content.",
+  alternates: { canonical: "/tools" },
 }
 
 const TOOLS = [

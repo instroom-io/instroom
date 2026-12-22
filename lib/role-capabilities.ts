@@ -96,6 +96,9 @@ export function canViewListActivity(role: string | null | undefined): boolean {
   return role === "owner" || role === "manager"
 }
 
+/** Report share links: owner and managers only. */
+export const canManageShareLinks = canManageColumns
+
 export function pageForPath(pathname: string): BrandPage | null {
   for (const [page, path] of Object.entries(PAGE_PATHS) as [BrandPage, string][]) {
     if (pathname === path || pathname.startsWith(`${path}/`)) return page
