@@ -14,11 +14,15 @@ import "server-only"
 import crypto from "crypto"
 import { prisma } from "@/lib/prisma"
 import { logActivity } from "@/lib/activity-log"
-import { collabTypeOf } from "@/lib/collab-types"
+import { collabOf, collabTypeOf } from "@/lib/collab-types"
 import { getDeliverables } from "@/lib/deliverables"
 import { readReceived, type ReceivedItem } from "@/lib/content-received"
 import { ensureFolder, getDriveConnection, type DriveConnection } from "@/lib/google-drive"
-import { parseDetails } from "@/lib/post-tracker/apply"
+import { parseDetails, postTrackerColumn } from "@/lib/post-tracker/apply"
+import { mapClosedToPipelineFields } from "@/lib/post-tracker-status"
+import { clearNoPostMarkers } from "@/lib/post-tracker/no-post"
+import { ALL_POSTS_DELIVERED_SOURCE, postsProgress } from "@/lib/post-tracker/completion"
+import { brandOwnerId, logStageMove } from "@/lib/stage-history"
 
 export const UPLOAD_ACTION = "posttracker.content_received"
 const UPLOADS_FOLDER = "UGC uploads"
@@ -157,6 +161,11 @@ export async function recordReceived(
     }
   })
 
+  // UGC without Affiliate delivers content, not posts (INS-048): content in
+  // moves the card to "Posted / Content received", and to Completed once every
+  // content piece owed is in.
+  await moveOnContentReceived(ctx.brandInfluencerId, ctx.brandId)
+
   // History is written by a person; a creator upload is logged under the brand
   // owner, marked as coming from the creator's link.
   const userId = actor.userId ?? (await prisma.brand.findUnique({ where: { id: ctx.brandId }, select: { owner_id: true } }))?.owner_id
@@ -176,4 +185,55 @@ export async function recordReceived(
     })
   }
   return readReceived(details)
+}
+
+const CONTENT_SOURCE = "Content received"
+
+/**
+ * Delivered / No post → Posted (shown as "Posted / Content received") when a
+ * UGC-without-Affiliate creator's content arrives, then → Completed when all
+ * content owed is in. Same writes as a detected post (lib/post-tracker/apply).
+ */
+export async function moveOnContentReceived(brandInfluencerId: string, brandId: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await prisma.brandInfluencer.findUnique({
+      where: { id: brandInfluencerId },
+      select: { stage: true, product_details: true, shipped_at: true, delivered_at: true, posted_at: true, post_url: true, updated_at: true },
+    })
+    if (!row) return
+    const details = parseDetails(row.product_details) ?? {}
+    const collab = collabOf(details)
+    if (collab?.type !== "ugc" || collab.affiliate) return
+    const column = postTrackerColumn(row.stage ?? 0, details)
+    const data: Record<string, unknown> = {}
+    const moving = column === "Delivered" || column === "No post"
+    if (moving) {
+      clearNoPostMarkers(details)
+      delete details.deliveredSince
+      Object.assign(data, mapClosedToPipelineFields("Posted", {
+        shipped_at: row.shipped_at, delivered_at: row.delivered_at, posted_at: row.posted_at,
+      }))
+      details.closedStatus = "Posted"
+      details.completed = false
+    }
+    const autoCompleted =
+      details.closedStatus === "Posted" && details.completed !== true &&
+      postsProgress(details.paidCollab, row.post_url, true, String(details.driveLink ?? "")).complete
+    if (autoCompleted) details.completed = true
+    if (!moving && !autoCompleted) return
+    data.product_details = JSON.stringify(details)
+    const res = await prisma.brandInfluencer.updateMany({
+      where: { id: brandInfluencerId, brand_id: brandId, updated_at: row.updated_at },
+      data,
+    })
+    if (res.count === 0) { await new Promise((r) => setTimeout(r, 50 * (attempt + 1))); continue }
+    const ownerId = await brandOwnerId(brandId)
+    if (ownerId && moving && column) {
+      await logStageMove({ brandId, userId: ownerId, action: "posttracker.stage_changed", entityId: brandInfluencerId, from: column, to: "Posted", automaticSource: CONTENT_SOURCE })
+    }
+    if (ownerId && autoCompleted) {
+      await logStageMove({ brandId, userId: ownerId, action: "posttracker.stage_changed", entityId: brandInfluencerId, from: "Posted", to: "Completed", automaticSource: ALL_POSTS_DELIVERED_SOURCE })
+    }
+    return
+  }
 }
