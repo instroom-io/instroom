@@ -248,6 +248,8 @@ interface UseClosedDataReturn {
   updateUsageRights: (id: string, patch: UsageRightsPatch) => Promise<boolean>
   /** Tick Affiliate after the deal (INS-045). */
   addAffiliate: (id: string, input: AddAffiliateInput) => Promise<{ ok: boolean; error?: string }>
+  /** Tick Paid after the deal, with its fee (INS-044). */
+  addPaid: (id: string, agreedRate: number, currency: string) => Promise<{ ok: boolean; error?: string }>
   updatePostUrl: (id: string, postUrl: string) => Promise<boolean>
   updateOrderDetails: (id: string, fields: OrderDetailsFields) => Promise<boolean>
   /**
@@ -951,6 +953,35 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     [brandId, cacheKey, setDataCached, beginWrite, endWrite]
   )
 
+  // ── Add Paid later (INS-044) ──────────────────────────────────────────────
+  // Not optimistic: the server checks the type and logs History, and the
+  // Payment tab only appears once it has said yes.
+  const addPaid = useCallback(
+    async (id: string, agreedRate: number, currency: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!brandId) return { ok: false }
+      try {
+        const res = await rowFetch(id, `/api/brand/${brandId}/closed/${id}`, {
+          method:  "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify({ addPaid: { agreedRate, currency } }),
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          return { ok: false, error: typeof body?.error === "string" ? body.error : undefined }
+        }
+        setDataCached((prev) => prev.map((item) =>
+          item.id === id && item.collab
+            ? { ...item, collab: { ...item.collab, paid: true }, agreedRate, currency }
+            : item))
+        invalidateInfluencerDerivedCaches(brandId, [closedCacheKey(brandId!)])
+        return { ok: true }
+      } catch {
+        return { ok: false }
+      }
+    },
+    [brandId, setDataCached]
+  )
+
   // ── Add Affiliate later (INS-045) ─────────────────────────────────────────
   // Not optimistic: the server checks the type and logs History.
   const addAffiliate = useCallback(
@@ -1336,6 +1367,7 @@ export function useClosedData(brandId?: string): UseClosedDataReturn {
     updateDeal,
     updateUsageRights,
     addAffiliate,
+    addPaid,
     updatePostUrl,
     updateOrderDetails,
     updatePostDetails,

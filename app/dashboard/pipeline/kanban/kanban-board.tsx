@@ -45,6 +45,8 @@ import InfluencerProfileSidebar, {
   type Campaign,
 } from "@/components/InfluencerProfileSidebar"
 
+import { CurrencyPicker, useWorkspaceCurrency } from "@/components/currency/currency-picker"
+import { isCurrencyCode } from "@/lib/currencies"
 import { AffiliateSetupEditor, CommissionInput, parseCommission, setupForPlatforms } from "@/components/collab/affiliate-setup-editor"
 import { primaryMethod, setupFromMethod, type AffiliateSetup, type CommissionType } from "@/lib/affiliate-setup"
 import { usePipelineData, applyStatusChange, withCollab, type PipelineInfluencer } from "@/hooks/usePipelineData"
@@ -448,7 +450,7 @@ function TagSelect({ label, options, selected, onChange, colorClass = "bg-[#1FAE
 interface CollabTypeModalProps {
   influencer: PipelineInfluencer
   /** agreedRate with Paid; commissionRate (%) with Affiliate. */
-  onConfirm: (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number, commissionFixed?: number) => void
+  onConfirm: (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number, currency?: string, commissionFixed?: number) => void
   onCancel: () => void
   /** Set when the modal drives a bulk move — one collab type applies to all. */
   bulkCount?: number
@@ -750,6 +752,7 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
                 usageRightsPeriod,
                 needsFee ? parsedFee : undefined,
                 needsCommission && commissionType === "percent" && parsedCommission !== null ? parsedCommission : undefined,
+                needsFee ? feeCurrency : undefined,
                 needsCommission && commissionType === "fixed" && parsedCommission !== null ? parsedCommission : undefined,
               )}
               disabled={Boolean(blockedReason)}
@@ -1309,12 +1312,12 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // Confirming a Collaboration Type is the single action that both marks the
   // deal agreed and moves the influencer into Post Tracker with its default
   // initial status — no separate "Move to Post Tracker" click needed anymore.
-  const handleCollabTypeConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number, commissionFixed?: number) => {
+  const handleCollabTypeConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number, currency?: string, commissionFixed?: number) => {
     if (!pendingCollabId || !collabModalInfluencer) return
     const collabName = collabLabel({ type: collabType, ...addons })
     scheduleMove(
       [{ id: pendingCollabId, newStatus: "Deal Agreed", name: collabModalInfluencer.influencer,
-         extra: { collaborationType: collabType, deal, addons, usageRights, usageRightsPeriod, agreedRate, commissionRate, commissionFixed } }],
+         extra: { collaborationType: collabType, deal, addons, usageRights, usageRightsPeriod, agreedRate, currency, commissionRate, commissionFixed } }],
       `${collabModalInfluencer.influencer} moved to Post Tracker · ${collabName}`,
       { stageTitle: "Post Tracker" }
     )

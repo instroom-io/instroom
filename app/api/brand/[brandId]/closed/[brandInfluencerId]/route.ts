@@ -1,6 +1,7 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
 import { affiliateSetupSummary, parseAffiliateSetup, primaryMethod } from "@/lib/affiliate-setup"
+import { formatMoney, isCurrencyCode } from "@/lib/currencies"
 import {
   collabLabel, collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
 } from "@/lib/collab-types"
@@ -98,6 +99,8 @@ export async function PATCH(
       deal,
       // Tick Affiliate later, any stage (INS-045).
       addAffiliate,
+      // Tick Paid later, e.g. the brand pays for usage rights (INS-044).
+      addPaid,
       // Usage rights "For how long?" (INS-040).
       usageRightsPeriod,
       // No-deliverable case only.
@@ -332,6 +335,24 @@ export async function PATCH(
       if (!next) return NextResponse.json({ error: "Invalid campaignType" }, { status: 400 })
       productDetails.collab = next
       productDetails.campaignType = next.type
+    }
+    // Paid ticked after the deal (INS-044): needs the fee and its currency.
+    let addonChange: { from: string; to: string } | null = null
+    let paidFee: { agreed_rate: number; currency: string } | null = null
+    if (addPaid !== undefined) {
+      const fee = Number((addPaid as { agreedRate?: unknown })?.agreedRate)
+      const cur = String((addPaid as { currency?: unknown })?.currency ?? "").toUpperCase()
+      if (!Number.isFinite(fee) || fee <= 0) return NextResponse.json({ error: "Enter the fee to add Paid." }, { status: 400 })
+      if (!isCurrencyCode(cur)) return NextResponse.json({ error: "Invalid currency" }, { status: 400 })
+      const current = collabOf(productDetails)
+      if (!current || current.type === "seeding") {
+        return NextResponse.json({ error: "Paid can't be added to Seeding." }, { status: 400 })
+      }
+      if (current.paid) return NextResponse.json({ error: "This deal is already Paid." }, { status: 409 })
+      const next = { ...current, paid: true }
+      productDetails.collab = next
+      paidFee = { agreed_rate: fee, currency: cur }
+      addonChange = { from: collabLabel(current), to: `${collabLabel(next)} (${formatMoney(fee, cur)})` }
     }
     // Affiliate ticked after the deal (INS-045): methods per platform and an
     // optional commission (% or fixed per sale). Logged in History.
@@ -691,6 +712,12 @@ export async function PATCH(
       logActivity({
         brandId, userId: session.user.id, action: "influencer.usage_rights_period_changed",
         entityType: "brand_influencer", entityId: brandInfluencerId, details: periodChange,
+      }).catch(console.error)
+    }
+    if (addonChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.addon_added",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: addonChange,
       }).catch(console.error)
     }
     if (affiliateChange) {
