@@ -211,3 +211,56 @@ export async function getDriveFolder(accessToken: string, folderId: string): Pro
   const file = (await res.json()) as { id: string; name: string; mimeType: string; trashed?: boolean }
   return file.mimeType === FOLDER_MIME && !file.trashed ? { id: file.id, name: file.name } : null
 }
+
+/**
+ * Open a resumable upload session in folderId and return its session URL.
+ * The browser then sends the bytes straight to Google (no Vercel body limit),
+ * so `origin` must be the page's origin: Google only answers that origin's
+ * CORS requests on the session. The session URL itself carries the right to
+ * upload this one file; it never exposes the brand's token.
+ */
+export async function startResumableUpload(params: {
+  accessToken: string
+  folderId: string
+  name: string
+  mimeType: string
+  size: number
+  origin: string
+}): Promise<string> {
+  const { accessToken, folderId, name, mimeType, size, origin } = params
+  const res = await fetchRetrying(`${UPLOAD_API}/files?uploadType=resumable&fields=id,name,size,mimeType,webViewLink,parents&supportsAllDrives=true`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json; charset=UTF-8",
+      "X-Upload-Content-Type": mimeType,
+      "X-Upload-Content-Length": String(size),
+      Origin: origin,
+    },
+    body: JSON.stringify({ name, parents: [folderId] }),
+  })
+  const sessionUrl = res.headers.get("location")
+  if (!res.ok || !sessionUrl) throw new Error(`Drive upload start failed (${res.status}): ${(await res.text()).slice(0, 200)}`)
+  return sessionUrl
+}
+
+export type DriveFileMeta = { id: string; name: string; size: number; mimeType: string; webViewLink: string; parents: string[]; trashed: boolean }
+
+/** A file's details, or null when the app can't see it (not created by it, or gone). */
+export async function getDriveFileMeta(accessToken: string, fileId: string): Promise<DriveFileMeta | null> {
+  const res = await fetchRetrying(
+    `${API}/files/${encodeURIComponent(fileId)}?fields=id,name,size,mimeType,webViewLink,parents,trashed&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  )
+  if (!res.ok) return null
+  const f = (await res.json()) as { id: string; name: string; size?: string; mimeType: string; webViewLink: string; parents?: string[]; trashed?: boolean }
+  return { id: f.id, name: f.name, size: Number(f.size ?? 0), mimeType: f.mimeType, webViewLink: f.webViewLink, parents: f.parents ?? [], trashed: !!f.trashed }
+}
+
+/** Anyone with the link can view (brand members who don't own the Drive), same as saved posts. */
+export async function shareWithLink(accessToken: string, fileId: string): Promise<void> {
+  await driveJson(accessToken, `${API}/files/${fileId}/permissions?supportsAllDrives=true`, {
+    method: "POST",
+    body: JSON.stringify({ role: "reader", type: "anyone" }),
+  })
+}

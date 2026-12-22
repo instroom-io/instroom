@@ -27,6 +27,8 @@ export interface CampaignDeliverable {
   driveLink?: string
   /** Unset falls back to the influencer-level value. */
   usageRights?: string
+  /** Ad-only post (INS-046): not public, so metrics aren't fetched. Counts as posted. */
+  adOnly?: boolean
   /** The deal slot this post fills (lib/deal-posts), e.g. instagram + story. */
   platform?: string
   format?: string

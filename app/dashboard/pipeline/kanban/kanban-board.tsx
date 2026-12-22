@@ -45,6 +45,12 @@ import InfluencerProfileSidebar, {
   type Campaign,
 } from "@/components/InfluencerProfileSidebar"
 
+import { CurrencyPicker, useWorkspaceCurrency } from "@/components/currency/currency-picker"
+import { isCurrencyCode } from "@/lib/currencies"
+import { AffiliateSetupEditor, CommissionInput, parseCommission, setupForPlatforms } from "@/components/collab/affiliate-setup-editor"
+import { primaryMethod, setupFromMethod, type AffiliateSetup, type CommissionType } from "@/lib/affiliate-setup"
+import { AdsSetupEditor, adsForPlatforms } from "@/components/collab/ads-setup-editor"
+import type { AdsSetup } from "@/lib/ads-setup"
 import { usePipelineData, applyStatusChange, withCollab, type PipelineInfluencer } from "@/hooks/usePipelineData"
 import { invalidateInfluencerDerivedCaches, pipelineCacheKey } from "@/lib/cache-invalidation"
 import { DataSyncStatus } from "@/components/data-sync-status"
@@ -61,8 +67,8 @@ import { InfoTooltip } from "@/components/shared/anchored-tooltip"
 import { dealNeedsPosts, dealPlatformFor, isUgcDeal, type DealInput } from "@/lib/deal-posts"
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import {
-  AFFILIATE_METHODS, COLLAB_TYPE_INFO, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_YES_TIP, asksUsageRights, collabLabel,
-  USAGE_RIGHTS_PERIODS, type AffiliateMethod, type CollabAddons, type UsageRightsAnswer, type UsageRightsPeriod,
+  COLLAB_TYPE_INFO, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_YES_TIP, asksUsageRights, collabLabel,
+  USAGE_RIGHTS_PERIODS, type CollabAddons, type UsageRightsAnswer, type UsageRightsPeriod,
 } from "@/lib/collab-types"
 
 /** Commission-based types; the hand-over asks for the rate. */
@@ -106,7 +112,11 @@ type MoveExtra = {
   usageRights?: UsageRightsAnswer
   usageRightsPeriod?: UsageRightsPeriod
   agreedRate?: number
+  /** Currency of the flat fee (INS-044). */
+  currency?: string
   commissionRate?: number
+  /** A fixed commission per sale instead of a % (INS-045). */
+  commissionFixed?: number
 }
 interface PendingMove { id: string; newStatus: string; extra?: MoveExtra; name?: string }
 interface PendingGroup {
@@ -442,7 +452,7 @@ function TagSelect({ label, options, selected, onChange, colorClass = "bg-[#1FAE
 interface CollabTypeModalProps {
   influencer: PipelineInfluencer
   /** agreedRate with Paid; commissionRate (%) with Affiliate. */
-  onConfirm: (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number) => void
+  onConfirm: (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number, currency?: string, commissionFixed?: number) => void
   onCancel: () => void
   /** Set when the modal drives a bulk move — one collab type applies to all. */
   bulkCount?: number
@@ -472,7 +482,11 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
   // Add-ons on top of the type (basic version until INS-044/045). Hidden for
   // Seeding, which never has any.
   const [paid, setPaid] = useState(() => !bulkCount && influencer.collab?.paid === true)
-  const [affiliate, setAffiliate] = useState<AffiliateMethod | null>(() => (bulkCount ? null : influencer.collab?.affiliate ?? null))
+  const [affiliateOn, setAffiliateOn] = useState(() => !bulkCount && Boolean(influencer.collab?.affiliate))
+  // Methods per platform (INS-045); a deal saved before keeps its one method.
+  const [affSetup, setAffSetup] = useState<AffiliateSetup>(() =>
+    influencer.collab?.affiliateSetup
+      ?? (influencer.collab?.affiliate ? setupFromMethod(influencer.collab.affiliate, ["instagram", "facebook", "youtube", "tiktok"]) : {}))
   const showAddons = selectedType !== null && selectedType !== "seeding"
 
   // Usage rights (INS-039): a required Yes / No for Gifting, nothing
@@ -484,20 +498,33 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
   // "For how long?" (INS-040), only with Yes. Default: not discussed yet.
   const [period, setPeriod] = useState<UsageRightsPeriod>("")
   const usageRightsPeriod = usageRights === "granted" ? period : undefined
-  const addons: CollabAddons = showAddons ? { paid, affiliate } : { paid: false, affiliate: null }
+  const effSetup = setupForPlatforms(affSetup, deal.platforms)
+  // Ads (INS-046): how each platform runs the ad. TikTok is always Spark.
+  const [adsOn, setAdsOn] = useState(() => !bulkCount && Boolean(influencer.collab?.ads))
+  const [adsSetup, setAdsSetup] = useState<AdsSetup>(() => influencer.collab?.ads ?? {})
+  const effAds = adsForPlatforms(adsSetup, deal.platforms)
+  const adsMissing = adsOn && (["instagram", "facebook"] as const).some((p) => deal.platforms.includes(p) && !effAds[p])
+    
+  const addons: CollabAddons = showAddons
+    ? { paid, affiliate: affiliateOn ? primaryMethod(effSetup) : null, ...(affiliateOn ? { affiliateSetup: effSetup } : {}), ...(adsOn ? { ads: effAds } : {}) }
+    : { paid: false, affiliate: null }
 
   // Flat fee: required for paid types; not asked on bulk moves.
   const [flatFee, setFlatFee] = useState(influencer.agreedRate ? String(influencer.agreedRate) : "")
-  const [feeTouched, setFeeTouched] = useState(false)
+  // Currency (INS-044): the creator's saved one, else the workspace currency.
+  const workspaceCurrency = useWorkspaceCurrency()
+  const [pickedCurrency, setPickedCurrency] = useState<string | null>(isCurrencyCode(influencer.currency) ? influencer.currency : null)
+  const feeCurrency = pickedCurrency ?? workspaceCurrency ?? "USD"
   const needsFee = !bulkCount && addons.paid
   const parsedFee = Number(flatFee.replace(/[$,\s]/g, ""))
   const feeValid = flatFee.trim() !== "" && Number.isFinite(parsedFee) && parsedFee > 0
 
+  // Commission per sale: % or a fixed amount (INS-045).
+  const [commissionType, setCommissionType] = useState<CommissionType>("percent")
   const [commission, setCommission] = useState(influencer.commissionRate != null ? String(influencer.commissionRate) : "")
   const needsCommission = !bulkCount && addons.affiliate !== null
-  const parsedCommission = Number(commission.replace(/[%\s]/g, ""))
-  const commissionBlank = commission.trim() === ""
-  const commissionValid = commissionBlank || (Number.isFinite(parsedCommission) && parsedCommission >= 0 && parsedCommission <= 100)
+  const parsedCommission = parseCommission(commissionType, commission)
+  const commissionValid = !Number.isNaN(parsedCommission)
 
   // Why "Move to Post Tracker" is blocked, shown in the footer.
   const blockedReason = !selectedType
@@ -505,7 +532,8 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
     : dealBlocked
       ?? (rightsMissing ? "Answer usage rights (Yes or No) to continue"
       : needsFee && !feeValid ? "Enter the fee amount to continue"
-      : needsCommission && !commissionValid ? "Enter a commission between 0 and 100% to continue"
+      : adsMissing ? "Choose how Instagram / Facebook run the ad (code or Trybe) to continue"
+      : needsCommission && !commissionValid ? (commissionType === "fixed" ? "Enter a commission amount above 0 to continue" : "Enter a commission between 0 and 100% to continue")
       : null)
 
   return (
@@ -596,7 +624,7 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
         {/* Platforms and posts required by format — Post Tracker counts the
             creator's progress against these (lib/deal-posts). */}
         {selectedType && (
-          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} />
+          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcDeal(selectedType)} profilePlatform={bulkCount ? null : dealPlatformFor(influencer.platform)} />
         )}
 
         {selectedType && selectedType !== "seeding" && (
@@ -660,28 +688,31 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
                   <span className="block text-[11px] text-gray-500 mt-0.5">Flat fee on top.</span>
                 </span>
               </label>
-              <div className={`p-3 rounded-xl border transition ${affiliate ? "border-green-500 bg-green-50" : "border-gray-200 bg-white"}`}>
+              <div className={`p-3 rounded-xl border transition sm:col-span-2 ${affiliateOn ? "border-green-500 bg-green-50" : "border-gray-200 bg-white"}`}>
                 <label className="flex items-start gap-2.5 cursor-pointer">
-                  <input type="checkbox" checked={affiliate !== null} onChange={(e) => setAffiliate(e.target.checked ? "link" : null)} className="mt-0.5 accent-green-600" />
+                  <input type="checkbox" checked={affiliateOn} onChange={(e) => setAffiliateOn(e.target.checked)} className="mt-0.5 accent-green-600" />
                   <span>
                     <span className="block text-sm font-semibold text-gray-900">Affiliate</span>
-                    <span className="block text-[11px] text-gray-500 mt-0.5">Earns a commission on each sale.</span>
+                    <span className="block text-[11px] text-gray-500 mt-0.5">Earns a commission on each sale: a fixed amount ($) or a percentage (%).</span>
                   </span>
                 </label>
-                {affiliate !== null && (
-                  <div className="flex flex-wrap gap-1.5 mt-2 pl-6">
-                    {AFFILIATE_METHODS.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setAffiliate(m.id)}
-                        aria-pressed={affiliate === m.id}
-                        className={`px-2 h-6 rounded-md border text-[11px] font-medium ${affiliate === m.id ? "border-green-600 bg-white text-green-700" : "border-gray-200 bg-white text-gray-500 hover:border-gray-300"}`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
+                {affiliateOn && <AffiliateSetupEditor platforms={deal.platforms} value={effSetup} onChange={(n) => setAffSetup((prev) => ({ ...prev, ...n }))} />}
+              </div>
+              <div className={`p-3 rounded-xl border transition sm:col-span-2 ${adsOn ? "border-green-500 bg-green-50" : "border-gray-200 bg-white"}`}>
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input type="checkbox" checked={adsOn} onChange={(e) => setAdsOn(e.target.checked)} className="mt-0.5 accent-green-600" />
+                  <span>
+                    <span className="block text-sm font-semibold text-gray-900">Ads</span>
+                    <span className="block text-[11px] text-gray-500 mt-0.5">The brand runs the creator&apos;s post as a paid ad.</span>
+                  </span>
+                </label>
+                {adsOn && (
+                  <AdsSetupEditor
+                    platforms={deal.platforms}
+                    value={effAds}
+                    onChange={(n) => setAdsSetup((prev) => ({ ...prev, ...n }))}
+                    usageRightsNo={usageRights === "not_granted"}
+                  />
                 )}
               </div>
             </div>
@@ -695,39 +726,32 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
               {needsFee && (
                 <div>
                   <p className="text-[11px] font-semibold text-gray-600 mb-1.5">Flat fee (agreed rate)</p>
-                  <div className={`flex items-center gap-2 h-9 px-3 bg-white border rounded-lg ${feeTouched && !feeValid ? "border-red-300" : "border-gray-200 focus-within:border-green-500"}`}>
-                    <span className="text-xs font-semibold text-gray-400">$</span>
-                    <input
-                      value={flatFee}
-                      inputMode="decimal"
-                      placeholder="e.g. 500"
-                      onChange={(e) => setFlatFee(e.target.value)}
-                      onBlur={() => setFeeTouched(true)}
-                      className="flex-1 min-w-0 text-xs text-gray-700 bg-transparent focus:outline-none"
-                    />
+                  <div className="flex items-center gap-1.5">
+                    <CurrencyPicker value={feeCurrency} onChange={setPickedCurrency} />
+                    <div className={`flex-1 flex items-center gap-2 h-9 px-3 bg-white border rounded-lg ${!feeValid ? "border-[#F4B740] ring-1 ring-[#F4B740]/40" : "border-gray-200 focus-within:border-green-500"}`}>
+                      <input
+                        value={flatFee}
+                        inputMode="decimal"
+                        placeholder="e.g. 500"
+                        aria-invalid={!feeValid}
+                        onChange={(e) => setFlatFee(e.target.value)}
+                        className="flex-1 min-w-0 text-xs text-gray-700 bg-transparent focus:outline-none"
+                      />
+                    </div>
                   </div>
-                  <p className={`text-[11px] mt-1.5 ${feeTouched && !feeValid ? "text-red-500" : "text-gray-400"}`}>
-                    {feeTouched && !feeValid ? "Enter the flat fee agreed with the influencer." : "Required. Used for spend and ROAS."}
+                  <p className={`text-[11px] mt-1.5 ${!feeValid ? "text-[#7a5300] font-medium" : "text-gray-400"}`}>
+                    {!feeValid ? "Enter the fee to continue" : "Required. Used for spend and ROAS."}
                   </p>
                 </div>
               )}
               {needsCommission && (
-                <div>
-                  <p className="text-[11px] font-semibold text-gray-600 mb-1.5">Commission rate</p>
-                  <div className={`flex items-center gap-2 h-9 px-3 bg-white border rounded-lg ${commissionValid ? "border-gray-200 focus-within:border-green-500" : "border-red-300"}`}>
-                    <input
-                      value={commission}
-                      inputMode="decimal"
-                      placeholder="e.g. 10"
-                      onChange={(e) => setCommission(e.target.value)}
-                      className="flex-1 min-w-0 text-xs text-gray-700 bg-transparent focus:outline-none"
-                    />
-                    <span className="text-xs font-semibold text-gray-400">%</span>
-                  </div>
-                  <p className={`text-[11px] mt-1.5 ${commissionValid ? "text-gray-400" : "text-red-500"}`}>
-                    {commissionValid ? "Optional. Commission per sale." : "Enter a percentage between 0 and 100."}
-                  </p>
-                </div>
+                <CommissionInput
+                  type={commissionType}
+                  onType={setCommissionType}
+                  value={commission}
+                  onChange={setCommission}
+                  valid={commissionValid}
+                />
               )}
             </div>
           </div>
@@ -753,7 +777,9 @@ function CollabTypeModal({ influencer, onConfirm, onCancel, bulkCount }: CollabT
                 usageRights,
                 usageRightsPeriod,
                 needsFee ? parsedFee : undefined,
-                needsCommission && !commissionBlank ? parsedCommission : undefined,
+                needsCommission && commissionType === "percent" && parsedCommission !== null ? parsedCommission : undefined,
+                needsFee ? feeCurrency : undefined,
+                needsCommission && commissionType === "fixed" && parsedCommission !== null ? parsedCommission : undefined,
               )}
               disabled={Boolean(blockedReason)}
               title={blockedReason ?? undefined}
@@ -870,7 +896,7 @@ function PipelineCardBase({ influencer, onOpenSidebar, onStatusChange, canApprov
           // Title shows the add-ons too, e.g. "Gifting · Paid".
           const collab = collabType && { ...collabType, title: collabLabel(influencer.collab ?? { type: collabType.id, paid: false, affiliate: null }) }
 
-          const deal = collab ? formatDealRate(influencer.agreedRate, influencer.commissionRate) : "—"
+          const deal = collab ? formatDealRate(influencer.agreedRate, influencer.commissionRate, influencer.currency) : "—"
           if (!inPostTracker && !collab) return null
 
           const chip = "inline-flex items-center gap-1 h-5 px-2 text-[10px] font-medium rounded-full border [&_svg]:w-2.5 [&_svg]:h-2.5 [&_svg]:flex-shrink-0"
@@ -1171,7 +1197,7 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
       const m = byId.get(item.id)
       if (!m) return item
       const moved = withCollab(applyStatusChange(item, m.newStatus, m.extra?.niReason, m.extra?.collaborationType, m.extra?.declineNotes), m.extra?.collaborationType, m.extra?.addons)
-      return m.extra?.agreedRate !== undefined ? { ...moved, agreedRate: m.extra.agreedRate } : moved
+      return m.extra?.agreedRate !== undefined ? { ...moved, agreedRate: m.extra.agreedRate, ...(m.extra.currency ? { currency: m.extra.currency } : {}) } : moved
     })
   }, [serverData, pendingGroups])
 
@@ -1312,12 +1338,12 @@ export default function PipelinePage({ brandId }: PipelinePageProps) {
   // Confirming a Collaboration Type is the single action that both marks the
   // deal agreed and moves the influencer into Post Tracker with its default
   // initial status — no separate "Move to Post Tracker" click needed anymore.
-  const handleCollabTypeConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number) => {
+  const handleCollabTypeConfirm = async (collabType: CollabType, deal: DealInput, addons: CollabAddons, usageRights: UsageRightsAnswer | undefined, usageRightsPeriod: UsageRightsPeriod | undefined, agreedRate?: number, commissionRate?: number, currency?: string, commissionFixed?: number) => {
     if (!pendingCollabId || !collabModalInfluencer) return
     const collabName = collabLabel({ type: collabType, ...addons })
     scheduleMove(
       [{ id: pendingCollabId, newStatus: "Deal Agreed", name: collabModalInfluencer.influencer,
-         extra: { collaborationType: collabType, deal, addons, usageRights, usageRightsPeriod, agreedRate, commissionRate } }],
+         extra: { collaborationType: collabType, deal, addons, usageRights, usageRightsPeriod, agreedRate, currency, commissionRate, commissionFixed } }],
       `${collabModalInfluencer.influencer} moved to Post Tracker · ${collabName}`,
       { stageTitle: "Post Tracker" }
     )

@@ -123,8 +123,12 @@ interface UsePipelineDataReturn {
     usageRightsPeriod?: string
     /** Flat fee (agreed rate) from the hand-over. */
     agreedRate?: number
+    /** Its currency (INS-044). */
+    currency?: string
     /** Commission rate (%) entered on the hand-over. */
     commissionRate?: number
+    /** Or a fixed commission per sale (INS-045). */
+    commissionFixed?: number
     /**
      * Skip marking the OTHER views stale after this row succeeds.
      *
@@ -631,8 +635,11 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         usageRightsPeriod?: string
         /** Flat fee (agreed rate) from the hand-over. */
         agreedRate?: number
+        currency?: string
         /** Commission rate (%) entered on the hand-over. */
         commissionRate?: number
+        /** Or a fixed commission per sale (INS-045). */
+        commissionFixed?: number
         /**
          * Skip marking the OTHER views stale after this row succeeds.
          *
@@ -681,6 +688,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
           return {
             ...moved,
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
+            ...(extra?.currency ? { currency: extra.currency } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
           }
         })
@@ -776,7 +784,9 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
             ...(extra?.usageRights ? { usageRights: extra.usageRights } : {}),
             ...(extra?.usageRightsPeriod !== undefined ? { usageRightsPeriod: extra.usageRightsPeriod } : {}),
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
+            ...(extra?.currency ? { currency: extra.currency } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
+            ...(extra?.commissionFixed !== undefined ? { commissionFixed: extra.commissionFixed } : {}),
           }),
         })
 

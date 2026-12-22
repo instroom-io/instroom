@@ -14,17 +14,25 @@
 //
 // Client-safe: no server imports.
 
+import { parseAffiliateSetup, primaryMethod, type AffiliateSetup } from "@/lib/affiliate-setup"
+import { parseAdsSetup, type AdsSetup } from "@/lib/ads-setup"
+
 export type CollabType = "seeding" | "gifting" | "ugc"
 export type AffiliateMethod = "link" | "code" | "tiktok-shop"
 
 export interface Collab {
   type: CollabType
   paid: boolean
+  /** Null = no Affiliate. With a setup, the method that stands for it (older readers). */
   affiliate: AffiliateMethod | null
+  /** Methods per platform (INS-045), see lib/affiliate-setup. */
+  affiliateSetup?: AffiliateSetup
+  /** Ads add-on (INS-046): how each platform runs the ad, see lib/ads-setup. */
+  ads?: AdsSetup
 }
 
 /** What the Deal Agreed pop-up sends next to the type. */
-export type CollabAddons = Pick<Collab, "paid" | "affiliate">
+export type CollabAddons = Pick<Collab, "paid" | "affiliate" | "affiliateSetup" | "ads">
 
 export const COLLAB_TYPE_IDS: CollabType[] = ["seeding", "gifting", "ugc"]
 
@@ -68,10 +76,19 @@ const isAffiliateMethod = (v: unknown): v is AffiliateMethod => AFFILIATE_METHOD
 /** Validates a collab sent by a client (or stored). Seeding never has add-ons. */
 export function parseCollab(raw: unknown): Collab | null {
   if (!raw || typeof raw !== "object") return null
-  const r = raw as { type?: unknown; paid?: unknown; affiliate?: unknown }
+  const r = raw as { type?: unknown; paid?: unknown; affiliate?: unknown; affiliateSetup?: unknown; ads?: unknown }
   if (!isCollabType(r.type)) return null
   if (r.type === "seeding") return { type: "seeding", paid: false, affiliate: null }
-  return { type: r.type, paid: r.paid === true, affiliate: isAffiliateMethod(r.affiliate) ? r.affiliate : null }
+  const affiliate = isAffiliateMethod(r.affiliate) ? r.affiliate : null
+  const setup = affiliate ? parseAffiliateSetup(r.affiliateSetup) : undefined
+  // Any object (even {}: Ads on YouTube only) means Ads is ticked.
+  const ads = r.ads === true || (r.ads !== null && typeof r.ads === "object") ? parseAdsSetup(r.ads) ?? {} : undefined
+  return {
+    type: r.type, paid: r.paid === true,
+    affiliate: setup ? primaryMethod(setup) : affiliate,
+    ...(setup ? { affiliateSetup: setup } : {}),
+    ...(ads ? { ads } : {}),
+  }
 }
 
 /** The deal's collab from product_details: the saved one, else the old campaignType mapped. */
@@ -83,10 +100,18 @@ export function collabOf(productDetails: unknown): Collab | null {
 export const collabTypeOf = (productDetails: unknown): CollabType | null => collabOf(productDetails)?.type ?? null
 
 /** "Gifting · Paid · Affiliate" */
-export function collabLabel(c: Pick<Collab, "type" | "paid" | "affiliate"> | null | undefined): string {
+export function collabLabel(c: (Pick<Collab, "type" | "paid" | "affiliate"> & { ads?: AdsSetup }) | null | undefined): string {
   if (!c) return "Not set"
-  return [COLLAB_TYPE_INFO[c.type].title, c.paid ? "Paid" : null, c.affiliate ? "Affiliate" : null].filter(Boolean).join(" · ")
+  return [COLLAB_TYPE_INFO[c.type].title, c.paid ? "Paid" : null, c.affiliate ? "Affiliate" : null, c.ads ? "Ads" : null].filter(Boolean).join(" · ")
 }
+
+/**
+ * UGC without Affiliate (INS-048): delivers content, not posts. Content
+ * received moves it to "Posted / Content received", and the No post rule is
+ * off. UGC with Affiliate still owes a post, so the rule stays on.
+ */
+export const isUgcContentOnly = (c: Pick<Collab, "type" | "affiliate"> | null | undefined) =>
+  c?.type === "ugc" && !c.affiliate
 
 /** Seeding: no post is owed. */
 export const isSeeding = (type: unknown) => type === "seeding"
@@ -193,4 +218,15 @@ export function usageRightsTimelineText(t: UsageRightsTimeline): string {
     case "ending": return `Usage rights end ${fmtDay(t.end)} (${t.daysLeft === 0 ? "today" : `in ${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"}`}).`
     case "active": return `Usage rights end ${fmtDay(t.end)}.`
   }
+}
+
+/** Confirmation before switching usage rights from Yes to No (INS-041). */
+export const REMOVE_RIGHTS_TITLE = "Remove usage rights?"
+export function removeRightsMessage(who: string, scope: "deal" | "post" = "deal"): string {
+  return (
+    `${who} will no longer give usage rights${scope === "post" ? " for this post" : ""}. ` +
+    "The files Instroom saved to your Google Drive for " + (scope === "post" ? "this post" : "this creator") +
+    " move to the Drive trash (you can restore them there for 30 days). " +
+    "Your team is alerted to stop any ads or reposts using this content."
+  )
 }
