@@ -1,6 +1,7 @@
 // app/api/brand/[brandId]/closed/route.ts
 // FIXED: removed NOT clause that conflicted with OR and blocked for_order_creation records
 
+import { fixedCommissionOf } from "@/lib/affiliate-setup"
 import { readAdCodes } from "@/lib/ads-setup"
 import { collabOf } from "@/lib/collab-types"
 import { readDeal } from "@/lib/deal-posts"

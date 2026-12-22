@@ -64,6 +64,23 @@ export function notifyUsageRightsEnding(
   }))
 }
 
+export function notifyUsageRightsRemoved(
+  brandId: string,
+  brandInfluencerId: string,
+  opts: { filesTrashed: number; driveConnected: boolean; excludeUserId?: string }
+): Promise<void> {
+  return notifyBrandTeam(brandId, brandInfluencerId, "usage_rights_removed", (name, brand) => ({
+    title: `Usage rights removed for ${name}: stop any ads`,
+    message:
+      `${name}${brand} no longer gives usage rights. Stop any ads or reposts using their content. ` +
+      (opts.filesTrashed > 0
+        ? `${opts.filesTrashed} file${opts.filesTrashed === 1 ? "" : "s"} Instroom saved to Google Drive ${opts.filesTrashed === 1 ? "was" : "were"} moved to the Drive trash (restorable for 30 days).`
+        : opts.driveConnected
+          ? "Instroom had no saved files for this creator in Google Drive."
+          : "Google Drive isn't connected, so check for saved copies by hand."),
+  }), opts.excludeUserId)
+}
+
 export function notifyAdCodeExpiring(
   brandId: string,
   brandInfluencerId: string,

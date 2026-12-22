@@ -36,10 +36,14 @@ import {
 } from "@/lib/deal-posts"
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
-import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
+import { LATE_TOOLTIP, LOST_TOOLTIP, NO_POST_AFTER_DAYS, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
+import { CurrencyPicker, useWorkspaceCurrency } from "@/components/currency/currency-picker"
+import { formatMoney, isCurrencyCode } from "@/lib/currencies"
+import { affiliateSetupSummary, missingAttribution, primaryMethod, setupFromMethod, type AffiliateSetup, type CommissionType } from "@/lib/affiliate-setup"
+import { AffiliateSetupEditor, CommissionInput, parseCommission, setupForPlatforms } from "@/components/collab/affiliate-setup-editor"
+import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch, type AddAffiliateInput } from "@/hooks/useClosedData"
 import { ADS_ONLY_NOTE, ADS_ONLY_TIP, TRYBE_NOTE, adCodeState, adsNeedCode, adsSummary, type AdCode } from "@/lib/ads-setup"
 import { AdCodesPanel } from "@/components/collab/ad-codes-panel"
-import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
   getDeliverables, deliverablePostUrl, blankDeliverable,
@@ -1201,6 +1205,7 @@ function PostTrackerCardBase({ inf, onOpen, onMove, onComplete, canApproveInflue
           )}
           {isExit && <NoPostBadge inf={inf} />}
           <UsageRightsBadge inf={inf} />
+          <AffiliateMissingBadge inf={inf} />
           <AdCodeBadge inf={inf} />
           {adsOnlyWhilePermission(inf) && (
             <span title={ADS_ONLY_TIP} className="text-[10px] text-gray-700 bg-gray-100 border border-gray-300 rounded-full px-2 py-0.5 inline-block font-semibold">{ADS_ONLY_NOTE}</span>
@@ -1356,7 +1361,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onAdCodesChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onAddAffiliate, onAddPaid, onAdCodesChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -1374,6 +1379,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   onDealChange: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039). */
   onUsageRightsChange: (id: string, patch: UsageRightsPatch) => Promise<boolean>
+  onAddAffiliate: (id: string, input: AddAffiliateInput) => Promise<boolean>
+  onAddPaid: (id: string, agreedRate: number, currency: string) => Promise<boolean>
   onAdCodesChange: (id: string, adCodes: AdCode[]) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
@@ -2042,6 +2049,12 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
             </div>
             )}
             {rightsTimeline && <UsageRightsNotice t={rightsTimeline} />}
+            {inf.collab?.affiliate && (
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11, color: "#4b5563" }}>
+                <AffiliateMissingBadge inf={inf} />
+                {inf.collab.affiliateSetup && <span>Affiliate: {affiliateSetupSummary(inf.collab.affiliateSetup)}</span>}
+              </div>
+            )}
             {inf.collab?.ads && (
               <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11, color: "#4b5563" }}>
                 <AdCodeBadge inf={inf} />
@@ -2661,7 +2674,7 @@ function PostTrackerContent() {
   // feature for free-tier users. A cached answer resolves on mount instead.
   const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
 
-  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, updateAdCodes, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
+  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, addPaid, addAffiliate, updateAdCodes, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
 
   // Same approach and constant as the Pipeline board (kanban/kanban-board.tsx)
   // — see there for why it's measured rather than a flat vh, and why this
@@ -3129,6 +3142,37 @@ function PostTrackerContent() {
     return ok
   }, [updateUsageRights, canApprove])
 
+  const handleAddPaid = useCallback(async (id: string, agreedRate: number, currency: string): Promise<boolean> => {
+    if (!canApprove) {
+      showToast("Only Owners and Managers can add Paid")
+      return false
+    }
+    const res = await addPaid(id, agreedRate, currency)
+    if (res.ok) {
+      setSelectedInf(p => (p?.id === id && p.collab ? { ...p, collab: { ...p.collab, paid: true }, agreedRate, currency } : p))
+      showToast(`Paid added · ${formatMoney(agreedRate, currency)}`)
+    } else showToast(res.error ?? "Failed to add Paid", "error")
+    return res.ok
+  }, [addPaid, canApprove])
+
+  const handleAddAffiliate = useCallback(async (id: string, input: AddAffiliateInput): Promise<boolean> => {
+    if (!canApprove) {
+      showToast("Only Owners and Managers can add Affiliate")
+      return false
+    }
+    const res = await addAffiliate(id, input)
+    if (res.ok) {
+      setSelectedInf(p => (p?.id === id && p.collab ? {
+        ...p,
+        collab: { ...p.collab, affiliate: primaryMethod(input.affiliateSetup), affiliateSetup: input.affiliateSetup },
+        ...(input.commissionFixed != null ? { commissionFixed: input.commissionFixed } : {}),
+        ...(input.commissionRate != null ? { commissionRate: input.commissionRate, commissionFixed: null } : {}),
+      } : p))
+      showToast("Affiliate added")
+    } else showToast(res.error ?? "Failed to add Affiliate", "error")
+    return res.ok
+  }, [addAffiliate, canApprove])
+
   const handleAdCodesChange = useCallback(async (id: string, adCodes: AdCode[]): Promise<boolean> => {
     if (!canApprove) {
       showToast("Only Owners and Managers can change ad codes")
@@ -3301,7 +3345,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onAdCodesChange={handleAdCodesChange} onDealChange={handleDealChange}
+          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onAddPaid={handleAddPaid} onAddAffiliate={handleAddAffiliate} onAdCodesChange={handleAdCodesChange} onDealChange={handleDealChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}
