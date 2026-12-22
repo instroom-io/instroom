@@ -35,6 +35,8 @@ import {
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
 import { LATE_TOOLTIP, LOST_TOOLTIP, noPostDays, type NoPostState } from "@/lib/post-tracker/no-post"
+import { CurrencyPicker, useWorkspaceCurrency } from "@/components/currency/currency-picker"
+import { formatMoney, isCurrencyCode } from "@/lib/currencies"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
@@ -856,6 +858,71 @@ function initialDeal(inf: ClosedInfluencer): DealInput {
   return { platforms: [platform], posts: { [platform]: { [firstFormat]: Math.min(required, MAX_PER_FORMAT) } } }
 }
 
+// ─── Add Paid later (INS-044) ─────────────────────────────────────────────────
+// e.g. the brand pays for usage rights after the deal. The fee is required.
+function AddPaidDialog({ inf, onSave, onCancel }: {
+  inf: ClosedInfluencer
+  onSave: (agreedRate: number, currency: string) => Promise<boolean>
+  onCancel: () => void
+}) {
+  const workspaceCurrency = useWorkspaceCurrency()
+  const [picked, setPicked] = useState<string | null>(isCurrencyCode(inf.currency) ? inf.currency : null)
+  const currency = picked ?? workspaceCurrency ?? "USD"
+  const [fee, setFee] = useState("")
+  const [saving, setSaving] = useState(false)
+  const parsed = Number(fee.replace(/[$,\s]/g, ""))
+  const valid = fee.trim() !== "" && Number.isFinite(parsed) && parsed > 0
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel() }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onCancel])
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3 sm:p-4" onClick={onCancel}>
+      <div className="bg-white rounded-2xl shadow-2xl w-[440px] max-w-[calc(100vw-2rem)]" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 pt-5 pb-3 border-b border-gray-100">
+          <h2 className="text-base font-semibold text-gray-900">Add Paid · {inf.influencer}</h2>
+          <p className="text-xs text-gray-500 mt-0.5">A flat fee on top of {collabLabel(inf.collab)}, for example for usage rights. Saved in History.</p>
+        </div>
+        <div className="px-5 py-4">
+          <p className="text-[11px] font-semibold text-gray-600 mb-1.5">Flat fee</p>
+          <div className="flex items-center gap-1.5">
+            <CurrencyPicker value={currency} onChange={setPicked} />
+            <div className={`flex-1 flex items-center h-9 px-3 bg-white border rounded-lg ${!valid ? "border-[#F4B740] ring-1 ring-[#F4B740]/40" : "border-gray-200 focus-within:border-green-500"}`}>
+              <input
+                autoFocus
+                value={fee}
+                inputMode="decimal"
+                placeholder="e.g. 500"
+                aria-invalid={!valid}
+                onChange={(e) => setFee(e.target.value)}
+                className="flex-1 min-w-0 text-xs text-gray-700 bg-transparent focus:outline-none"
+              />
+            </div>
+          </div>
+          <p className={`text-[11px] mt-1.5 ${!valid ? "text-[#7a5300] font-medium" : "text-gray-400"}`}>
+            {!valid ? "Enter the fee to continue" : "The Payment tab appears once Paid is added."}
+          </p>
+        </div>
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
+          <p className={`text-[11px] ${!valid ? "text-amber-600 font-medium" : "text-gray-400"}`}>{!valid ? "Enter the fee amount to continue" : ""}</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={onCancel} className="px-4 py-2 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50">Cancel</button>
+            <button
+              type="button"
+              disabled={!valid || saving}
+              onClick={async () => { setSaving(true); const ok = await onSave(parsed, currency); setSaving(false); if (ok) onCancel() }}
+              className="px-4 py-2 text-sm font-medium text-white bg-green-500 rounded-lg hover:bg-green-600 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {saving ? "Saving…" : "Add Paid"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function EditDealDialog({ inf, onSave, onCancel }: {
   inf: ClosedInfluencer
   onSave: (deal: DealInput) => Promise<boolean>
@@ -1154,7 +1221,7 @@ const STAGE_TO_ORDER_STATUS: Partial<Record<ClosedColumn, string>> = {
  */
 const BULK_CONCURRENCY = 2
 
-function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
+function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealChange, onUsageRightsChange, onAddPaid, onPostDetailsChange, onRefreshMetrics, onOrderDetailsChange, onPaymentChange, canApproveInfluencers, subscriptionStatus, initialTab = 0, focusPostUrl = false }: {
   inf: ClosedInfluencer; brandId?: string; onClose: () => void
   /**
    * Report a save through the PAGE's notification dock.
@@ -1172,6 +1239,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   onDealChange: (id: string, deal: DealInput) => Promise<boolean>
   /** Usage rights Yes / No (INS-039). */
   onUsageRightsChange: (id: string, patch: UsageRightsPatch) => Promise<boolean>
+  onAddPaid: (id: string, agreedRate: number, currency: string) => Promise<boolean>
   onPostDetailsChange: (id: string, fields: PostDetailsFields, options?: { markPosted?: boolean }) => Promise<UpdateColumnResult>
   /** Fetches Likes/Comments/Views from the saved post link(s). */
   onRefreshMetrics: (id: string) => Promise<PostMetricsResult>
@@ -1319,6 +1387,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   // "Edit deal" rebuilds the slots; links typed here but not saved yet stay
   // in theirs (same rule as the server, lib/deal-posts).
   const [editDealOpen, setEditDealOpen] = useState(false)
+  const [addPaidOpen, setAddPaidOpen] = useState(false)
   const saveDeal = async (deal: DealInput) => {
     const ok = await onDealChange(inf.id, deal)
     if (ok) setDeliverableDrafts(ds => deliverablesForDeal(ds, deal, null))
@@ -1769,6 +1838,18 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               >
                 {collabLabel(inf.collab)}
               </div>
+              {inf.collab && inf.collab.type !== "seeding" && !inf.collab.paid && (
+                <button
+                  type="button"
+                  className="csel"
+                  style={{ marginTop: 4, cursor: canApproveInfluencers ? "pointer" : "not-allowed", opacity: canApproveInfluencers ? 1 : 0.5 }}
+                  disabled={!canApproveInfluencers}
+                  title={canApproveInfluencers ? "Add a flat fee on top, e.g. the brand pays for usage rights" : "Only Owners and Managers can add Paid"}
+                  onClick={() => setAddPaidOpen(true)}
+                >
+                  + Add Paid
+                </button>
+              )}
             </DrawerControl>
           </>}
           notice={<>
@@ -1797,7 +1878,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               <div className="sr4">
                 <div className="sbox"><div className="slb">Followers</div><div className="svl">{inf.followers}</div></div>
                 <div className="sbox"><div className="slb">Eng Rate</div><div className="svl" style={{ color: "#2c8ec4" }}>{inf.engagementRate || "—"}</div></div>
-                <div className="sbox" title="Flat fee + commission per sale"><div className="slb">Rate</div><div className="svl" style={{ color: "#1fae5b" }}>{formatDealRate(inf.agreedRate, inf.commissionRate)}</div></div>
+                <div className="sbox" title="Flat fee + commission per sale"><div className="slb">Rate</div><div className="svl" style={{ color: "#1fae5b" }}>{formatDealRate(inf.agreedRate, inf.commissionRate, inf.currency)}</div></div>
                 <div className="sbox"><div className="slb">Rating</div><div className="svl">{inf.internalRating ? `${inf.internalRating}/5` : "—"}</div></div>
               </div>
               <div>
@@ -2252,6 +2333,10 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
           )}
 
         </DrawerBody>
+        {addPaidOpen && createPortal(
+          <AddPaidDialog inf={inf} onSave={(fee, cur) => onAddPaid(inf.id, fee, cur)} onCancel={() => setAddPaidOpen(false)} />,
+          document.body
+        )}
         {editDealOpen && createPortal(
           <EditDealDialog inf={inf} onSave={saveDeal} onCancel={() => setEditDealOpen(false)} />,
           document.body
@@ -2327,7 +2412,7 @@ function PostTrackerContent() {
   // feature for free-tier users. A cached answer resolves on mount instead.
   const { isSubscribed, status: subscriptionStatus } = useSubscriptionGate(brandId)
 
-  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
+  const { data, isLoading, error, hasGivenUp, updateColumn, markCompleted, updateDeal, updateUsageRights, addPaid, updatePostDetails, updatePaidCollab, updateOrderDetails, refreshPostMetrics, isSaving, saveFailed, saveMessage, refetch } = useClosedData(brandId)
 
   // Same approach and constant as the Pipeline board (kanban/kanban-board.tsx)
   // — see there for why it's measured rather than a flat vh, and why this
@@ -2795,6 +2880,19 @@ function PostTrackerContent() {
     return ok
   }, [updateUsageRights, canApprove])
 
+  const handleAddPaid = useCallback(async (id: string, agreedRate: number, currency: string): Promise<boolean> => {
+    if (!canApprove) {
+      showToast("Only Owners and Managers can add Paid")
+      return false
+    }
+    const res = await addPaid(id, agreedRate, currency)
+    if (res.ok) {
+      setSelectedInf(p => (p?.id === id && p.collab ? { ...p, collab: { ...p.collab, paid: true }, agreedRate, currency } : p))
+      showToast(`Paid added · ${formatMoney(agreedRate, currency)}`)
+    } else showToast(res.error ?? "Failed to add Paid", "error")
+    return res.ok
+  }, [addPaid, canApprove])
+
   const handleDealChange = useCallback(async (id: string, deal: DealInput): Promise<boolean> => {
     if (!canApprove) {
       showToast("Only Owners and Managers can edit the deal")
@@ -2954,7 +3052,7 @@ function PostTrackerContent() {
           inf={liveSelectedInf ?? selectedInf} brandId={brandId}
           onClose={()=>{ setSelectedInf(null); setDrawerFocusPostUrl(false) }}
           onNotify={showToast}
-          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onDealChange={handleDealChange}
+          onStageSelect={handleStageSelect} onUsageRightsChange={handleUsageRightsChange} onAddPaid={handleAddPaid} onDealChange={handleDealChange}
           onPostDetailsChange={handlePostDetailsChange} onRefreshMetrics={handleRefreshMetrics} onOrderDetailsChange={handleOrderDetailsChange}
           onPaymentChange={handlePaymentChange}
           canApproveInfluencers={canApprove}

@@ -1,7 +1,8 @@
 // app/api/brand/[brandId]/closed/[brandInfluencerId]/route.ts
 
+import { formatMoney, isCurrencyCode } from "@/lib/currencies"
 import {
-  collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
+  collabLabel, collabOf, collabTypeOf, isCollabType, isUsageRightsPeriod, LEGACY_COLLAB, parseCollab, usageRightsLabel, usageRightsPeriodLabel,
 } from "@/lib/collab-types"
 import { NextRequest, NextResponse, after } from "next/server"
 import { getServerSession } from "next-auth/next"
@@ -94,6 +95,8 @@ export async function PATCH(
       completedReason,
       // "Edit deal": platforms + posts required by format (INS-036).
       deal,
+      // Tick Paid later, e.g. the brand pays for usage rights (INS-044).
+      addPaid,
       // Usage rights "For how long?" (INS-040).
       usageRightsPeriod,
       // No-deliverable case only.
@@ -329,6 +332,24 @@ export async function PATCH(
       productDetails.collab = next
       productDetails.campaignType = next.type
     }
+    // Paid ticked after the deal (INS-044): needs the fee and its currency.
+    let addonChange: { from: string; to: string } | null = null
+    let paidFee: { agreed_rate: number; currency: string } | null = null
+    if (addPaid !== undefined) {
+      const fee = Number((addPaid as { agreedRate?: unknown })?.agreedRate)
+      const cur = String((addPaid as { currency?: unknown })?.currency ?? "").toUpperCase()
+      if (!Number.isFinite(fee) || fee <= 0) return NextResponse.json({ error: "Enter the fee to add Paid." }, { status: 400 })
+      if (!isCurrencyCode(cur)) return NextResponse.json({ error: "Invalid currency" }, { status: 400 })
+      const current = collabOf(productDetails)
+      if (!current || current.type === "seeding") {
+        return NextResponse.json({ error: "Paid can't be added to Seeding." }, { status: 400 })
+      }
+      if (current.paid) return NextResponse.json({ error: "This deal is already Paid." }, { status: 409 })
+      const next = { ...current, paid: true }
+      productDetails.collab = next
+      paidFee = { agreed_rate: fee, currency: cur }
+      addonChange = { from: collabLabel(current), to: `${collabLabel(next)} (${formatMoney(fee, cur)})` }
+    }
     if (note !== undefined) {
       productDetails.note = note
     }
@@ -532,6 +553,7 @@ export async function PATCH(
     if (agreedRate !== undefined) {
       updateData.agreed_rate = agreedRate && agreedRate > 0 ? agreedRate : null
     }
+    if (paidFee) Object.assign(updateData, paidFee)
 
     // ✅ Order tab fields with their own columns — an empty string clears them.
     if (shippedAt !== undefined) {
@@ -660,6 +682,12 @@ export async function PATCH(
       logActivity({
         brandId, userId: session.user.id, action: "influencer.usage_rights_period_changed",
         entityType: "brand_influencer", entityId: brandInfluencerId, details: periodChange,
+      }).catch(console.error)
+    }
+    if (addonChange) {
+      logActivity({
+        brandId, userId: session.user.id, action: "influencer.addon_added",
+        entityType: "brand_influencer", entityId: brandInfluencerId, details: addonChange,
       }).catch(console.error)
     }
     if (usageRightsChange) {
