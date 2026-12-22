@@ -8,8 +8,9 @@
 
 "use client"
 
+import { ConfirmationDialog } from "@/components/table-sheet/modals"
 import {
-  collabLabel, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
+  collabLabel, removeRightsMessage, REMOVE_RIGHTS_TITLE, usageRightsLabel, usageRightsLocked, usageRightsPeriodLabel, usageRightsStart, usageRightsTimeline,
   usageRightsTimelineText, USAGE_RIGHTS_LINE, USAGE_RIGHTS_NO_TIP, USAGE_RIGHTS_PERIODS, USAGE_RIGHTS_YES_TIP,
   type UsageRightsTimeline,
 } from "@/lib/collab-types"
@@ -29,8 +30,9 @@ import {
 } from "@tabler/icons-react"
 import { completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import {
-  DEAL_PLATFORMS, MAX_PER_FORMAT, dealPlatformFor, dealProgress, dealTotal, deliverablesForDeal, formatProgressLine, isUgcDeal,
+  DEAL_PLATFORMS, MAX_PER_FORMAT, bonusPostLabel, isBonusPost, dealPlatformFor, dealProgress, dealTotal, deliverablesForDeal, formatProgressLine, isUgcDeal,
   type DealInput,
+  platformStatuses, platformStatusLine, type PlatformStatus,
 } from "@/lib/deal-posts"
 import { DealPostsEditor, dealBlockReason } from "@/components/pipeline/deal-posts-editor"
 import { createPortal } from "react-dom"
@@ -40,7 +42,7 @@ import { formatMoney, isCurrencyCode } from "@/lib/currencies"
 import { useClosedData, type ClosedInfluencer, type ClosedColumn, type OrderDetailsFields, type PostDetailsFields, type UpdateColumnResult, type PaidCollabData, type PostMetricsResult, type UsageRightsPatch } from "@/hooks/useClosedData"
 import { parseMetricInput } from "@/lib/post-tracker-status"
 import {
-  getDeliverables, deliverablePostUrl,
+  getDeliverables, deliverablePostUrl, blankDeliverable,
   effectiveUsageRights, isUgcOnly, isNoPostRequired, withoutPostUsageRights, type CampaignDeliverable,
 } from "@/lib/deliverables"
 import { invalidateInfluencerDerivedCaches, closedCacheKey } from "@/lib/cache-invalidation"
@@ -808,10 +810,25 @@ function postsView(inf: ClosedInfluencer) {
   const ugc = isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)
   if (inf.deal && dealTotal(inf.deal) > 0) {
     const p = dealProgress(inf.deal, inf.paidCollabData, ugc)
-    return { ugc, required: p.required, delivered: p.delivered, detail: formatProgressLine(p.lines), unchecked: !inf.deal.confirmed }
+    const platforms = platformStatuses(p.lines)
+    return {
+      ugc, required: p.required, delivered: p.delivered, detail: formatProgressLine(p.lines), unchecked: !inf.deal.confirmed,
+      platformLine: platforms.length > 1 ? platformStatusLine(platforms, ugc) : "",
+      missingPlatforms: missingAfterDelivery(inf, platforms, ugc),
+    }
   }
   const p = postsProgress(inf.paidCollabData, inf.postUrl, ugc, inf.driveLink)
-  return { ugc, required: p.required, delivered: p.delivered, detail: "", unchecked: !inf.deal }
+  return { ugc, required: p.required, delivered: p.delivered, detail: "", unchecked: !inf.deal, platformLine: "", missingPlatforms: [] as { label: string; day: number }[] }
+}
+
+// Per-platform No post (INS-042): 10+ days after delivery, a platform of a
+// cross-posted deal with nothing on it is flagged on its own, even while the
+// card sits in Posted because another platform delivered.
+function missingAfterDelivery(inf: ClosedInfluencer, platforms: PlatformStatus[], ugc: boolean) {
+  if (ugc || platforms.length < 2 || !inf.deliveredAt) return []
+  const day = noPostDays(new Date(inf.deliveredAt))
+  if (day === null || day < NO_POST_AFTER_DAYS) return []
+  return platforms.filter((r) => r.delivered === 0).map((r) => ({ label: r.label, day }))
 }
 
 function PostsProgress({ inf, compact = false }: { inf: ClosedInfluencer; compact?: boolean }) {
@@ -844,6 +861,20 @@ function PostsProgress({ inf, compact = false }: { inf: ClosedInfluencer; compac
         <div className={`h-full rounded-full ${done ? "bg-[#1FAE5B]" : "bg-[#F4B740]"}`} style={{ width: `${pct}%` }} />
       </div>
       {v.detail && <p className={`${compact ? "mt-1 text-[10px]" : "text-[11px]"} text-gray-500 leading-snug`}>{v.detail}</p>}
+      {v.platformLine && <p className={`${compact ? "mt-0.5 text-[10px]" : "text-[11px]"} text-gray-600 font-medium leading-snug`}>{v.platformLine}</p>}
+      {v.missingPlatforms.length > 0 && (
+        <div className={`flex flex-wrap gap-1 ${compact ? "mt-1" : ""}`}>
+          {v.missingPlatforms.map((m) => (
+            <span
+              key={m.label}
+              className="text-[10px] text-[#7a5300] bg-[#F4B740]/20 border border-[#F4B740] rounded-full px-1.5 py-px font-semibold"
+              title={`Delivered ${m.day} days ago and nothing posted on ${m.label} yet. Still watched: a post on ${m.label} clears this.`}
+            >
+              No post on {m.label} · day {m.day}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -950,7 +981,7 @@ function EditDealDialog({ inf, onSave, onCancel }: {
           <button onClick={onCancel} className="text-gray-400 hover:text-gray-600 transition ml-4 mt-0.5" aria-label="Close"><IconX size={18} /></button>
         </div>
         <div className="pt-4">
-          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)} />
+          <DealPostsEditor value={deal} onChange={setDeal} needsPosts={needsPosts} ugc={isUgcOnly(inf.campaignType) || isUgcDeal(inf.campaignType)} profilePlatform={dealPlatformFor(inf.platform)} />
         </div>
         <div className="sticky bottom-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-3 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
           <p className={`text-[11px] ${blocked ? "text-amber-600 font-medium" : "text-gray-400"}`}>{blocked ?? "Completed moves only once every post is in."}</p>
@@ -1283,6 +1314,8 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   }, [focusPostUrl])
 
   const avgs = useMissingAverages(brandId, inf.id, inf.avgLikes, inf.avgComments, inf.avgViews)
+  // Yes → No asks first (INS-041): saved Drive files go to the trash.
+  const [removeRights, setRemoveRights] = useState<{ scope: "deal" } | { scope: "post"; index: number } | null>(null)
   const rightsTimeline = rightsTimelineOf(inf)
   // Payment only with the Paid add-on (INS-038).
   const showPaidCollabTab = inf.collab?.paid === true
@@ -1374,6 +1407,17 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
   const deliverableDraftsRef = useRef(deliverableDrafts)
   deliverableDraftsRef.current = deliverableDrafts
   const hasDeliverables = deliverableDrafts.length > 0
+  // Bonus posts (INS-043): untagged entries on a deal with slots. They count
+  // toward the post rate (any link moves the card to Posted) but never toward
+  // posts required (postsProgress / dealProgress only count tagged slots).
+  const dealTagged = deliverableDrafts.some(d => d.platform)
+  const addBonusPost = () => {
+    const id = deliverableDrafts.reduce((m, d) => Math.max(m, Number(d.id) || 0), 0) + 1
+    setDeliverableDrafts(ds => [...ds, { ...blankDeliverable(id, "Bonus post"), postUrl: "" }])
+    setDeliverableOpen(id, true)
+  }
+  const removeBonusPost = (index: number) =>
+    setDeliverableDrafts(ds => ds.filter((_, i) => i !== index))
   // Collapsible cards: on open, only the first unposted one is expanded; ones added later start open.
   const [deliverableView] = useState(() => ({
     initialIds: new Set(deliverableDrafts.map(d => d.id)),
@@ -1595,7 +1639,9 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
           ? {
               paidCollabData: {
                 ...(inf.paidCollabData ?? {}),
-                deliverables: deliverableDrafts.map(d => ({
+                deliverables: deliverableDrafts
+                  .filter(d => !isBonusPost(d, dealTagged) || (d.postUrl ?? "").trim() || (d.driveLink ?? "").trim())
+                  .map(d => ({
                   ...d,
                   postUrl: (d.postUrl ?? "").trim(),
                   driveLink: (d.driveLink ?? "").trim(),
@@ -1747,6 +1793,21 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
 
   return (
     <>
+      <ConfirmationDialog
+        isOpen={removeRights !== null}
+        onClose={() => setRemoveRights(null)}
+        onConfirm={() => {
+          const r = removeRights
+          setRemoveRights(null)
+          if (!r) return
+          if (r.scope === "deal") void onUsageRightsChange(inf.id, { usageRights: "not_granted" })
+          else updateDeliverable(r.index, { usageRights: "not_granted" })
+        }}
+        title={REMOVE_RIGHTS_TITLE}
+        message={removeRightsMessage(inf.influencer || "This creator", removeRights?.scope ?? "deal") + (removeRights?.scope === "post" ? " Takes effect when you save." : "")}
+        confirmText="Remove usage rights"
+        variant="danger"
+      />
 
       {showEmailModal && (
         <EmailModal
@@ -1801,7 +1862,11 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
               <select
                 className="csel"
                 value={inf.usageRights === "granted" || inf.usageRights === "not_granted" ? inf.usageRights : ""}
-                onChange={(e) => { const v = e.target.value; if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, { usageRights: v }) }}
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (v === "not_granted" && inf.usageRights === "granted") setRemoveRights({ scope: "deal" })
+                  else if (v === "granted" || v === "not_granted") void onUsageRightsChange(inf.id, { usageRights: v })
+                }}
                 disabled={!canApproveInfluencers || usageRightsLocked(inf.collab?.type)}
                 title={usageRightsLocked(inf.collab?.type) ? "Always included with UGC" : !canApproveInfluencers ? "Only Owners and Managers can change usage rights" : USAGE_RIGHTS_LINE}
                 style={{ opacity: canApproveInfluencers ? undefined : 0.5 }}
@@ -2159,7 +2224,17 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                         style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", background: "none", border: 0, padding: 0, cursor: "pointer", textAlign: "left", marginBottom: open ? 6 : 0 }}
                       >
                         <IconChevronDown size={14} style={{ color: "#6b7280", flexShrink: 0, transform: open ? "none" : "rotate(-90deg)", transition: "transform .15s" }} />
-                        <span style={{ fontSize: 11, fontWeight: 600, color: "#374151", whiteSpace: "nowrap" }}>{i + 1}. {d.name || `Deliverable ${i + 1}`}</span>
+                        {isBonusPost(d, dealTagged) ? (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: "#374151" }}>{bonusPostLabel(link)}</span>
+                            <span
+                              title="A post outside the deal. Counts toward the post rate, not toward posts required."
+                              style={{ fontSize: 9, fontWeight: 600, color: "#5b21b6", background: "#ede9fe", border: "1px solid #c4b5fd", borderRadius: 999, padding: "0 6px" }}
+                            >Bonus · not required</span>
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: 11, fontWeight: 600, color: "#374151", whiteSpace: "nowrap" }}>{i + 1}. {d.name || `Deliverable ${i + 1}`}</span>
+                        )}
                         <span style={{ fontSize: 10, color: link ? "#0F6B3E" : "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}{saved ? " · Saved" : ""}</span>
                       </button>
                       {open && (<>
@@ -2179,7 +2254,7 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                       </div>
                       <UgcFields
                         driveLink={d.driveLink ?? ""} onDriveLink={v => updateDeliverable(i, { driveLink: v })}
-                        rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => updateDeliverable(i, { usageRights: v })}
+                        rights={effectiveUsageRights(d, inf.usageRights)} onRights={v => { if (v === "not_granted" && effectiveUsageRights(d, inf.usageRights) === "granted") setRemoveRights({ scope: "post", index: i }); else updateDeliverable(i, { usageRights: v }) }}
                         brandId={brandId} driveConnected={driveConnected}
                       />
                       {/* This post's own date and metrics — each deliverable is a different post. */}
@@ -2199,10 +2274,35 @@ function ProfileDrawer({ inf, brandId, onClose, onNotify, onStageSelect, onDealC
                           <input className="pfi" inputMode="numeric" value={d.comments ?? ""} onChange={e => updateDeliverable(i, { comments: metricFromInput(e.target.value) })} />
                         </div>
                       </div>
+                      {isBonusPost(d, dealTagged) && (
+                        <button
+                          type="button"
+                          onClick={() => removeBonusPost(i)}
+                          style={{ marginTop: 6, fontSize: 11, color: "#b91c1c", background: "none", border: 0, padding: 0, cursor: "pointer" }}
+                        >
+                          Remove bonus post
+                        </button>
+                      )}
                       </>)}
                     </div>
                   )
                 })}
+                {dealTagged && (
+                  <div style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      onClick={addBonusPost}
+                      className="pfi"
+                      style={{ width: "auto", padding: "4px 10px", cursor: "pointer", whiteSpace: "nowrap" }}
+                      title="The creator also posted somewhere the deal doesn't ask for"
+                    >
+                      + Add bonus post
+                    </button>
+                    <div className="text-[10px] text-gray-400 mt-1">
+                      Any platform, even one not in the deal. Counts toward the post rate, not toward posts required. Saved with Update.
+                    </div>
+                  </div>
+                )}
                 {hasDeliverables && postUrlOrigin !== "stored" && (
                   <div className="text-[10px] text-gray-400 mt-1">
                     {postUrlOrigin === "detected" ? "Filled from Automatic Post Detection" : "Dropped from a detected post"} — Update to keep it.
