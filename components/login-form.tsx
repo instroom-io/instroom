@@ -41,6 +41,60 @@ export function LoginForm({
   })
   const [twoFactorCode, setTwoFactorCode] = useState("")
   const [showPassword, setShowPassword] = useState(false)
+  const [remember, setRemember] = useState(false)
+
+  // Google on a password account: confirm the password once, then link.
+  const linkTicket = searchParams?.get("linkGoogle") ?? null
+  const [linkInfo, setLinkInfo] = useState<{ email: string; twoFactor: boolean } | null>(null)
+  const [linkPassword, setLinkPassword] = useState("")
+  const [linkCode, setLinkCode] = useState("")
+
+  useEffect(() => {
+    if (!linkTicket) return
+    fetch("/api/auth/link-google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket: linkTicket }),
+    })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}))
+        if (r.ok && d.email) setLinkInfo({ email: d.email, twoFactor: !!d.twoFactor })
+        else setError(d.error || "This link has expired. Please click Sign in with Google again.")
+      })
+      .catch(() => setError("Something went wrong. Please try again."))
+  }, [linkTicket])
+
+  const handleLinkGoogle = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setIsLoading(true)
+    try {
+      const r = await fetch("/api/auth/link-google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket: linkTicket, password: linkPassword, twoFactorCode: linkCode }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok || !d.linked) {
+        if (d.twoFactor && linkInfo) setLinkInfo({ ...linkInfo, twoFactor: true })
+        setError(d.error || "Couldn't connect Google. Please try again.")
+        setIsLoading(false)
+        return
+      }
+      await signIn("google", { callbackUrl: "/api/auth/redirect", redirect: true })
+    } catch {
+      setError("Something went wrong. Please try again.")
+      setIsLoading(false)
+    }
+  }
+
+  // Read by lib/auth.ts at sign-in.
+  const saveRemember = () => {
+    const secure = location.protocol === "https:" ? "; secure" : ""
+    document.cookie = remember
+      ? `instroom_remember=1; path=/; max-age=${30 * 24 * 60 * 60}; samesite=lax${secure}`
+      : `instroom_remember=0; path=/; samesite=lax${secure}`
+  }
 
   useEffect(() => {
     const errorParam = searchParams?.get("error")
@@ -53,6 +107,8 @@ export function LoginForm({
       setError("Your session has expired. Please sign in again.")
     } else if (authErrorParam === "use-email-password") {
       setError("This account was created with email and password. Please sign in using your email and password.")
+    } else if (authErrorParam === "google-linked-elsewhere") {
+      setError("This Google account is already connected to another Instroom login. Sign in with your email and password.")
     } else if (authErrorParam === "account-exists-with-password") {
       setError("This email is already registered with email and password. Please sign in using your email and password.")
     } else if (errorParam === "account-exists" && messageParam) {
@@ -154,6 +210,7 @@ export function LoginForm({
         return
       }
 
+      saveRemember()
       const result = await signIn("credentials", {
         email: formData.email,
         password: formData.password,
@@ -188,6 +245,7 @@ export function LoginForm({
 
     setIsLoading(true)
     try {
+      saveRemember()
       const result = await signIn("credentials", {
         email: formData.email,
         password: formData.password,
@@ -227,6 +285,7 @@ export function LoginForm({
         ? `/api/auth/redirect?callbackUrl=${encodeURIComponent(intended)}`
         : "/api/auth/redirect"
 
+      saveRemember()
       await signIn("google", { callbackUrl: target, redirect: true })
       // No setIsLoading(false) on success: the browser is navigating away, and
       // re-enabling the button would let it be clicked mid-redirect.
@@ -234,6 +293,95 @@ export function LoginForm({
       setError("Google login failed. Please try again.")
       setIsLoading(false)
     }
+  }
+
+  if (linkTicket) {
+    return (
+      <div className="flex flex-col gap-4 sm:gap-6 w-full max-w-sm sm:max-w-lg">
+        <Card className={cn(className, "rounded-2xl shadow-lg p-6 sm:p-8 border border-[#0F6B3E]/15 bg-gradient-to-b from-white via-white to-[#0F6B3E]/5 relative overflow-hidden")} {...props}>
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#1FAE5B] to-transparent" />
+          <CardHeader className="gap-2 pb-2 pt-4">
+            <CardTitle className="text-xl sm:text-2xl font-bold text-gray-900">Connect Google to your account</CardTitle>
+            <CardDescription className="text-xs sm:text-sm text-gray-600">
+              {linkInfo
+                ? `${linkInfo.email} already has an Instroom account with a password. Enter it once to connect Google. After that, you can sign in either way.`
+                : "Checking your account…"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-6">
+            {error && (
+              <div className="mb-6 rounded-lg border border-[#F4B740]/40 bg-[#F4B740]/8 p-3 text-sm text-[#C87500]">
+                {error}
+              </div>
+            )}
+            {linkInfo && (
+              <form onSubmit={handleLinkGoogle}>
+                <FieldGroup>
+                  <Field>
+                    <div className="flex items-center">
+                      <FieldLabel htmlFor="linkPassword" className="font-medium text-gray-700 text-sm">Password</FieldLabel>
+                      <button
+                        type="button"
+                        onClick={() => setShowForgotPassword(true)}
+                        className="ml-auto inline-block text-xs text-[#0F6B3E] underline-offset-4 hover:text-[#1FAE5B] hover:underline"
+                      >
+                        Forgot your password?
+                      </button>
+                    </div>
+                    <Input
+                      id="linkPassword"
+                      type="password"
+                      autoComplete="current-password"
+                      value={linkPassword}
+                      onChange={(e) => { setLinkPassword(e.target.value); setError(null) }}
+                      disabled={isLoading}
+                      autoFocus
+                      required
+                      className="rounded-lg border border-gray-200 bg-gray-50/50 text-gray-900 focus:bg-white focus:border-[#0F6B3E] focus:ring-[#0F6B3E]/20 transition-colors"
+                    />
+                  </Field>
+                  {linkInfo.twoFactor && (
+                    <Field>
+                      <FieldLabel htmlFor="linkCode" className="font-medium text-gray-700 text-sm">Authentication code</FieldLabel>
+                      <Input
+                        id="linkCode"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={8}
+                        placeholder="123456"
+                        value={linkCode}
+                        onChange={(e) => { setLinkCode(e.target.value); setError(null) }}
+                        disabled={isLoading}
+                        required
+                        className="rounded-lg border border-gray-200 bg-gray-50/50 text-gray-900 placeholder:text-gray-400 focus:bg-white focus:border-[#0F6B3E] focus:ring-[#0F6B3E]/20 transition-colors text-center text-lg tracking-widest"
+                      />
+                      <p className="text-xs text-gray-500 mt-1">You can also use one of your backup codes.</p>
+                    </Field>
+                  )}
+                  <Field className="space-y-2 sm:space-y-3 pt-4">
+                    <Button
+                      type="submit"
+                      disabled={isLoading}
+                      className="h-10 sm:h-11 w-full text-sm sm:text-base bg-[#1FAE5B] text-white font-semibold rounded-lg shadow-md hover:bg-[#17a04e] hover:shadow-lg transition-all disabled:opacity-50"
+                    >
+                      {isLoading ? "Connecting..." : "Connect Google and sign in"}
+                    </Button>
+                  </Field>
+                </FieldGroup>
+              </form>
+            )}
+            <button
+              type="button"
+              onClick={() => router.replace("/login")}
+              className="mt-4 w-full text-center text-xs sm:text-sm text-[#0F6B3E] underline-offset-4 hover:text-[#1FAE5B] hover:underline"
+            >
+              Back to login
+            </button>
+          </CardContent>
+        </Card>
+        <ForgotPasswordModal isOpen={showForgotPassword} onClose={() => setShowForgotPassword(false)} />
+      </div>
+    )
   }
 
   if (step === "2fa") {
@@ -372,6 +520,16 @@ export function LoginForm({
                     {showPassword ? <IconEyeOff size={16} /> : <IconEye size={16} />}
                   </button>
                 </div>
+                <label className="flex items-center gap-2 pt-1 text-sm text-gray-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                    disabled={isLoading}
+                    className="h-4 w-4 rounded border-gray-300 accent-[#1FAE5B]"
+                  />
+                  Remember me for 30 days
+                </label>
               </Field>
               <Field className="space-y-2 sm:space-y-3 pt-4">
                 <Button

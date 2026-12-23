@@ -2,6 +2,7 @@ import "server-only"
 import crypto from "crypto"
 import { prisma } from "@/lib/prisma"
 import { syncBrandActivityWithSubscription } from "@/lib/subscription-limits"
+import { sendBillingAlertEmail } from "@/lib/email"
 
 // Card billing for Solo and Team. POLAR_SERVER=sandbox uses sandbox.polar.sh.
 const API_BASE = process.env.POLAR_SERVER === "sandbox" ? "https://sandbox-api.polar.sh" : "https://api.polar.sh"
@@ -35,19 +36,21 @@ export function planForProduct(productId: string | null | undefined): { plan: Pa
   return null
 }
 
-async function polarPost<T>(path: string, body: unknown): Promise<T> {
+async function polarRequest<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
   const token = process.env.POLAR_ACCESS_TOKEN
   if (!token) throw new Error("POLAR_ACCESS_TOKEN is not set")
   const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
+    method,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     cache: "no-store",
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(`Polar ${path} failed (${res.status}): ${JSON.stringify(data)?.slice(0, 400)}`)
+  if (!res.ok) throw new Error(`Polar ${method} ${path} failed (${res.status}): ${JSON.stringify(data)?.slice(0, 400)}`)
   return data as T
 }
+
+const polarPost = <T>(path: string, body: unknown) => polarRequest<T>("POST", path, body)
 
 export async function createPolarCheckout(opts: {
   productId: string
@@ -76,9 +79,9 @@ export async function createPolarCheckout(opts: {
   return data.url
 }
 
-export async function createPolarPortalUrl(userId: string, returnUrl: string) {
+export async function createPolarPortalUrl(userId: string, returnUrl: string, customerId?: string | null) {
   const data = await polarPost<{ customer_portal_url: string }>("/v1/customer-sessions/", {
-    external_customer_id: userId,
+    ...(customerId ? { customer_id: customerId } : { external_customer_id: userId }),
     return_url: returnUrl,
   })
   return data.customer_portal_url
@@ -119,8 +122,11 @@ type PolarSubscription = {
   current_period_end?: string | null
   cancel_at_period_end?: boolean
   metadata?: Record<string, unknown> | null
-  customer?: { external_id?: string | null } | null
+  modified_at?: string | null
+  customer?: { email?: string | null; external_id?: string | null } | null
 }
+
+type PolarCustomer = { id: string; email?: string | null; external_id?: string | null }
 
 const PAID_STATUSES = ["active", "trialing", "past_due"]
 
@@ -130,12 +136,52 @@ async function planId(name: string) {
   return plan.id
 }
 
+/** Sets the External ID so the portal and later events find the account. */
+async function linkPolarCustomer(customerId: string, userId: string) {
+  try {
+    await polarRequest("PATCH", `/v1/customers/${customerId}`, { external_id: userId })
+  } catch (error) {
+    console.error("[polar] couldn't set external_id", customerId, error)
+  }
+}
+
+async function alertUnmatched(sub: PolarSubscription, email: string | null, reason: string) {
+  const mapped = planForProduct(sub.product_id)
+  await sendBillingAlertEmail("Polar payment not linked to an Instroom account", [
+    `Reason: ${reason}`,
+    `Polar customer: ${sub.customer_id}${email ? ` (${email})` : ""}`,
+    `Subscription: ${sub.id} · ${sub.status}`,
+    `Plan: ${mapped ? `${mapped.plan} ${mapped.cycle}` : `unknown product ${sub.product_id}`}`,
+    "Fix: set the customer's External ID in Polar to the Instroom user id, or ask the buyer which email they signed up with.",
+  ])
+}
+
+/** User id first, then the customer's email. */
+async function resolveUser(sub: PolarSubscription): Promise<{ userId: string | null; email: string | null; byEmail: boolean }> {
+  const metaUser = typeof sub.metadata?.user_id === "string" ? sub.metadata.user_id : null
+  const idUser = metaUser || sub.customer?.external_id || null
+  if (idUser && (await prisma.user.findUnique({ where: { id: idUser }, select: { id: true } }))) {
+    return { userId: idUser, email: sub.customer?.email ?? null, byEmail: false }
+  }
+  let email = sub.customer?.email ?? null
+  if (!email) {
+    email = await polarRequest<PolarCustomer>("GET", `/v1/customers/${sub.customer_id}`)
+      .then((c) => c.email ?? null)
+      .catch(() => null)
+  }
+  // Case-insensitive via MySQL collation.
+  const user = email ? await prisma.user.findFirst({ where: { email: email.trim() }, select: { id: true } }) : null
+  return { userId: user?.id ?? null, email, byEmail: !!user }
+}
+
 /** Writes a Polar subscription event to the account. Returns what it did. */
 export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Date): Promise<string> {
-  const metaUser = typeof sub.metadata?.user_id === "string" ? sub.metadata.user_id : null
-  const userId = metaUser || sub.customer?.external_id || null
-  if (!userId) return "no user"
-  if (!(await prisma.user.findUnique({ where: { id: userId }, select: { id: true } }))) return "unknown user"
+  const { userId, email, byEmail } = await resolveUser(sub)
+  if (!userId) {
+    if (PAID_STATUSES.includes(sub.status)) await alertUnmatched(sub, email, "no Instroom account with this user id or email")
+    return "no user"
+  }
+  if (byEmail && !sub.customer?.external_id) await linkPolarCustomer(sub.customer_id, userId)
 
   const existing = await prisma.userSubscription.findUnique({ where: { user_id: userId } })
   if (existing?.last_webhook_event_at && existing.last_webhook_event_at > eventAt) return "stale"
@@ -188,6 +234,28 @@ export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Da
 
   await syncBrandActivityWithSubscription(userId)
   return paid ? `${mapped!.plan} ${sub.status}` : "basic"
+}
+
+/** Links a paid subscription bought outside the app's checkout; returns its plan or null. */
+export async function linkExistingPolarSubscription(userId: string, email: string): Promise<PaidPlan | null> {
+  const customers = await polarRequest<{ items: PolarCustomer[] }>(
+    "GET", `/v1/customers/?email=${encodeURIComponent(email)}&limit=10`
+  )
+  for (const customer of customers.items ?? []) {
+    if (customer.external_id && customer.external_id !== userId) continue
+    const subs = await polarRequest<{ items: PolarSubscription[] }>(
+      "GET", `/v1/subscriptions/?customer_id=${customer.id}&limit=20`
+    )
+    const sub = (subs.items ?? []).find((s) => PAID_STATUSES.includes(s.status) && planForProduct(s.product_id))
+    if (!sub) continue
+    if (!customer.external_id) await linkPolarCustomer(customer.id, userId)
+    const result = await applyPolarSubscription(
+      { ...sub, metadata: { ...(sub.metadata ?? {}), user_id: userId } },
+      new Date()
+    )
+    if (result.startsWith("solo") || result.startsWith("team")) return result.split(" ")[0] as PaidPlan
+  }
+  return null
 }
 
 export async function hasActivePolarPlan(userId: string) {

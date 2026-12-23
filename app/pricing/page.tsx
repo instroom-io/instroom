@@ -277,7 +277,9 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
             }`}
           >
             Yearly Billing
-            <span className="text-xs bg-[#F4B740]/20 text-[#C87500] px-2 py-0.5 rounded-full font-semibold">
+            <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+              cycle === "yearly" ? "bg-white text-[#0F6B3E]" : "bg-[#F4B740]/20 text-[#C87500]"
+            }`}>
               Save 20%
             </span>
           </a>
