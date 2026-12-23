@@ -55,6 +55,9 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
   const onboardingUrl = plan
     ? `/onboarding?plan=${encodeURIComponent(plan)}${cycle ? `&cycle=${encodeURIComponent(cycle)}` : ""}`
     : "/onboarding"
+  const loginUrl = plan === "solo" || plan === "team"
+    ? `/login?callbackUrl=${encodeURIComponent(`/pricing/payment?plan=${plan}${cycle ? `&cycle=${cycle}` : ""}`)}`
+    : "/login"
   // Invited users join an existing workspace: they never go through
   // onboarding. After signing up they come back to the invite page, which
   // accepts the invite (or shows why it can't) and opens the workspace.
@@ -498,7 +501,7 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
               <Field className="pt-0.5 border-t border-gray-100">
                 <FieldDescription className="text-center text-xs sm:text-sm text-gray-600">
                   Already have an account?{" "}
-                  <Link href="/login" className="text-[#0F6B3E] hover:text-[#1FAE5B] font-semibold">
+                  <Link href={loginUrl} className="text-[#0F6B3E] hover:text-[#1FAE5B] font-semibold">
                     Sign in
                   </Link>
                 </FieldDescription>

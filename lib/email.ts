@@ -143,6 +143,12 @@ export async function sendNotificationEmail({
   return sendEmail({ to, subject: title, html })
 }
 
+export async function sendBillingAlertEmail(subject: string, lines: string[]): Promise<boolean> {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  const html = `<div style="font-family:sans-serif;font-size:14px">${lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div>`
+  return sendEmail({ to: "billing@instroom.io", subject, html })
+}
+
 // ── Future: swap to Resend ────────────────────────────────────────────────────
 // When you have a verified domain, replace sendEmail() with:
 //

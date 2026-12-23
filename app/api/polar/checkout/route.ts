@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { shopifyBillingBlock } from "@/lib/shopify-billing"
-import { createPolarCheckout, hasActivePolarPlan, polarProductId, type Cycle, type PaidPlan } from "@/lib/polar"
+import { createPolarCheckout, hasActivePolarPlan, linkExistingPolarSubscription, polarProductId, type Cycle, type PaidPlan } from "@/lib/polar"
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions)
@@ -26,13 +26,26 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true } })
+
+  // Already paid with this email: link it; Polar would refuse a new checkout.
+  if (user?.email) {
+    const linked = await linkExistingPolarSubscription(userId, user.email).catch((error) => {
+      console.error("[polar] existing subscription lookup failed", error)
+      return null
+    })
+    if (linked) {
+      const name = linked === "solo" ? "Solo" : "Team"
+      return NextResponse.json({ linked, message: `Your ${name} plan is active.` })
+    }
+  }
+
   const productId = polarProductId(plan, cycle)
   if (!productId) return NextResponse.json({ error: "Checkout isn't set up yet. Please email billing@instroom.io." }, { status: 503 })
 
   const gaId = (v: unknown) => (typeof v === "string" && /^[\d.]{1,60}$/.test(v) ? v : null)
   const ga = { clientId: gaId(body.ga?.clientId), sessionId: gaId(body.ga?.sessionId) }
 
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true } })
   const origin = process.env.NEXTAUTH_URL || req.nextUrl.origin
 
   try {

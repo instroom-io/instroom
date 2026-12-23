@@ -48,6 +48,10 @@ function PaymentPageInner() {
         body: JSON.stringify({ plan: planKey, cycle, ga: gaIds() }),
       });
       const data = await response.json();
+      if (response.ok && data.linked) {
+        router.push(`/dashboard/settings/billing?linked=${data.linked}`);
+        return;
+      }
       if (!response.ok || !data.url) {
         setError(data.error || "Couldn't open checkout. Please try again.");
         return;
