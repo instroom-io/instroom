@@ -4,6 +4,7 @@ import { canAddInfluencer } from "@/lib/subscription-limits"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { logActivity } from "@/lib/activity-log"
+import { hasBrandCapability } from "@/lib/permissions"
 import { NextRequest, NextResponse } from "next/server"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { publicHandle } from "@/lib/influencer-draft"
@@ -427,20 +428,9 @@ export async function POST(
       return NextResponse.json({ error: "influencer_id is required" }, { status: 400 })
     }
 
-    const brand = await prisma.brand.findUnique({ where: { id: brandId } })
-    if (!brand) {
-      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
-    }
-
-    const isOwnerForCreate = brand.owner_id === session.user.id
-    const isMemberForCreate = isOwnerForCreate
-      ? true
-      : !!(await prisma.brandMember.findFirst({
-          where: { brand_id: brandId, user_id: session.user.id },
-        }))
-
-    if (!isMemberForCreate) {
-      return NextResponse.json({ error: "Workspace not found or access denied" }, { status: 404 })
+    // Also refuses non-members.
+    if (!(await hasBrandCapability(brandId, session.user.id, "manageInfluencers"))) {
+      return NextResponse.json({ error: "You don't have permission to add or edit influencers in this workspace." }, { status: 403 })
     }
 
     const limitCheck = await canAddInfluencer(session.user.id, brandId)

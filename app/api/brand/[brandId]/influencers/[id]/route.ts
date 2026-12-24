@@ -5,6 +5,7 @@ import { logActivity } from "@/lib/activity-log"
 import { logStageMove } from "@/lib/stage-history"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import { canMoveToStage, hasBrandCapability } from "@/lib/permissions"
+import { contactStatusNeedsApproval } from "@/lib/role-capabilities"
 import { persistAvatarUrl } from "@/lib/avatar-storage"
 import { canAddInfluencer } from "@/lib/subscription-limits"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
@@ -52,23 +53,10 @@ export async function PUT(
     }
 
     const { brandId, id } = await params
-    const brand = await prisma.brand.findUnique({ where: { id: brandId } })
-    if (!brand) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 })
-    }
-
-    // Owner OR member, matching the GET/POST gate on this brand's influencers.
-    // Owner-only here meant a Manager's edit — including an approval made
-    // through a UI that allows it — 404'd, so the row silently reverted to its
-    // stored value on the next read.
-    const isOwner = brand.owner_id === session.user.id
-    const isMember = isOwner
-      ? true
-      : !!(await prisma.brandMember.findFirst({
-          where: { brand_id: brandId, user_id: session.user.id },
-        }))
-    if (!isMember) {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 })
+    // Also refuses non-members. The Influencers List, the only caller, is
+    // read-only without this right.
+    if (!(await hasBrandCapability(brandId, session.user.id, "manageInfluencers"))) {
+      return NextResponse.json({ error: "You don't have permission to add or edit influencers in this workspace." }, { status: 403 })
     }
 
     const data = await req.json()
@@ -92,6 +80,21 @@ export async function PUT(
 
     if (!(await canMoveToStage(brandId, session.user.id, data.stage, before?.stage))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+
+    const contactStatus =
+      data.contact_status === undefined || VALID_CONTACT_STATUSES.has(data.contact_status)
+        ? data.contact_status
+        : "not_contacted"
+    if (
+      contactStatus !== undefined &&
+      contactStatusNeedsApproval(contactStatus, before?.contact_status) &&
+      !(await hasBrandCapability(brandId, session.user.id, "approveInfluencers"))
+    ) {
+      return NextResponse.json(
+        { error: "You don't have permission to change this influencer's status. If it changed recently, refresh and try again." },
+        { status: 403 }
+      )
     }
 
     // Once outreach has started, declining is the Pipeline's Not Interested.
@@ -216,10 +219,11 @@ export async function PUT(
     const promotingPlatform = current?.is_draft ? promoting.platform : ""
     let promotedNow = false
 
-    if (promotingHandle && promotingPlatform) {
-      // This is the moment an influencer is actually added to the brand, so it
-      // is the moment the plan limit applies — a blank draft never consumed a
-      // slot.
+    // This is the moment an influencer is actually added to the brand, so it is
+    // the moment the plan limit applies: a draft being promoted (a blank draft
+    // never consumed a slot), or a creator with no row here, which the
+    // membership upsert below would create.
+    if (current.is_draft ? promotingHandle && promotingPlatform : !before) {
       const limitCheck = await canAddInfluencer(session.user.id, brandId)
       if (!limitCheck.allowed) {
         return NextResponse.json(
@@ -233,7 +237,9 @@ export async function PUT(
           { status: 403 }
         )
       }
+    }
 
+    if (promotingHandle && promotingPlatform) {
       // ── Global existence is NOT brand existence ─────────────────────────
       // The Influencer table is global and shared: the same person can be on
       // several brands' lists. So a global match is the NORMAL case — it means
@@ -352,10 +358,7 @@ export async function PUT(
     if (data.avg_views !== undefined) inf.avg_views = parseInt(String(data.avg_views)) || 0
 
     const bi: any = {}
-    if (data.contact_status !== undefined)
-      bi.contact_status = VALID_CONTACT_STATUSES.has(data.contact_status)
-        ? data.contact_status
-        : "not_contacted"
+    if (contactStatus !== undefined) bi.contact_status = contactStatus
     // 0 = Not Interested, 1-5 = pipeline columns, 6-8 = Post Tracker stages
     // (lib/post-tracker-status.ts). Clamping at 5 demoted a Delivered/Posted row
     // to For Order Creation whenever it was saved from the Influencer List.

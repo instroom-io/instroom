@@ -2287,7 +2287,8 @@ export default function TableSheet({
               <ProfilePicture src={row.profile_image_url} socialLink={socialLink} name={row.full_name} handle={row.handle} size={24}
                 onExpired={() => {
                   setRows(prev => prev.map(r => r.id === row.id ? { ...r, profile_image_url: "" } : r))
-                  if (row.handle && (row.platform === "instagram" || row.platform === "tiktok") && !Number(row.follower_count)) {
+                  // Read-only members can't save the lookup's result.
+                  if (!readOnly && row.handle && (row.platform === "instagram" || row.platform === "tiktok") && !Number(row.follower_count)) {
                     requestedPairsRef.current.delete(fetchPairKey(row.handle, row.platform))
                     autoFetchInfluencer(row.id, row.handle, row.platform)
                   }
