@@ -4,7 +4,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { getBillingSource, shopifyUpgradeDestination } from "@/lib/shopify-billing"
 
-// Shopify-billed accounts go to Shopify's plan page, never Lemon Squeezy.
+// Shopify-billed accounts go straight to Shopify's plan page.
 export const dynamic = "force-dynamic"
 
 export default async function PricingLayout({ children }: { children: ReactNode }) {

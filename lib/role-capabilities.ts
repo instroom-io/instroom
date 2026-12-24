@@ -31,7 +31,7 @@ export type AccessOverrides = Partial<Record<AccessKey, boolean>>
 
 export const CAPABILITY_LABELS: { key: BrandCapability; label: string; description: string }[] = [
   { key: "manageInfluencers", label: "Add & edit influencers", description: "Add influencers, fill in details and move them on the Pipeline" },
-  { key: "approveInfluencers", label: "Approve & orders", description: "Approve or decline influencers, auto-outreach, Shopify orders, Post Tracker actions" },
+  { key: "approveInfluencers", label: "Approve & orders", description: "Approve or decline influencers, Shopify orders, Post Tracker actions" },
   { key: "manageCampaigns", label: "Campaigns & partners", description: "Campaigns, Brand Partners and SOPs" },
   { key: "importExport", label: "Import / Export", description: "Import and export the Influencers List" },
 ]
@@ -81,6 +81,23 @@ export function roleHasCapability(
 ): boolean {
   return hasAccess(role, capability, overrides)
 }
+
+/**
+ * Adding or deleting an Influencers List column: the owner (admin) and
+ * managers only. Listed explicitly, so a legacy or unknown role (e.g. the
+ * retired "collaborator") can't add or delete columns either.
+ */
+export function canManageColumns(role: string | null | undefined): boolean {
+  return role === "owner" || role === "manager"
+}
+
+/** Viewing the Influencers List activity (who added, edited, approved, deleted): owner (admin) and managers only. */
+export function canViewListActivity(role: string | null | undefined): boolean {
+  return role === "owner" || role === "manager"
+}
+
+/** Report share links: owner and managers only. */
+export const canManageShareLinks = canManageColumns
 
 export function pageForPath(pathname: string): BrandPage | null {
   for (const [page, path] of Object.entries(PAGE_PATHS) as [BrandPage, string][]) {

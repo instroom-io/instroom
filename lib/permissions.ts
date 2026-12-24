@@ -23,3 +23,18 @@ export async function hasBrandCapability(
 
   return roleHasCapability(member.role, capability, parseAccessOverrides(member.permissions))
 }
+
+/**
+ * Post Tracker stages (5+) need the right to approve: its automatic jobs
+ * (detected posts, no-post) write approval_status "Approved" on those rows.
+ */
+export async function canMoveToStage(
+  brandId: string,
+  userId: string,
+  stage: unknown,
+  currentStage?: number | null
+): Promise<boolean> {
+  const next = parseInt(String(stage))
+  if (!(next >= 5) || next === currentStage) return true
+  return hasBrandCapability(brandId, userId, "approveInfluencers")
+}

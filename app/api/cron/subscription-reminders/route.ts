@@ -20,8 +20,7 @@ export async function GET(req: NextRequest) {
   const now = new Date()
   const windowEnd = new Date(now.getTime() + REMINDER_WINDOW_DAYS * 24 * 60 * 60 * 1000)
 
-  // Only trialing subscriptions: paid plans renew automatically through
-  // Lemon Squeezy, which handles its own renewal/dunning emails.
+  // Only trialing subscriptions: paid plans renew through Shopify.
   const expiringSoon = await prisma.userSubscription.findMany({
     where: {
       status: "trialing",

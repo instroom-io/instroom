@@ -64,6 +64,35 @@ export function notifyUsageRightsEnding(
   }))
 }
 
+export function notifyUsageRightsRemoved(
+  brandId: string,
+  brandInfluencerId: string,
+  opts: { filesTrashed: number; driveConnected: boolean; excludeUserId?: string }
+): Promise<void> {
+  return notifyBrandTeam(brandId, brandInfluencerId, "usage_rights_removed", (name, brand) => ({
+    title: `Usage rights removed for ${name}: stop any ads`,
+    message:
+      `${name}${brand} no longer gives usage rights. Stop any ads or reposts using their content. ` +
+      (opts.filesTrashed > 0
+        ? `${opts.filesTrashed} file${opts.filesTrashed === 1 ? "" : "s"} Instroom saved to Google Drive ${opts.filesTrashed === 1 ? "was" : "were"} moved to the Drive trash (restorable for 30 days).`
+        : opts.driveConnected
+          ? "Instroom had no saved files for this creator in Google Drive."
+          : "Google Drive isn't connected, so check for saved copies by hand."),
+  }), opts.excludeUserId)
+}
+
+export function notifyAdCodeExpiring(
+  brandId: string,
+  brandInfluencerId: string,
+  opts: { platform: string; expiresLabel: string; daysLeft: number }
+): Promise<void> {
+  const kind = opts.platform === "tiktok" ? "Spark Ads code" : "partnership ad code"
+  return notifyBrandTeam(brandId, brandInfluencerId, "ad_code_expiring", (name, brand) => ({
+    title: `${name}'s ${kind} expires ${opts.daysLeft === 0 ? "today" : `in ${opts.daysLeft} day${opts.daysLeft === 1 ? "" : "s"}`}`,
+    message: `${name}${brand}: the ${kind} expires ${opts.expiresLabel}. Ask the creator for a new code before the ad stops running.`,
+  }))
+}
+
 export function notifyContentApproved(
   brandId: string,
   brandInfluencerId: string,

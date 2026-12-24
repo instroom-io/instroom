@@ -73,7 +73,7 @@ export default function AdminRefundRequestsPage() {
 
       <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3.5 text-sm text-amber-800">
         <strong>Approving a request here does not refund the customer.</strong> It only marks the request as
-        approved and notifies them. You must still process the refund manually in the Lemon Squeezy dashboard.
+        approved and notifies them. You must still process the refund manually in the Shopify Partner Dashboard.
       </div>
 
       <div className="bg-white border border-[#0F6B3E]/10 rounded-2xl shadow-sm overflow-x-auto">

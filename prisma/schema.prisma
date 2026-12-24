@@ -259,6 +259,8 @@ model Brand {
   description String?  @db.Text
   website_url String?
   is_active   Boolean  @default(true)
+  // Report footer; null = by plan.
+  report_footer Boolean?
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
 
@@ -270,6 +272,7 @@ model Brand {
   partners     BrandPartner[]
   tierSettings BrandTierSettings?
   attributions Attribution[]
+  reportShareLinks ReportShareLink[]
 
   @@index([owner_id])
   @@index([slug])
@@ -1278,6 +1281,69 @@ model ExtensionToken {
   @@index([user_id])
 }
 
+// ─── Chrome extension billing and credits ─────────────────────────────────────
+// None of these reference User with a real foreign key: User is MyISAM on this
+// database (see ExtensionToken). lib/extension-credits.ts removes a deleted
+// user's rows itself.
+
+// Extension Pro, the extension-only plan. Kept out of UserSubscription because
+// every plan there except "basic" unlocks a paid workspace, and because one
+// user can hold Extension Pro and a workspace plan at the same time.
+model ExtensionSubscription {
+  id                      String    @id @default(cuid()) @db.VarChar(30)
+  user_id                 String    @unique @db.VarChar(30)
+  status                  String    @default("active") @db.VarChar(20)
+  billing_cycle           String    @default("monthly") @db.VarChar(10)
+  // Not unique: the same Polar customer may also pay for a workspace plan.
+  payment_customer_id     String?   @db.VarChar(191)
+  payment_subscription_id String?   @unique @db.VarChar(191)
+  current_period_start    DateTime  @default(now())
+  current_period_end      DateTime?
+  // Set while a cancel is scheduled; access runs to this date.
+  ended_at                DateTime?
+  last_webhook_event_at   DateTime?
+  created_at              DateTime  @default(now())
+  updated_at              DateTime  @updatedAt
+}
+
+// Credits used by one extension install (before signup) or one user (after).
+// The limit is worked out from the plan on every request, never stored.
+model ExtensionCreditAccount {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  // "install:<sha256>" or "user:<id>"
+  owner_key       String   @unique @db.VarChar(80)
+  user_id         String?  @db.VarChar(30)
+  // One-time free allowance used: 25 for an install, 1,000 for a user.
+  credits_used    Int      @default(0)
+  // Profiles checked on a paid plan in paid_period ("2026-12", UTC).
+  paid_period     String   @default("") @db.VarChar(7)
+  paid_used       Int      @default(0)
+  // Set once, when an install's credits move to the account that signed up.
+  merged_into_id  String?  @db.VarChar(30)
+  // Keyed hash, only to limit new trials per network.
+  created_ip_hash String?  @db.VarChar(64)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@index([user_id])
+  @@index([created_ip_hash, created_at])
+}
+
+// Every profile an account has checked; checking one again is free.
+model ExtensionLookup {
+  id           String   @id @default(cuid()) @db.VarChar(30)
+  account_id   String   @db.VarChar(30)
+  platform     String   @db.VarChar(20)
+  handle       String   @db.VarChar(64)
+  // pending | done. A failed lookup is refunded and its row deleted.
+  status       String   @default("pending") @db.VarChar(10)
+  // free | paid: which counter was charged.
+  charged_to   String   @db.VarChar(10)
+  created_at   DateTime @default(now())
+
+  @@unique([account_id, platform, handle])
+}
+
 // ─── TikTok Display API ───────────────────────────────────────────────────────
 // A creator who signed in with TikTok (Login Kit) and let Instroom read their
 // profile, stats and public videos. One per influencer, and one per TikTok
@@ -1304,4 +1370,19 @@ model TikTokConnection {
   updated_at         DateTime  @updatedAt
 
   influencer Influencer @relation(fields: [influencer_id], references: [id], onDelete: Cascade)
+}
+
+model ReportShareLink {
+  id         String    @id @default(cuid()) @db.VarChar(30)
+  token      String    @unique @db.VarChar(64)
+  brand_id   String    @db.VarChar(30)
+  created_by String    @db.VarChar(30)
+  // Analytics filters when the link was made.
+  filters    Json
+  created_at DateTime  @default(now())
+  revoked_at DateTime?
+
+  brand Brand @relation(fields: [brand_id], references: [id], onDelete: Cascade)
+
+  @@index([brand_id])
 }

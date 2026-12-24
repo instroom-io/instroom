@@ -1,11 +1,19 @@
+import type { Metadata } from "next"
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getActivePlans } from "@/prisma/plans";
 import { MainHeader } from "@/components/shared/main-header";
 import { MainFooter } from "@/components/shared/main-footer";
 import { PricingFinalCTA } from "@/components/pricing-page/final-cta";
-import { DemoCtaButton } from "@/components/pricing-page/demo-cta-button";
 import { PricingFaq } from "@/components/pricing-page/pricing-faq";
+
+export const metadata: Metadata = {
+  title: "Pricing: Free Basic, Solo and Team Plans | Instroom",
+  description:
+    "Start free on Basic, forever. Solo is $19/month and Team is $49/month, with unlimited seats, a 7-day money-back window and no long contract.",
+  alternates: { canonical: "/landing-nav/pricing" },
+}
+
 
 const PLAN_TAGLINES: Record<string, string> = {
   basic: "Run one brand, free — for as long as you like.",
@@ -437,41 +445,6 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           font-weight: 500;
         }
 
-        /* ── Volume banner ── */
-        .volume-banner {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 22px;
-          flex-wrap: wrap;
-          max-width: 900px;
-          margin: 36px auto 0;
-          background: white;
-          border: 1px solid rgba(15,107,62,0.15);
-          border-radius: 16px;
-          box-shadow: 0 4px 24px rgba(0,0,0,0.06);
-          padding: 22px 28px;
-        }
-
-        .volume-banner-text {
-          min-width: 260px;
-          flex: 1;
-        }
-
-        .volume-banner-text h3 {
-          font-family: 'Manrope', sans-serif;
-          font-size: 1.125rem;
-          font-weight: 700;
-          color: #0F6B3E;
-          margin: 0 0 6px;
-        }
-
-        .volume-banner-text p {
-          color: #52525b;
-          font-size: 0.90625rem;
-          margin: 0;
-        }
-
         /* ── Compare table ── */
         .compare-section {
           padding: 64px 0 24px;
@@ -755,17 +728,6 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
             <div><Check /> Unlimited seats</div>
             <div><Check /> Cancel anytime</div>
             <div><Check /> 7-day money-back for new subscribers</div>
-          </div>
-
-          <div className="volume-banner">
-            <div className="volume-banner-text">
-              <h3>Running an agency, or need higher volume?</h3>
-              <p>
-                We build custom plans with volume influencer limits, unlimited workspaces, white-label reports,
-                and a dedicated manager — arranged directly and billed by agreement.
-              </p>
-            </div>
-            <DemoCtaButton className="compare-cta plan-cta-blue">Talk to us</DemoCtaButton>
           </div>
         </div>
       </section>

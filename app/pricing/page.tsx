@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Logo } from "@/components/brand/logo"
 import type { ReactNode } from "react";
 import { getActivePlans } from "@/prisma/plans";
@@ -9,6 +10,12 @@ import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check } fr
 
 // Reads plans from the DB — render at request time, not at build.
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Choose Your Plan | Instroom",
+  alternates: { canonical: "/landing-nav/pricing" },
+  robots: { index: false, follow: true },
+};
 
 const planHierarchy: { [key: string]: number } = {
   basic: 0,
@@ -270,7 +277,9 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
             }`}
           >
             Yearly Billing
-            <span className="text-xs bg-[#F4B740]/20 text-[#C87500] px-2 py-0.5 rounded-full font-semibold">
+            <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+              cycle === "yearly" ? "bg-white text-[#0F6B3E]" : "bg-[#F4B740]/20 text-[#C87500]"
+            }`}>
               Save 20%
             </span>
           </a>

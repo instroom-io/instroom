@@ -85,7 +85,11 @@ export async function POST(
       (r) => {
         if (!r.ok) console.error(`[discord/polls/votes] bot vote sync failed for message ${messageId}:`, r.error)
       }
-    )
+    ).catch((error) => {
+      // Fire-and-forget: without this, a thrown sync (e.g. a database timeout)
+      // is an unhandled rejection, which exits the whole serverless instance.
+      console.error(`[discord/polls/votes] bot vote sync threw for message ${messageId}:`, error)
+    })
 
     return NextResponse.json({ myVotes: voteResult.myVotes })
   } catch (error) {

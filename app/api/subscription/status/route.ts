@@ -77,10 +77,10 @@ export async function GET(request: Request) {
       subscription.status === "paused" ||
       (endDate && endDate < now)
 
-    // Expiring within 7 days; not for Shopify, which auto-renews.
-    const billedByShopify = subscription.billing_provider === "shopify"
+    // Expiring within 7 days; Shopify and Polar plans auto-renew.
+    const autoRenews = subscription.billing_provider === "shopify" || subscription.billing_provider === "polar"
     const isExpiringSoon =
-      !billedByShopify && !isExpired && endDate && daysUntilExpiry !== null && daysUntilExpiry <= 7
+      !autoRenews && !isExpired && endDate && daysUntilExpiry !== null && daysUntilExpiry <= 7
 
     return NextResponse.json({
       status: subscription.status,

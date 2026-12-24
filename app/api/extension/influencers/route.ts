@@ -6,7 +6,7 @@
 //   401 extension_unauthorized  token missing/revoked/expired
 //   400 invalid_profile         not an Instagram/TikTok handle
 //   403 no_access / workspace_inactive / no_permission / upgrade_required
-//       — see getExtensionWorkspaceAccess: member + role + PAID workspace
+//       — see getExtensionWorkspaceAccess: member + role + current plan
 //   403 limit_reached           the workspace's plan influencer limit
 //
 // Then the same add as the app's own Add Influencer

@@ -5,6 +5,7 @@ import { LegalHero, LegalSection, LegalP, LegalH3, PlainList, Callout, ContactCa
 export const metadata = {
   title: "Terms of Service | Instroom",
   description: "Instroom's terms of service: the rules and conditions for creating an account and using the Instroom platform.",
+  alternates: { canonical: "/terms-of-service" },
 }
 
 const tocItems = [
@@ -68,7 +69,7 @@ export default function InstroomTermsOfService() {
                 <strong className="text-[#1E1E1E] font-semibold">Instroom Platform</strong> — the core CRM and
                 workspace for creator relationship management, a visual pipeline, an embedded inbox, creator email, deal,
                 contract, and payment tracking, reporting and analytics, and team collaboration with role-based
-                access control. Offered on a free-forever Basic plan and paid Solo, Team, and Agency plans, as
+                access control. Offered on a free-forever Basic plan and paid Solo and Team plans, as
                 described in Section 4.
               </>,
               <>
@@ -114,7 +115,6 @@ export default function InstroomTermsOfService() {
               <><strong className="text-[#1E1E1E] font-semibold">Basic Account</strong> — Free forever. Includes 1 owned workspace, subject to usage limits. No credit card required.</>,
               <><strong className="text-[#1E1E1E] font-semibold">Solo Account</strong> — Includes 1 owned workspace. Cannot be expanded. Suitable for individual operators and freelancers.</>,
               <><strong className="text-[#1E1E1E] font-semibold">Team Account</strong> — Includes 3 owned workspaces by default, expandable for an additional fee. Suitable for agencies and in-house teams.</>,
-              <><strong className="text-[#1E1E1E] font-semibold">Agency Account</strong> — A custom plan with volume workspaces and support, arranged by agreement.</>,
             ]}
           />
           <LegalH3>Workspace Rules</LegalH3>

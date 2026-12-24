@@ -281,14 +281,13 @@ export function LandingPage() {
                   Sign Up for Free
                 </Button>
               </Link>
-              <a href="#features">
-                <Button
-                  variant="outline"
-                  className="h-12 px-8 rounded-xl border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 hover:border-zinc-400 font-semibold"
-                >
-                  See how it works
-                </Button>
-              </a>
+              <Button
+                variant="outline"
+                onClick={() => setShowBookDemo(true)}
+                className="h-12 px-8 rounded-xl border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 hover:border-zinc-400 font-semibold"
+              >
+                Book a Demo
+              </Button>
             </div>
             <p className={styles.heroSub}>Free forever on Basic · No credit card required</p>
           </div>
@@ -434,7 +433,7 @@ export function LandingPage() {
             {/* TRUST BAR */}
       <section className={`${styles.trust} ${styles.secEven}`}>
         <div className={styles.containerMd}>
-          <p className={styles.trustLabel}>Built from 200+ brands, campaigns, and hard-won lessons</p>
+          <p className={styles.trustLabel}>Built from 200+ Armful Media campaigns and hard-won lessons</p>
         </div>
         <div className={styles.trustLogosWide}>
           <div className={styles.trustLogos}>

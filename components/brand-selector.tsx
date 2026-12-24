@@ -434,6 +434,7 @@ export function BrandSelector() {
       {/* Add Workspace — a secondary action, so it reads lighter than the
           workspace rows above rather than competing with them: a small inline
           icon tile instead of a full 28px dashed avatar. */}
+      {!(ownedBrands.length === 0 && sharedBrands.length > 0) && (
       <div className={`px-1.5 ${ownedBrands.length > 0 ? "pb-1.5" : "py-1.5"}`}>
         <button
           onClick={() => { checkBrandLimitAndBuy(); setDropdownOpen(false) }}
@@ -450,6 +451,7 @@ export function BrandSelector() {
           )}
         </button>
       </div>
+      )}
 
       {/* Shared Workspaces */}
       {sharedBrands.length > 0 && (

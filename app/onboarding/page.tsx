@@ -5,7 +5,6 @@ import { Logo } from "@/components/brand/logo"
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { OnboardingForm } from '@/components/onboarding-form'
-import { LEMON_SQUEEZY_VARIANTS } from '@/lib/pricing-plans'
 import { pendingShopifyLink } from '@/lib/shopify-link-return'
 
 function OnboardingPageInner() {
@@ -40,7 +39,12 @@ function OnboardingPageInner() {
         const data = response.ok ? await response.json() : null
         if (cancelled) return
         if (data?.onboarding?.completed_at) {
-          router.replace('/dashboard')
+          // Already onboarded: a paid plan goes to payment.
+          const plan = searchParams.get('plan')
+          const cycle = searchParams.get('cycle')
+          router.replace(plan === 'solo' || plan === 'team'
+            ? `/pricing/payment?plan=${plan}${cycle ? `&cycle=${cycle}` : ''}`
+            : '/dashboard')
           return
         }
         setIsSubscribed(true)
@@ -52,7 +56,7 @@ function OnboardingPageInner() {
         setSubscriptionChecked(true)
       })
     return () => { cancelled = true }
-  }, [status, session, router])
+  }, [status, session, router, searchParams])
 
   // Basic has no payment step, so there's nothing for /pricing/payment to
   // collect — start its free trial directly and go to the dashboard.
@@ -70,40 +74,9 @@ function OnboardingPageInner() {
     }
   }
 
-  // Users who already have an active/trialing subscription (e.g. auto-granted
-  // on early-access activation) skip the pricing detour entirely.
-  // A paid plan carried through from the public pricing page skips the
-  // /pricing picker too, going straight to checkout for the plan they chose.
-  const checkoutUrl = preselectedPlan
-    ? `/pricing/payment?plan=${preselectedPlan}${preselectedCycle ? `&cycle=${preselectedCycle}` : ""}`
-    : '/pricing'
-
-  // A paid plan chosen on the public pricing page has nothing left to confirm
-  // by the time onboarding is done, so create the Lemon Squeezy checkout
-  // directly and send the user straight to it — /pricing/payment (checkoutUrl
-  // above) is kept only as a fallback if checkout creation itself fails.
-  const goDirectlyToPaidCheckout = async (planKey: string, cycle: "monthly" | "yearly") => {
-    const variantId = LEMON_SQUEEZY_VARIANTS[planKey]?.[cycle]
-    if (!variantId) {
-      router.push(checkoutUrl)
-      return
-    }
-    try {
-      const response = await fetch('/api/lemon-squeezy/create-checkout-plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ variantId, planKey, cycle, userId: (session?.user as any)?.id }),
-      })
-      const data = await response.json()
-      if (!response.ok || !data.url) {
-        router.push(checkoutUrl)
-        return
-      }
-      window.location.href = data.url
-    } catch {
-      router.push(checkoutUrl)
-    }
-  }
+  // No paid plan: start free Basic.
+  const isPaidPlan = preselectedPlan === 'solo' || preselectedPlan === 'team'
+  const checkoutUrl = `/pricing/payment?plan=${preselectedPlan}${preselectedCycle ? `&cycle=${preselectedCycle}` : ""}`
 
   const redirectAfterOnboarding = async () => {
     // From the Shopify app: back to linking, never /pricing.
@@ -112,7 +85,6 @@ function OnboardingPageInner() {
       router.push(shopifyLink)
       return
     }
-    const paidCycle: "monthly" | "yearly" = preselectedCycle === 'monthly' ? 'monthly' : 'yearly'
     try {
       const userId = (session?.user as any)?.id
       const res = await fetch('/api/subscription/check', {
@@ -125,25 +97,17 @@ function OnboardingPageInner() {
         router.push('/dashboard/manage-influencers')
         return
       }
-      if (preselectedPlan === 'basic') {
+      if (!isPaidPlan) {
         await startBasicTrialAndGoToDashboard()
         return
       }
-      if (preselectedPlan) {
-        await goDirectlyToPaidCheckout(preselectedPlan, paidCycle)
-        return
-      }
-      router.push('/pricing')
+      router.push(checkoutUrl)
     } catch {
-      if (preselectedPlan === 'basic') {
+      if (!isPaidPlan) {
         await startBasicTrialAndGoToDashboard()
         return
       }
-      if (preselectedPlan) {
-        await goDirectlyToPaidCheckout(preselectedPlan, paidCycle)
-        return
-      }
-      router.push('/pricing')
+      router.push(checkoutUrl)
     }
   }
 

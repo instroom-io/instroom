@@ -91,13 +91,6 @@ export interface PipelineInfluencer {
   clicks: number
   salesCount: number
   gmv: number
-  autoOutreach?: {
-    logId: string
-    state: "scheduled" | "failed" | "followup" | "followup_failed"
-    sendAfter: string
-    error?: string
-    step?: number
-  } | null
 }
 
 interface UsePipelineDataReturn {
@@ -130,8 +123,12 @@ interface UsePipelineDataReturn {
     usageRightsPeriod?: string
     /** Flat fee (agreed rate) from the hand-over. */
     agreedRate?: number
+    /** Its currency (INS-044). */
+    currency?: string
     /** Commission rate (%) entered on the hand-over. */
     commissionRate?: number
+    /** Or a fixed commission per sale (INS-045). */
+    commissionFixed?: number
     /**
      * Skip marking the OTHER views stale after this row succeeds.
      *
@@ -216,7 +213,6 @@ function mapItem(item: any): PipelineInfluencer {
     clicks:          item.clicks         ?? 0,
     salesCount:      item.salesCount     ?? 0,
     gmv:             item.gmv            ?? 0,
-    autoOutreach:    item.autoOutreach   ?? null,
   }
 }
 
@@ -492,20 +488,6 @@ export function seedPipelineFromApproval(brandId: string, seedRow: ApprovedRowSe
   return true
 }
 
-/** Updates one card's auto outreach status in the cached board (after Cancel or Retry). */
-export function setPipelineOutreachStatus(
-  brandId: string,
-  brandInfluencerId: string,
-  autoOutreach: PipelineInfluencer["autoOutreach"]
-): void {
-  const key = pipelineCacheKey(brandId)
-  const rows = getCachedData<PipelineInfluencer[]>(key)
-  if (!rows) return
-  markCacheWrite(key)
-  setCachedData(key, rows.map((r) => (r.id === brandInfluencerId ? { ...r, autoOutreach } : r)))
-  markCacheWrite(key)
-}
-
 /** Undo a seed when the approval write turns out to have failed. */
 export function unseedPipelineRow(brandId: string, brandInfluencerId: string): void {
   const key = pipelineCacheKey(brandId)
@@ -653,8 +635,11 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
         usageRightsPeriod?: string
         /** Flat fee (agreed rate) from the hand-over. */
         agreedRate?: number
+        currency?: string
         /** Commission rate (%) entered on the hand-over. */
         commissionRate?: number
+        /** Or a fixed commission per sale (INS-045). */
+        commissionFixed?: number
         /**
          * Skip marking the OTHER views stale after this row succeeds.
          *
@@ -703,6 +688,7 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
           return {
             ...moved,
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
+            ...(extra?.currency ? { currency: extra.currency } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
           }
         })
@@ -798,7 +784,9 @@ export function usePipelineData(brandId?: string): UsePipelineDataReturn {
             ...(extra?.usageRights ? { usageRights: extra.usageRights } : {}),
             ...(extra?.usageRightsPeriod !== undefined ? { usageRightsPeriod: extra.usageRightsPeriod } : {}),
             ...(extra?.agreedRate !== undefined ? { agreedRate: extra.agreedRate } : {}),
+            ...(extra?.currency ? { currency: extra.currency } : {}),
             ...(extra?.commissionRate !== undefined ? { commissionRate: extra.commissionRate } : {}),
+            ...(extra?.commissionFixed !== undefined ? { commissionFixed: extra.commissionFixed } : {}),
           }),
         })
 

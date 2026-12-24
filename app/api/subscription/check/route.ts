@@ -4,6 +4,13 @@ import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { getBillingSource, maybeSyncShopifyBilling } from "@/lib/shopify-billing"
+import { POLAR_GRACE_MS } from "@/lib/polar"
+
+function planPrice(plan: { price_monthly: unknown; price_yearly: unknown }, cycle: string) {
+  // price_yearly is the monthly rate on the yearly plan.
+  const price = cycle === "yearly" ? Number(plan.price_yearly) * 12 : Number(plan.price_monthly)
+  return price > 0 ? price : null
+}
 
 // Session user only; a body user_id is ignored.
 export async function POST() {
@@ -43,7 +50,24 @@ export async function POST() {
       return NextResponse.json({ active: false, billing }, { status: 200 })
     }
 
-    return NextResponse.json({ active: true, subscription, billing }, { status: 200 })
+    // Polar dates are stored with a grace day; show the real ones.
+    const polar = subscription.billing_provider === "polar"
+    const periodEnd = subscription.current_period_end
+      ? new Date(subscription.current_period_end.getTime() - (polar ? POLAR_GRACE_MS : 0))
+      : null
+    return NextResponse.json(
+      {
+        active: true,
+        subscription: {
+          ...subscription,
+          current_period_end: periodEnd,
+          cancel_at_period_end: polar && !!subscription.ended_at,
+          plan: { ...subscription.plan, price: planPrice(subscription.plan, subscription.billing_cycle) },
+        },
+        billing,
+      },
+      { status: 200 }
+    )
   } catch (error) {
     if (isDatabaseCapacityError(error)) return databaseCapacityResponse()
     return NextResponse.json(

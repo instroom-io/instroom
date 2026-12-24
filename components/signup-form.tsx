@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { signIn } from "next-auth/react"
+import { trackEvent } from "@/lib/analytics"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 import {
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 
+import { extensionReturnPath } from "@/lib/extension-return"
 import { cn } from "@/lib/utils"
 
 // Validation helper functions
@@ -54,6 +56,13 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
   const onboardingUrl = plan
     ? `/onboarding?plan=${encodeURIComponent(plan)}${cycle ? `&cycle=${encodeURIComponent(cycle)}` : ""}`
     : "/onboarding"
+  // From the Chrome extension: straight back to its page, onboarding can wait.
+  const next = extensionReturnPath(searchParams.get("next"))
+  const loginUrl = next
+    ? `/login?callbackUrl=${encodeURIComponent(next)}`
+    : plan === "solo" || plan === "team"
+    ? `/login?callbackUrl=${encodeURIComponent(`/pricing/payment?plan=${plan}${cycle ? `&cycle=${cycle}` : ""}`)}`
+    : "/login"
   // Invited users join an existing workspace: they never go through
   // onboarding. After signing up they come back to the invite page, which
   // accepts the invite (or shows why it can't) and opens the workspace.
@@ -242,6 +251,8 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
         redirect: false,
       })
 
+      trackEvent("sign_up", { method: "email" })
+
       if (signInResult?.error) {
         setError("Account created, but login failed. Please try signing in.")
         return
@@ -269,7 +280,7 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
         return
       }
 
-      router.push(onboardingUrl)
+      router.push(next ?? onboardingUrl)
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred")
     } finally {
@@ -314,7 +325,7 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
       // For now, proceed with Google signup and let the callback handle it
       // An invite must be accepted first, or onboarding would treat the new
       // account as a workspace admin with no brand.
-      await signIn("google", { callbackUrl: invitationUrl ?? onboardingUrl })
+      await signIn("google", { callbackUrl: invitationUrl ?? next ?? onboardingUrl })
     } catch (err) {
       setError("Google signup failed. Please try again.")
     } finally {
@@ -495,7 +506,7 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
               <Field className="pt-0.5 border-t border-gray-100">
                 <FieldDescription className="text-center text-xs sm:text-sm text-gray-600">
                   Already have an account?{" "}
-                  <Link href="/login" className="text-[#0F6B3E] hover:text-[#1FAE5B] font-semibold">
+                  <Link href={loginUrl} className="text-[#0F6B3E] hover:text-[#1FAE5B] font-semibold">
                     Sign in
                   </Link>
                 </FieldDescription>
