@@ -83,7 +83,7 @@ export function MainFooter() {
             <ul className="space-y-4 text-sm">
               <li><Link href="/landing-nav/features" className="hover:text-white transition">Instroom Platform</Link></li>
               <li><Link href="/pricing" className="hover:text-white transition">Pricing</Link></li>
-              <li>Chrome Extension</li>
+              <li><Link href="/chrome-extension" className="hover:text-white transition">Chrome Extension</Link></li>
             </ul>
           </div>
           <div>

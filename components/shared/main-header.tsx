@@ -182,7 +182,7 @@ function ProductDropdown() {
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginBottom: 16 }}>
             {/* Chrome Extension */}
-            <div>
+            <Link href="/chrome-extension" style={{ textDecoration: "none" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 14px", borderRadius: 10, border: "1.5px solid #f0f0f0", background: "#fafafa" }}>
                 <div style={{ width: 36, height: 36, borderRadius: 8, background: "#e8f3fa", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                   <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
@@ -199,7 +199,7 @@ function ProductDropdown() {
                   <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>Save creator profiles in one click while browsing Instagram &amp; TikTok</div>
                 </div>
               </div>
-            </div>
+            </Link>
           </div>
 
           <hr style={{ border: "none", borderTop: "1px solid #f0f0f0", margin: "14px 0" }} />
