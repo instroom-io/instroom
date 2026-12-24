@@ -218,7 +218,7 @@ export async function GET(req: NextRequest) {
     const replyBrandInfluencerIds = threads
       .filter((t) => t.brandInfluencer)
       .map((t) => t.brandInfluencer!.id)
-    autoAdvanceRepliedToInConversation(brand_id, replyBrandInfluencerIds).catch((err) =>
+    autoAdvanceRepliedToInConversation(brand_id, replyBrandInfluencerIds, userId).catch((err) =>
       console.error("Auto-advance to In Conversation failed:", err)
     )
 
