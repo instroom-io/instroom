@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireAdmin, getAdminSession, ADMIN_EMAIL } from "@/lib/admin-auth"
 import { logAdminAction } from "@/lib/admin-audit-log"
+import { deleteExtensionBillingData } from "@/lib/extension-credits"
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireAdmin()
@@ -50,6 +51,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   }
 
   await prisma.user.delete({ where: { id } })
+  await deleteExtensionBillingData(id)
 
   await logAdminAction({
     adminEmail: session?.user.email || ADMIN_EMAIL,

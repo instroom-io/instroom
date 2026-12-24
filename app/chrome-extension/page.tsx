@@ -235,8 +235,7 @@ export default function ChromeExtensionPage() {
               <ul style={{ paddingLeft: 18, fontSize: 15, lineHeight: 1.9, margin: "20px 0 0", flexGrow: 1 }}>
                 <li>Everything in Free</li><li>No 1,000-profile cap (fair use)</li><li>Email support</li>
               </ul>
-              {/* TODO: point at the Extension Pro checkout once it exists. */}
-              <Link href="/signup?ref=extension-pro" className="ce-btn-primary" style={{ marginTop: 28, textAlign: "center", padding: 14 }}>Get Extension Pro</Link>
+              <Link href="/signup?next=/extension/pro" className="ce-btn-primary" style={{ marginTop: 28, textAlign: "center", padding: 14 }}>Get Extension Pro</Link>
               <div style={{ fontSize: 13, color: "#6b7280", textAlign: "center", marginTop: 10 }}>Cancel anytime · 7-day money-back</div>
             </div>
 
