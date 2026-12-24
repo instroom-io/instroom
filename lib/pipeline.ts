@@ -1,6 +1,7 @@
 import "server-only"
 import { prisma } from "@/lib/prisma"
 import { sendNotification } from "@/lib/notifications"
+import { logApprovalChanges } from "@/lib/activity-log"
 
 async function notifyStageChange(brandId: string, message: string): Promise<void> {
   const appUrl = process.env.NEXTAUTH_URL ?? ""
@@ -31,15 +32,16 @@ async function notifyStageChange(brandId: string, message: string): Promise<void
 export async function autoMarkContactedOnSend(
   brandId: string | null | undefined,
   to: string,
+  userId: string | null | undefined,
 ): Promise<void> {
   if (!brandId) return
   const addresses = to.split(",").map((a) => a.trim().toLowerCase()).filter(Boolean)
   for (const email of addresses) {
-    await markOneContacted(brandId, email)
+    await markOneContacted(brandId, email, userId)
   }
 }
 
-async function markOneContacted(brandId: string, email: string): Promise<void> {
+async function markOneContacted(brandId: string, email: string, userId: string | null | undefined): Promise<void> {
   const influencer = await prisma.influencer.findFirst({
     where: { email },
     select: { id: true, full_name: true, handle: true },
@@ -59,6 +61,14 @@ async function markOneContacted(brandId: string, email: string): Promise<void> {
     where: { id: brandInfluencer.id },
     data: { contact_status: "contacted", stage: 2, approval_status: "Approved" },
   })
+  if (userId) {
+    await logApprovalChanges({
+      brandId,
+      userId,
+      changes: [{ id: brandInfluencer.id, from: brandInfluencer.approval_status }],
+      to: "Approved",
+    })
+  }
 
   const influencerName = influencer.full_name ?? influencer.handle ?? email
   await notifyStageChange(brandId, `${influencerName} was marked as Contacted after being emailed.`)
@@ -75,6 +85,7 @@ async function markOneContacted(brandId: string, email: string): Promise<void> {
 export async function autoAdvanceRepliedToInConversation(
   brandId: string | null | undefined,
   brandInfluencerIds: string[],
+  userId: string | null | undefined,
 ): Promise<void> {
   if (!brandId || !brandInfluencerIds.length) return
   const ids = [...new Set(brandInfluencerIds)]
@@ -86,7 +97,7 @@ export async function autoAdvanceRepliedToInConversation(
       contact_status: { not: "not_interested" },
       approval_status: { not: "Declined" },
     },
-    select: { id: true, influencer: { select: { full_name: true, handle: true, email: true } } },
+    select: { id: true, approval_status: true, influencer: { select: { full_name: true, handle: true, email: true } } },
   })
   if (!eligible.length) return
 
@@ -94,6 +105,14 @@ export async function autoAdvanceRepliedToInConversation(
     where: { id: { in: eligible.map((e) => e.id) } },
     data: { contact_status: "negotiating", stage: 3, approval_status: "Approved" },
   })
+  if (userId) {
+    await logApprovalChanges({
+      brandId,
+      userId,
+      changes: eligible.map((e) => ({ id: e.id, from: e.approval_status })),
+      to: "Approved",
+    })
+  }
 
   for (const row of eligible) {
     const name = row.influencer.full_name ?? row.influencer.handle ?? row.influencer.email ?? "An influencer"

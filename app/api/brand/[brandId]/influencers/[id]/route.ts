@@ -494,6 +494,18 @@ export async function PUT(
       })
     }
 
+    // A promoted draft, or a membership the upsert above just created. Runs before
+    // the custom values: if those fail, a retry no longer looks like an add.
+    if (promotedNow || (!before && !current.is_draft)) {
+      const link =
+        before ??
+        (await prisma.brandInfluencer.findUnique({
+          where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
+          select: { id: true },
+        }))
+      if (link) await recordAdded(brandId, link.id, session.user.id, inf.handle ?? stored.handle, inf.platform ?? stored.platform)
+    }
+
     // ── Custom column values ────────────────────────────────────────────────
     // Sent only when they changed (the client trims an unchanged map), and as
     // the row's complete set: a key left out is a value that was cleared.
@@ -505,16 +517,6 @@ export async function PUT(
           select: { id: true },
         }))
       if (link) await replaceCustomValues(brandId, link.id, data.custom as Record<string, unknown>)
-    }
-
-    if (promotedNow) {
-      const link =
-        before ??
-        (await prisma.brandInfluencer.findUnique({
-          where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
-          select: { id: true },
-        }))
-      if (link) await recordAdded(brandId, link.id, session.user.id, inf.handle, inf.platform)
     }
 
     // ── Provision GoAffPro affiliate on first transition into Deal Agreed ────
