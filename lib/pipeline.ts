@@ -1,5 +1,7 @@
 import "server-only"
 import { prisma } from "@/lib/prisma"
+import { checkBrandAccess } from "@/lib/brand-access"
+import { hasBrandCapability } from "@/lib/permissions"
 import { sendNotification } from "@/lib/notifications"
 import { logApprovalChanges } from "@/lib/activity-log"
 
@@ -34,14 +36,15 @@ export async function autoMarkContactedOnSend(
   to: string,
   userId: string | null | undefined,
 ): Promise<void> {
-  if (!brandId) return
+  if (!brandId || !userId || !(await checkBrandAccess(brandId, userId))) return
+  const canApprove = await hasBrandCapability(brandId, userId, "approveInfluencers")
   const addresses = to.split(",").map((a) => a.trim().toLowerCase()).filter(Boolean)
   for (const email of addresses) {
-    await markOneContacted(brandId, email, userId)
+    await markOneContacted(brandId, email, userId, canApprove)
   }
 }
 
-async function markOneContacted(brandId: string, email: string, userId: string | null | undefined): Promise<void> {
+async function markOneContacted(brandId: string, email: string, userId: string, canApprove: boolean): Promise<void> {
   const influencer = await prisma.influencer.findFirst({
     where: { email },
     select: { id: true, full_name: true, handle: true },
@@ -55,6 +58,8 @@ async function markOneContacted(brandId: string, email: string, userId: string |
   if (!brandInfluencer) return
   if (brandInfluencer.contact_status === "not_interested") return
   if (brandInfluencer.approval_status === "Declined") return
+  // Emailing must not approve a creator for someone who can't approve.
+  if (!canApprove && brandInfluencer.approval_status !== "Approved") return
   if (brandInfluencer.stage !== null && brandInfluencer.stage >= 2) return
 
   await prisma.brandInfluencer.update({
@@ -87,7 +92,9 @@ export async function autoAdvanceRepliedToInConversation(
   brandInfluencerIds: string[],
   userId: string | null | undefined,
 ): Promise<void> {
-  if (!brandId || !brandInfluencerIds.length) return
+  if (!brandId || !userId || !brandInfluencerIds.length) return
+  if (!(await checkBrandAccess(brandId, userId))) return
+  const canApprove = await hasBrandCapability(brandId, userId, "approveInfluencers")
   const ids = [...new Set(brandInfluencerIds)]
 
   const eligible = await prisma.brandInfluencer.findMany({
@@ -95,7 +102,8 @@ export async function autoAdvanceRepliedToInConversation(
       id: { in: ids },
       stage: { lt: 3 },
       contact_status: { not: "not_interested" },
-      approval_status: { not: "Declined" },
+      // A reply must not approve a creator for someone who can't approve.
+      approval_status: canApprove ? { not: "Declined" } : "Approved",
     },
     select: { id: true, approval_status: true, influencer: { select: { full_name: true, handle: true, email: true } } },
   })

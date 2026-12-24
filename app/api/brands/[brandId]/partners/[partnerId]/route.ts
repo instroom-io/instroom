@@ -5,7 +5,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { logApprovalChanges } from "@/lib/activity-log"
 import { checkBrandAccess } from "@/lib/brand-access"
-import { hasBrandCapability } from "@/lib/permissions"
+import { canMoveToStage, hasBrandCapability } from "@/lib/permissions"
 
 // Re-flattens the Attribution relation back onto the response object so
 // consumers keep reading these as top-level fields, exactly as when they
@@ -94,6 +94,14 @@ export async function PATCH(
       agreed_rate, currency, deliverables, deadline,
       notes, internal_rating, approval_status, approval_notes,
     } = body
+
+    // manageCampaigns can be granted without the right to approve.
+    if (approval_status !== undefined && !(await hasBrandCapability(brandId, session.user.id, "approveInfluencers"))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+    if (!(await canMoveToStage(brandId, session.user.id, stage))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
 
     const updated = await prisma.brandInfluencer.update({
       where: { id: partnerId, brand_id: brandId },

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { checkBrandAccess } from "@/lib/brand-access"
+import { canMoveToStage } from "@/lib/permissions"
 import { resolveFees, resolveCommissionRate, resolveCommission, productCostFromDetails } from "@/lib/pipeline-transitions"
 import { goaffproCommissionByInfluencer } from "@/lib/goaffpro-commission"
 import { logActivity } from "@/lib/activity-log"
@@ -215,6 +216,10 @@ export async function POST(
         { error: "influencer_id is required" },
         { status: 400 }
       )
+    }
+
+    if (!(await canMoveToStage(brandId, session.user.id, body.stage))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
     const influencerId = body.influencer_id

@@ -5,6 +5,7 @@ import { completionBlockedMessage, postsProgress } from "@/lib/post-tracker/comp
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { hasBrandCapability } from "@/lib/permissions"
 import { sendNotification } from "@/lib/notifications"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
 import { logApprovalChanges } from "@/lib/activity-log"
@@ -99,6 +100,12 @@ export async function PATCH(req: NextRequest) {
 
   if (!brand_id) {
     return NextResponse.json({ error: "No brand found for user" }, { status: 404 })
+  }
+
+  // Every stage writes approval_status, so this needs the same right as the
+  // Pipeline and Post Tracker boards. Also refuses non-members.
+  if (!(await hasBrandCapability(brand_id, userId, "approveInfluencers"))) {
+    return NextResponse.json({ error: "You don't have permission to change stages in this workspace." }, { status: 403 })
   }
 
   const biSelect = {

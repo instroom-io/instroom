@@ -4,7 +4,7 @@ import { authOptions } from "@/lib/auth"
 import { logActivity } from "@/lib/activity-log"
 import { logStageMove } from "@/lib/stage-history"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
-import { hasBrandCapability } from "@/lib/permissions"
+import { canMoveToStage, hasBrandCapability } from "@/lib/permissions"
 import { persistAvatarUrl } from "@/lib/avatar-storage"
 import { canAddInfluencer } from "@/lib/subscription-limits"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
@@ -88,6 +88,10 @@ export async function PUT(
       if (!canApprove) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       }
+    }
+
+    if (!(await canMoveToStage(brandId, session.user.id, data.stage, before?.stage))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
     // Once outreach has started, declining is the Pipeline's Not Interested.
