@@ -83,17 +83,16 @@ export async function POST(req: Request) {
       where: { id: { in: ids }, platform: { in: ["Instagram", "TikTok"] }, is_draft: false, is_suspended: false },
       select: { id: true, handle: true, platform: true, stats_checked_at: true },
     })
-    const started = new Date()
     await Promise.allSettled(batch.map(row => checkActivity(prisma, row, true)))
     const fresh = await prisma.influencer.findMany({
-      where: { id: { in: batch.map(row => row.id) }, stats_checked_at: { gte: started } },
-      select: { id: true, follower_count: true, engagement_rate: true, avg_views: true, profile_image_url: true },
+      where: { id: { in: batch.map(row => row.id) }, stats_checked_at: { gt: new Date(Date.now() - SEARCH_STATS_FRESH_MS) } },
+      select: { id: true, follower_count: true, engagement_rate: true, avg_views: true, discovery_engagement: true, discovery_views: true, profile_image_url: true },
     })
     return NextResponse.json({ paused: instroomUnavailable(),
       followers: Object.fromEntries(fresh.map(row => [row.id, row.follower_count])),
-      rates: Object.fromEntries(fresh.filter(row => Number(row.engagement_rate) > 0)
-        .map(row => [row.id, Number(row.engagement_rate)])),
-      views: Object.fromEntries(fresh.filter(row => row.avg_views > 0).map(row => [row.id, row.avg_views])),
+      rates: Object.fromEntries(fresh.map(row => [row.id, Number(row.engagement_rate) || Number(row.discovery_engagement)])
+        .filter(([, rate]) => Number(rate) > 0)),
+      views: Object.fromEntries(fresh.map(row => [row.id, row.avg_views || row.discovery_views]).filter(([, views]) => Number(views) > 0)),
       photos: Object.fromEntries(fresh.filter(row => row.profile_image_url).map(row => [row.id, row.profile_image_url])) })
   }
   const requested = f.page ?? 1
