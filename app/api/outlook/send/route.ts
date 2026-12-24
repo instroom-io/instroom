@@ -174,7 +174,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      await autoMarkContactedOnSend(brandId, to)
+      await autoMarkContactedOnSend(brandId, to, userId)
     } catch (err) {
       console.error("Auto-advance to Contacted failed:", err)
     }

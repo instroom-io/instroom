@@ -1,5 +1,9 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
+import { redirect } from "next/navigation"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
+import { extensionReturnPath } from "@/lib/extension-return"
 import { Logo } from "@/components/brand/logo"
 import { SignupForm } from "@/components/signup-form"
 
@@ -12,7 +16,12 @@ export const metadata: Metadata = {
 }
 
 
-export default function SignupPage() {
+export default async function SignupPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+  // Coming from the extension while already signed in: nothing to sign up for.
+  const { next } = await searchParams
+  const target = extensionReturnPath(typeof next === "string" ? next : null)
+  if (target && (await getServerSession(authOptions))?.user?.id) redirect(target)
+
   return (
     <div className="min-h-svh w-full bg-[#F7F9F8] text-[#1E1E1E] relative overflow-hidden">
       <div className="fixed top-4 sm:top-6 left-4 sm:left-12 z-50">

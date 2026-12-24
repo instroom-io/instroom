@@ -12,11 +12,19 @@ export async function POST(req: NextRequest) {
     where: { user_id: session.user.id },
     select: { billing_provider: true, payment_customer_id: true },
   })
-  if (sub?.billing_provider !== "polar") return NextResponse.json({ error: "No card billing on this account." }, { status: 404 })
+  // Extension Pro can be the only thing this account pays for.
+  const extension = sub?.billing_provider === "polar"
+    ? null
+    : await prisma.extensionSubscription.findUnique({
+        where: { user_id: session.user.id },
+        select: { payment_customer_id: true },
+      })
+  const customerId = extension ? extension.payment_customer_id : sub?.payment_customer_id
+  if (sub?.billing_provider !== "polar" && !extension) return NextResponse.json({ error: "No card billing on this account." }, { status: 404 })
 
   const origin = process.env.NEXTAUTH_URL || req.nextUrl.origin
   try {
-    const url = await createPolarPortalUrl(session.user.id, `${origin}/dashboard/settings/billing`, sub.payment_customer_id)
+    const url = await createPolarPortalUrl(session.user.id, `${origin}${extension ? "/extension/pro" : "/dashboard/settings/billing"}`, customerId)
     return NextResponse.json({ url })
   } catch (error) {
     console.error("[polar] portal failed", error)
