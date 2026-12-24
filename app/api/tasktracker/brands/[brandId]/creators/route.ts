@@ -11,7 +11,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\
 
 /** The creators one researcher added to a brand, newest first. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ brandId: string }> }) {
-  return tasktrackerRoute(req, "GET /tasktracker/brands/[brandId]/creators", async (ownerId) => {
+  return tasktrackerRoute(req, "GET /tasktracker/brands/[brandId]/creators", async (ownerIds) => {
     const { brandId } = await params
     const query = req.nextUrl.searchParams
     const code = query.get("code")?.trim().toLowerCase()
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ bran
       return invalidRequest("since must be an ISO date.")
     }
 
-    const brand = await findOwnedBrand(brandId, ownerId)
+    const brand = await findOwnedBrand(brandId, ownerIds)
     if (!brand) return brandNotFound()
 
     const members = await prisma.brandMember.findMany({

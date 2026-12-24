@@ -11,11 +11,11 @@ import {
 } from "@/lib/tasktracker-creators"
 
 export async function POST(req: NextRequest) {
-  return tasktrackerRoute(req, "POST /tasktracker/creators/status", async (ownerId) => {
+  return tasktrackerRoute(req, "POST /tasktracker/creators/status", async (ownerIds) => {
     const body = await parseCreatorIdsBody(req)
     if (!body) return invalidRequest("Send brand_id and 1-200 ids.")
 
-    const brand = await findOwnedBrand(body.brandId, ownerId)
+    const brand = await findOwnedBrand(body.brandId, ownerIds)
     if (!brand) return brandNotFound()
 
     const rows = await prisma.brandInfluencer.findMany({

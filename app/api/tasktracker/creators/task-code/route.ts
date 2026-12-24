@@ -41,7 +41,7 @@ async function findOrCreateTaskField(brandId: string) {
 
 /** Shows a TaskTracker task code on the brand's Influencer List. Display only. */
 export async function POST(req: NextRequest) {
-  return tasktrackerRoute(req, "POST /tasktracker/creators/task-code", async (ownerId) => {
+  return tasktrackerRoute(req, "POST /tasktracker/creators/task-code", async (ownerIds) => {
     const body = await parseCreatorIdsBody(req)
     if (!body) return invalidRequest("Send brand_id and 1-200 ids.")
     const { taskCode } = body
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       return invalidRequest("task_code must look like TT-2757, or be null.")
     }
 
-    const brand = await findOwnedBrand(body.brandId, ownerId)
+    const brand = await findOwnedBrand(body.brandId, ownerIds)
     if (!brand) return brandNotFound()
 
     const rows = await prisma.brandInfluencer.findMany({

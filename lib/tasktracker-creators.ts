@@ -8,8 +8,8 @@ export const ADDED_LOG = { action: "influencer.added", entity_type: "brand_influ
 
 const MAX_IDS = 200
 
-export function findOwnedBrand(brandId: string, ownerId: string) {
-  return prisma.brand.findFirst({ where: { id: brandId, owner_id: ownerId }, select: { id: true } })
+export function findOwnedBrand(brandId: string, ownerIds: string[]) {
+  return prisma.brand.findFirst({ where: { id: brandId, owner_id: { in: ownerIds } }, select: { id: true } })
 }
 
 /** BrandInfluencer id → its earliest "added" log, which decides who gets the credit. */

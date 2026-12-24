@@ -3,9 +3,9 @@ import { prisma } from "@/lib/prisma"
 import { tasktrackerRoute } from "@/lib/tasktracker-auth"
 
 export async function GET(req: NextRequest) {
-  return tasktrackerRoute(req, "GET /tasktracker/brands", async (ownerId) => {
+  return tasktrackerRoute(req, "GET /tasktracker/brands", async (ownerIds) => {
     const brands = await prisma.brand.findMany({
-      where: { owner_id: ownerId },
+      where: { owner_id: { in: ownerIds } },
       orderBy: { name: "asc" },
       select: {
         id: true,
