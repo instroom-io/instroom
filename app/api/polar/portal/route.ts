@@ -10,13 +10,13 @@ export async function POST(req: NextRequest) {
 
   const sub = await prisma.userSubscription.findUnique({
     where: { user_id: session.user.id },
-    select: { billing_provider: true },
+    select: { billing_provider: true, payment_customer_id: true },
   })
   if (sub?.billing_provider !== "polar") return NextResponse.json({ error: "No card billing on this account." }, { status: 404 })
 
   const origin = process.env.NEXTAUTH_URL || req.nextUrl.origin
   try {
-    const url = await createPolarPortalUrl(session.user.id, `${origin}/dashboard/settings/billing`)
+    const url = await createPolarPortalUrl(session.user.id, `${origin}/dashboard/settings/billing`, sub.payment_customer_id)
     return NextResponse.json({ url })
   } catch (error) {
     console.error("[polar] portal failed", error)

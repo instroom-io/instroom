@@ -39,7 +39,12 @@ function OnboardingPageInner() {
         const data = response.ok ? await response.json() : null
         if (cancelled) return
         if (data?.onboarding?.completed_at) {
-          router.replace('/dashboard')
+          // Already onboarded: a paid plan goes to payment.
+          const plan = searchParams.get('plan')
+          const cycle = searchParams.get('cycle')
+          router.replace(plan === 'solo' || plan === 'team'
+            ? `/pricing/payment?plan=${plan}${cycle ? `&cycle=${cycle}` : ''}`
+            : '/dashboard')
           return
         }
         setIsSubscribed(true)
@@ -51,7 +56,7 @@ function OnboardingPageInner() {
         setSubscriptionChecked(true)
       })
     return () => { cancelled = true }
-  }, [status, session, router])
+  }, [status, session, router, searchParams])
 
   // Basic has no payment step, so there's nothing for /pricing/payment to
   // collect — start its free trial directly and go to the dashboard.
@@ -69,9 +74,9 @@ function OnboardingPageInner() {
     }
   }
 
-  const checkoutUrl = preselectedPlan
-    ? `/pricing/payment?plan=${preselectedPlan}${preselectedCycle ? `&cycle=${preselectedCycle}` : ""}`
-    : '/pricing'
+  // No paid plan: start free Basic.
+  const isPaidPlan = preselectedPlan === 'solo' || preselectedPlan === 'team'
+  const checkoutUrl = `/pricing/payment?plan=${preselectedPlan}${preselectedCycle ? `&cycle=${preselectedCycle}` : ""}`
 
   const redirectAfterOnboarding = async () => {
     // From the Shopify app: back to linking, never /pricing.
@@ -92,13 +97,13 @@ function OnboardingPageInner() {
         router.push('/dashboard/manage-influencers')
         return
       }
-      if (preselectedPlan === 'basic') {
+      if (!isPaidPlan) {
         await startBasicTrialAndGoToDashboard()
         return
       }
       router.push(checkoutUrl)
     } catch {
-      if (preselectedPlan === 'basic') {
+      if (!isPaidPlan) {
         await startBasicTrialAndGoToDashboard()
         return
       }

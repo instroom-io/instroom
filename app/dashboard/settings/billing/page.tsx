@@ -1,9 +1,9 @@
 "use client"
 // app/dashboard/settings/billing/page.tsx
 
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { useSession } from "next-auth/react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { CreditCard, AlertCircle, ArrowRight } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
@@ -12,8 +12,23 @@ import { SettingsSkeleton } from "@/components/shared/skeletons"
 import { fetchCached, getCachedData, useRestoredCache } from "@/lib/data-cache"
 
 export default function BillingPage() {
+  return (
+    <Suspense fallback={<SettingsSkeleton sections={[{ fields: 2 }, { rows: 1 }, { rows: 3 }]} label="Loading billing…" />}>
+      <BillingPageInner />
+    </Suspense>
+  )
+}
+
+function BillingPageInner() {
   const { data: session, status } = useSession()
   const router = useRouter()
+  const brandId = useSearchParams().get("brandId")
+  const [brands, setBrands] = useState<{ id: string; name: string; isOwner: boolean }[]>(
+    getCachedData<{ brands?: { id: string; name: string; isOwner: boolean }[] }>("/api/brand/list")?.brands ?? []
+  )
+  const sharedBrand = brands.find((b) => b.id === brandId && !b.isOwner) ?? null
+  // Invited only, owns none.
+  const memberOnly = brands.length > 0 && brands.every((b) => !b.isOwner)
 
   const cachedCheck = session?.user?.id
     ? getCachedData<any>(`/api/subscription/check?user=${session.user.id}`)
@@ -28,6 +43,7 @@ export default function BillingPage() {
   const [portalLoading, setPortalLoading] = useState(false)
   const [portalError, setPortalError] = useState<string | null>(null)
   const [justPaid, setJustPaid] = useState(false)
+  const linkedPlan = useSearchParams().get("linked")
 
   const openPortal = async () => {
     setPortalError(null)
@@ -92,11 +108,27 @@ export default function BillingPage() {
   // Back from Polar checkout: the webhook may land a few seconds later.
   useEffect(() => {
     if (status !== "authenticated" || !session?.user?.id) return
-    if (new URLSearchParams(window.location.search).get("checkout") !== "success") return
+    const q = new URLSearchParams(window.location.search)
+    if (q.get("linked")) {
+      fetchSubscription(true)
+      return
+    }
+    if (q.get("checkout") !== "success") return
     setJustPaid(true)
     const timers = [0, 3000, 8000, 15000].map((ms) => setTimeout(() => fetchSubscription(true), ms))
     return () => timers.forEach(clearTimeout)
   }, [status, session?.user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!session?.user?.id) return
+    fetchCached<{ brands?: { id: string; name: string; isOwner: boolean }[] }>("/api/brand/list", async () => {
+      const r = await fetch("/api/brand/list")
+      if (!r.ok) throw new Error(`Request failed (${r.status})`)
+      return r.json()
+    })
+      .then((d) => setBrands(d?.brands ?? []))
+      .catch(() => {})
+  }, [session?.user?.id])
 
   useEffect(() => {
     if (!session?.user?.id) return
@@ -156,6 +188,18 @@ export default function BillingPage() {
         <p className="text-xs text-muted-foreground">Manage your plan and usage</p>
       </div>
 
+      {sharedBrand && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          {sharedBrand.name}&rsquo;s plan is managed by its owner.
+        </div>
+      )}
+
+      {linkedPlan && !justPaid && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          Your {linkedPlan === "team" ? "Team" : "Solo"} plan is active.
+        </div>
+      )}
+
       {justPaid && (
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
           {isFreePlan
@@ -168,7 +212,7 @@ export default function BillingPage() {
         <Card className="mb-4">
           <CardContent className="space-y-3 py-10 text-center">
             <p className="text-sm text-muted-foreground">No active subscription found.</p>
-            {billedByShopify ? (
+            {sharedBrand ? null : billedByShopify ? (
               <ShopifyPlanAction manageUrl={shopifyManageUrl} label="View plans in Shopify" />
             ) : (
               <Link href="/pricing?cycle=monthly">
@@ -188,7 +232,7 @@ export default function BillingPage() {
                 <CreditCard className="h-4 w-4 text-emerald-600" strokeWidth={1.5} />
               </div>
               <div>
-                <p className="text-sm font-semibold leading-tight text-foreground">Current Plan</p>
+                <p className="text-sm font-semibold leading-tight text-foreground">{sharedBrand ? "Your account" : "Current Plan"}</p>
                 <p className="text-xs leading-tight text-muted-foreground">
                   {isFreePlan
                     ? "Free plan"
@@ -270,7 +314,9 @@ export default function BillingPage() {
 
               <div className="flex flex-wrap gap-2 border-t pt-3">
                 {billedByShopify ? (
-                  <ShopifyPlanAction manageUrl={shopifyManageUrl} label={isFreePlan ? "Upgrade plan in Shopify" : "Manage plan in Shopify"} />
+                  sharedBrand && isFreePlan ? null : (
+                    <ShopifyPlanAction manageUrl={shopifyManageUrl} label={isFreePlan ? "Upgrade plan in Shopify" : "Manage plan in Shopify"} />
+                  )
                 ) : billedByPolar && !isFreePlan ? (
                   <Button
                     variant="outline"
@@ -281,7 +327,7 @@ export default function BillingPage() {
                   >
                     {portalLoading ? "Opening…" : "Manage billing"} <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
-                ) : (
+                ) : sharedBrand ? null : (
                   <Link href="/pricing?cycle=monthly">
                     <Button
                       variant="outline"
@@ -296,6 +342,23 @@ export default function BillingPage() {
             </CardContent>
           </Card>
         </>
+      )}
+
+      {memberOnly && (
+        <Card className="mb-4">
+          <CardContent className="flex flex-col items-start gap-2 py-5">
+            <Link href="/dashboard/brand/create">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1 border-emerald-600 text-emerald-800 hover:bg-emerald-600 hover:text-white"
+              >
+                Create your own free workspace <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+            <p className="text-xs text-muted-foreground">Separate from the workspaces you were invited to.</p>
+          </CardContent>
+        </Card>
       )}
     </div>
   )

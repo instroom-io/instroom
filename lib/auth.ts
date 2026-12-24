@@ -6,9 +6,12 @@ import { sendWelcomeEmail } from "./email"
 import { syncBrandActivityWithSubscription } from "./subscription-limits"
 import { verifyTwoFactorCode, verifyAndConsumeBackupCode } from "./two-factor"
 import bcrypt from "bcryptjs"
+import { cookies } from "next/headers"
+import { createGoogleLinkTicket } from "./google-link"
 
 /**
- * Absolute session lifetime: 7 days from the moment of sign-in.
+ * Session lifetime from sign-in: 30 days remembered, browser session (max 1 day)
+ * if not, 7 days when the login page wasn't used.
  *
  * ABSOLUTE, not rolling. NextAuth's own `maxAge` re-stamps `exp` every time the
  * session is refreshed, which would let an active user stay signed in forever.
@@ -26,6 +29,19 @@ import bcrypt from "bcryptjs"
  * signed in for up to a week.
  */
 const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60
+const THIRTY_DAYS_SECONDS = 30 * 24 * 60 * 60
+const ONE_DAY_SECONDS = 24 * 60 * 60
+
+export const REMEMBER_COOKIE = "instroom_remember"
+
+async function sessionLifetime(): Promise<number> {
+  try {
+    const v = (await cookies()).get(REMEMBER_COOKIE)?.value
+    return v === "1" ? THIRTY_DAYS_SECONDS : v === "0" ? ONE_DAY_SECONDS : SEVEN_DAYS_SECONDS
+  } catch {
+    return SEVEN_DAYS_SECONDS
+  }
+}
 
 /**
  * The session cookie's name, defined ONCE and exported.
@@ -197,8 +213,8 @@ const nextAuthConfig = {
   // Both must agree. `session.maxAge` sets the cookie lifetime, `jwt.maxAge`
   // the token's default lifetime; leaving either at the 30-day default would
   // mean a cookie that outlives its token or the reverse.
-  session: { strategy: "jwt" as const, maxAge: SEVEN_DAYS_SECONDS },
-  jwt: { maxAge: SEVEN_DAYS_SECONDS },
+  session: { strategy: "jwt" as const, maxAge: THIRTY_DAYS_SECONDS },
+  jwt: { maxAge: THIRTY_DAYS_SECONDS },
   cookies: {
     sessionToken: {
       // Names match NextAuth's own defaults so existing sessions keep working.
@@ -231,15 +247,19 @@ const nextAuthConfig = {
           // Check if user exists with email/password signup
           // If user has password_hash, they signed up with email/password only
           if (dbUser && dbUser.password_hash) {
-            // Registered with email/password — Google sign-in is not allowed.
-            //
-            // This used to call next/navigation's redirect(), which works by
-            // THROWING a NEXT_REDIRECT error. Thrown inside this try block, it
-            // was caught by the catch below and turned into `return false`, so
-            // the user got a generic "access denied" and never saw the reason.
-            // Returning the URL is NextAuth's own signalling for this and
-            // leaves the try block cleanly.
-            return "/login?authError=use-email-password"
+            // Password account: Google needs a one-time link with the password.
+            // Return a URL; redirect() throws and would be caught below.
+            const linked = await prisma.account.findUnique({
+              where: {
+                provider_providerAccountId: { provider: "google", providerAccountId: account.providerAccountId },
+              },
+              select: { userId: true },
+            })
+            if (linked?.userId !== dbUser.id) {
+              if (linked) return "/login?authError=google-linked-elsewhere"
+              const ticket = createGoogleLinkTicket(dbUser.id, dbUser.email, account.providerAccountId)
+              return `/login?linkGoogle=${encodeURIComponent(ticket)}`
+            }
           }
           
           if (!dbUser) {
@@ -262,7 +282,8 @@ const nextAuthConfig = {
             dbUser = await prisma.user.update({
               where: { email: profile.email },
               data: {
-                name: profile.name || dbUser.name,
+                // Keep a password account's own name.
+                name: dbUser.password_hash ? dbUser.name : profile.name || dbUser.name,
                 // Google photo only when there is none yet, so an uploaded one isn't replaced.
                 image: dbUser.image || avatarUrl,
               },
@@ -347,7 +368,7 @@ const nextAuthConfig = {
       return true
     },
     
-    jwt({ token, user, account }: any) {
+    async jwt({ token, user, account }: any) {
       const now = Math.floor(Date.now() / 1000)
 
       // ── A sign-in just happened ───────────────────────────────────────────
@@ -360,6 +381,7 @@ const nextAuthConfig = {
       // token guarantees exactly one identity per browser session and that
       // every field belongs to the account that just authenticated.
       if (user) {
+        const lifetime = await sessionLifetime()
         const fresh: Record<string, unknown> = {
           sub: user.id,
           id: user.id,
@@ -368,7 +390,8 @@ const nextAuthConfig = {
           picture: user.image ?? token.picture,
           // The absolute deadline is anchored here and nowhere else.
           loginAt: now,
-          exp: now + SEVEN_DAYS_SECONDS,
+          lifetime,
+          exp: now + lifetime,
         }
         if (user.isNewUser !== undefined) fresh.isNewUser = user.isNewUser
         if (user.platform_role !== undefined) fresh.platform_role = user.platform_role
@@ -401,10 +424,11 @@ const nextAuthConfig = {
       // reaches. Tokens minted before loginAt existed get it backfilled from
       // their current exp so they age out on their original schedule rather
       // than being force-expired the moment this ships.
+      const lifetime = typeof token.lifetime === "number" ? token.lifetime : SEVEN_DAYS_SECONDS
       if (typeof token.loginAt !== "number") {
-        token.loginAt = typeof token.exp === "number" ? token.exp - SEVEN_DAYS_SECONDS : now
+        token.loginAt = typeof token.exp === "number" ? token.exp - lifetime : now
       }
-      token.exp = (token.loginAt as number) + SEVEN_DAYS_SECONDS
+      token.exp = (token.loginAt as number) + lifetime
 
       // Past the deadline the JWT layer rejects the cookie on its own, so
       // getToken()/getServerSession() return null and the middleware redirects.
@@ -469,5 +493,20 @@ const nextAuthConfig = {
 
 const handler = NextAuth(nextAuthConfig)
 
-export { handler as GET, handler as POST }
+// Not remembered: closing the browser signs out.
+async function authRoute(req: Request, ctx: unknown) {
+  const res: Response = await handler(req, ctx)
+  const notRemembered = new RegExp(`(?:^|;\\s*)${REMEMBER_COOKIE}=0(?:;|$)`).test(req.headers.get("cookie") ?? "")
+  const set = res.headers.getSetCookie?.() ?? []
+  if (!notRemembered || !set.some((c) => c.startsWith(SESSION_COOKIE_NAME))) return res
+  const headers = new Headers(res.headers)
+  headers.delete("set-cookie")
+  for (const c of set) {
+    const isClear = /max-age=0|expires=thu, 01 jan 1970/i.test(c)
+    headers.append("set-cookie", c.startsWith(SESSION_COOKIE_NAME) && !isClear ? c.replace(/;\s*(expires|max-age)=[^;]*/gi, "") : c)
+  }
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+}
+
+export { authRoute as GET, authRoute as POST }
 export const authOptions = nextAuthConfig
