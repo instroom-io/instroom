@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
+import { deleteExtensionBillingData } from "@/lib/extension-credits"
 
 export async function DELETE() {
   try {
@@ -13,6 +14,7 @@ export async function DELETE() {
     // Schema has onDelete: Cascade on all user relations so this
     // removes subscriptions, brandMembers, activityLogs, onboarding automatically
     await prisma.user.delete({ where: { id: session.user.id } })
+    await deleteExtensionBillingData(session.user.id)
 
     return NextResponse.json({ success: true })
   } catch (error) {

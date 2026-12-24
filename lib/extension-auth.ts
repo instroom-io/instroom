@@ -126,7 +126,7 @@ export function extensionUnauthorized() {
   )
 }
 
-/** Plans that do NOT include the extension's "Add to list". */
+/** Plans that are not a paid workspace. */
 const FREE_PLAN_NAMES = new Set(["basic"])
 
 type SubscriptionLike = {
@@ -149,6 +149,16 @@ export function isPaidSubscription(sub: SubscriptionLike, now = new Date()): boo
   return !FREE_PLAN_NAMES.has(sub.plan.name)
 }
 
+/**
+ * Does this workspace's plan include "Add to list"? Any current plan does,
+ * free Basic too; how many influencers fit is canAddInfluencer's job.
+ */
+export function planAllowsSaving(sub: SubscriptionLike, now = new Date()): boolean {
+  if (isPaidSubscription(sub, now)) return true
+  if (!sub || sub.status !== "active" || !FREE_PLAN_NAMES.has(sub.plan.name)) return false
+  return !(sub.current_period_end && sub.current_period_end < now) && !(sub.ended_at && sub.ended_at < now)
+}
+
 export type ExtensionWorkspaceAccess =
   | { ok: true; brandId: string; brandName: string; role: string; isOwner: boolean }
   | { ok: false; status: number; code: string; error: string }
@@ -160,8 +170,9 @@ export type ExtensionWorkspaceAccess =
  *   2. the workspace is active (members only — the owner gets the renew message)
  *   3. their role allows "manageInfluencers", after the owner's per-member
  *      access overrides (viewers can't; a member can be switched off)
- *   4. the workspace owner is on a paid plan — entitlements belong to the
- *      workspace, so a collab member uses the owner's subscription
+ *   4. the workspace owner has a current plan (free Basic counts) —
+ *      entitlements belong to the workspace, so a collab member uses the
+ *      owner's subscription
  *
  * The influencer-count limit is checked separately (canAddInfluencer) because
  * it only applies to an add that creates a new list entry.
@@ -210,14 +221,14 @@ export async function getExtensionWorkspaceAccess(
       plan: { select: { name: true, display_name: true } },
     },
   })
-  if (!isPaidSubscription(subscription)) {
+  if (!planAllowsSaving(subscription)) {
     return {
       ok: false,
       status: 403,
       code: "upgrade_required",
       error: isOwner
-        ? "Adding from the extension needs a paid plan. Upgrade this workspace to Solo or Team."
-        : "Adding from the extension needs a paid plan. Ask the workspace owner to upgrade.",
+        ? "This workspace has no active plan. Choose one to add influencers."
+        : "This workspace has no active plan. Ask the workspace owner to renew it.",
     }
   }
 

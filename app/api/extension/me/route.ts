@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { getExtensionUser, extensionUnauthorized, isPaidSubscription } from "@/lib/extension-auth"
+import { getExtensionUser, extensionUnauthorized, isPaidSubscription, planAllowsSaving } from "@/lib/extension-auth"
 import { parseAccessOverrides, roleHasCapability } from "@/lib/role-capabilities"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 
@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
         const sub = subByOwner.get(b.owner_id) ?? null
         const roleAllows = roleHasCapability(role, "manageInfluencers", parseAccessOverrides(b.members[0]?.permissions))
         const paid = isPaidSubscription(sub)
+        const canSave = planAllowsSaving(sub)
         return {
           id: b.id,
           name: b.name,
@@ -71,10 +72,10 @@ export async function GET(req: NextRequest) {
           can_add_influencers: roleAllows,
           // What the extension's "Add to list" checks. The server re-checks on
           // every add, so this is display only.
-          can_add_from_extension: roleAllows && paid && (isOwner || b.is_active),
+          can_add_from_extension: roleAllows && canSave && (isOwner || b.is_active),
           blocked_reason: !roleAllows
             ? "no_permission"
-            : !paid
+            : !canSave
               ? "upgrade_required"
               : !isOwner && !b.is_active
                 ? "workspace_inactive"

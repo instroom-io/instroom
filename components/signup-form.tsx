@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 
+import { extensionReturnPath } from "@/lib/extension-return"
 import { cn } from "@/lib/utils"
 
 // Validation helper functions
@@ -55,7 +56,11 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
   const onboardingUrl = plan
     ? `/onboarding?plan=${encodeURIComponent(plan)}${cycle ? `&cycle=${encodeURIComponent(cycle)}` : ""}`
     : "/onboarding"
-  const loginUrl = plan === "solo" || plan === "team"
+  // From the Chrome extension: straight back to its page, onboarding can wait.
+  const next = extensionReturnPath(searchParams.get("next"))
+  const loginUrl = next
+    ? `/login?callbackUrl=${encodeURIComponent(next)}`
+    : plan === "solo" || plan === "team"
     ? `/login?callbackUrl=${encodeURIComponent(`/pricing/payment?plan=${plan}${cycle ? `&cycle=${cycle}` : ""}`)}`
     : "/login"
   // Invited users join an existing workspace: they never go through
@@ -275,7 +280,7 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
         return
       }
 
-      router.push(onboardingUrl)
+      router.push(next ?? onboardingUrl)
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred")
     } finally {
@@ -320,7 +325,7 @@ export function SignupForm({ ...props }: React.ComponentProps<typeof Card>) {
       // For now, proceed with Google signup and let the callback handle it
       // An invite must be accepted first, or onboarding would treat the new
       // account as a workspace admin with no brand.
-      await signIn("google", { callbackUrl: invitationUrl ?? onboardingUrl })
+      await signIn("google", { callbackUrl: invitationUrl ?? next ?? onboardingUrl })
     } catch (err) {
       setError("Google signup failed. Please try again.")
     } finally {

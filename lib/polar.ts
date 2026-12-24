@@ -25,6 +25,23 @@ export function polarProductId(plan: string, cycle: Cycle): string | null {
   return key ? process.env[key]?.trim() || null : null
 }
 
+// Extension Pro lives in ExtensionSubscription, never in UserSubscription.
+const EXTENSION_PRODUCT_ENV: Record<Cycle, string> = {
+  monthly: "POLAR_PRODUCT_EXTENSION_MONTHLY",
+  yearly: "POLAR_PRODUCT_EXTENSION_YEARLY",
+}
+
+export function polarExtensionProductId(cycle: Cycle): string | null {
+  return process.env[EXTENSION_PRODUCT_ENV[cycle]]?.trim() || null
+}
+
+function extensionCycleForProduct(productId: string | null | undefined): Cycle | null {
+  if (!productId) return null
+  if (productId === polarExtensionProductId("monthly")) return "monthly"
+  if (productId === polarExtensionProductId("yearly")) return "yearly"
+  return null
+}
+
 export function planForProduct(productId: string | null | undefined): { plan: PaidPlan; cycle: Cycle } | null {
   if (!productId) return null
   for (const [key, env] of Object.entries(PRODUCT_ENV)) {
@@ -57,7 +74,7 @@ export async function createPolarCheckout(opts: {
   userId: string
   email: string | null
   name: string | null
-  plan: PaidPlan
+  plan: PaidPlan | "extension"
   cycle: Cycle
   ga: { clientId: string | null; sessionId: string | null }
   successUrl: string
@@ -146,7 +163,8 @@ async function linkPolarCustomer(customerId: string, userId: string) {
 }
 
 async function alertUnmatched(sub: PolarSubscription, email: string | null, reason: string) {
-  const mapped = planForProduct(sub.product_id)
+  const extensionCycle = extensionCycleForProduct(sub.product_id)
+  const mapped = extensionCycle ? { plan: "extension pro", cycle: extensionCycle } : planForProduct(sub.product_id)
   await sendBillingAlertEmail("Polar payment not linked to an Instroom account", [
     `Reason: ${reason}`,
     `Polar customer: ${sub.customer_id}${email ? ` (${email})` : ""}`,
@@ -174,8 +192,72 @@ async function resolveUser(sub: PolarSubscription): Promise<{ userId: string | n
   return { userId: user?.id ?? null, email, byEmail: !!user }
 }
 
+/** Is this event about Extension Pro? By product, or by a subscription we already track. */
+async function isExtensionSubscription(sub: PolarSubscription) {
+  if (extensionCycleForProduct(sub.product_id)) return true
+  if (planForProduct(sub.product_id)) return false
+  return !!(await prisma.extensionSubscription.findUnique({
+    where: { payment_subscription_id: sub.id },
+    select: { id: true },
+  }))
+}
+
+async function applyExtensionSubscription(sub: PolarSubscription, eventAt: Date): Promise<string> {
+  const paid = PAID_STATUSES.includes(sub.status)
+  const { userId, email, byEmail } = await resolveUser(sub)
+  if (!userId) {
+    if (paid) await alertUnmatched(sub, email, "no Instroom account with this user id or email")
+    return "no user"
+  }
+  if (byEmail && !sub.customer?.external_id) await linkPolarCustomer(sub.customer_id, userId)
+
+  const existing = await prisma.extensionSubscription.findUnique({ where: { user_id: userId } })
+  if (existing?.last_webhook_event_at && existing.last_webhook_event_at > eventAt) return "stale"
+  // An old subscription ending must not undo a newer one.
+  if (!paid && existing?.payment_subscription_id && existing.payment_subscription_id !== sub.id) return "other subscription"
+
+  const end = sub.current_period_end ? new Date(new Date(sub.current_period_end).getTime() + POLAR_GRACE_MS) : null
+  const data = {
+    payment_customer_id: sub.customer_id,
+    payment_subscription_id: sub.id,
+    last_webhook_event_at: eventAt,
+    status: !paid ? "canceled" : sub.status === "trialing" ? "trialing" : "active",
+    billing_cycle: sub.recurring_interval
+      ? sub.recurring_interval === "year" ? "yearly" : "monthly"
+      : extensionCycleForProduct(sub.product_id) ?? existing?.billing_cycle ?? "monthly",
+    current_period_start: sub.current_period_start ? new Date(sub.current_period_start) : new Date(),
+    current_period_end: end,
+    ended_at: !paid ? new Date() : sub.cancel_at_period_end ? end : null,
+  }
+  await prisma.extensionSubscription.upsert({
+    where: { user_id: userId },
+    update: data,
+    create: { user_id: userId, ...data },
+  })
+  return paid ? `extension ${sub.status}` : "extension ended"
+}
+
+/** Solo and Team include the extension, so stop Extension Pro renewing. */
+async function stopExtensionProRenewal(userId: string) {
+  try {
+    const ext = await prisma.extensionSubscription.findUnique({ where: { user_id: userId } })
+    if (!ext?.payment_subscription_id || ext.ended_at || !["active", "trialing"].includes(ext.status)) return
+    // Polar's own webhook then records the end date.
+    await polarRequest("PATCH", `/v1/subscriptions/${ext.payment_subscription_id}`, { cancel_at_period_end: true })
+  } catch (error) {
+    console.error("[polar] couldn't stop Extension Pro renewal", userId, error)
+    await sendBillingAlertEmail("Extension Pro may be billed twice", [
+      `Instroom user: ${userId}`,
+      "They bought a workspace plan, which includes the extension, but canceling Extension Pro failed.",
+      "Fix: cancel their Extension Pro subscription in Polar.",
+    ]).catch(() => {})
+  }
+}
+
 /** Writes a Polar subscription event to the account. Returns what it did. */
 export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Date): Promise<string> {
+  if (await isExtensionSubscription(sub)) return applyExtensionSubscription(sub, eventAt)
+
   const { userId, email, byEmail } = await resolveUser(sub)
   if (!userId) {
     if (PAID_STATUSES.includes(sub.status)) await alertUnmatched(sub, email, "no Instroom account with this user id or email")
@@ -188,6 +270,11 @@ export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Da
   if (existing?.billing_provider === "shopify") return "shopify-billed"
 
   const mapped = planForProduct(sub.product_id)
+  // A product this app doesn't sell must not reset the account to Basic.
+  if (!mapped && existing?.payment_subscription_id !== sub.id) {
+    if (PAID_STATUSES.includes(sub.status)) await alertUnmatched(sub, email, "unknown Polar product")
+    return "unknown product"
+  }
   const paid = PAID_STATUSES.includes(sub.status) && !!mapped
   const otherSubscription = existing?.payment_subscription_id && existing.payment_subscription_id !== sub.id
   // An old subscription ending must not undo a newer one.
@@ -233,6 +320,7 @@ export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Da
   }
 
   await syncBrandActivityWithSubscription(userId)
+  if (paid) await stopExtensionProRenewal(userId)
   return paid ? `${mapped!.plan} ${sub.status}` : "basic"
 }
 
