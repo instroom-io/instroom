@@ -5,17 +5,17 @@ import { brandNotFound, invalidRequest, tasktrackerRoute } from "@/lib/tasktrack
 import {
   approvalStatus,
   earliestAddedLogs,
-  findOwnedBrand,
+  findVisibleBrand,
   latestApprovalLogs,
   parseCreatorIdsBody,
 } from "@/lib/tasktracker-creators"
 
 export async function POST(req: NextRequest) {
-  return tasktrackerRoute(req, "POST /tasktracker/creators/status", async (ownerIds) => {
+  return tasktrackerRoute(req, "POST /tasktracker/creators/status", async (accountIds) => {
     const body = await parseCreatorIdsBody(req)
     if (!body) return invalidRequest("Send brand_id and 1-200 ids.")
 
-    const brand = await findOwnedBrand(body.brandId, ownerIds)
+    const brand = await findVisibleBrand(body.brandId, accountIds)
     if (!brand) return brandNotFound()
 
     const rows = await prisma.brandInfluencer.findMany({

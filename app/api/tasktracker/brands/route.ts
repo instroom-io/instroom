@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { tasktrackerRoute } from "@/lib/tasktracker-auth"
+import { visibleTo } from "@/lib/tasktracker-creators"
 
 export async function GET(req: NextRequest) {
-  return tasktrackerRoute(req, "GET /tasktracker/brands", async (ownerIds) => {
+  return tasktrackerRoute(req, "GET /tasktracker/brands", async (accountIds) => {
     const brands = await prisma.brand.findMany({
-      where: { owner_id: { in: ownerIds } },
+      where: visibleTo(accountIds),
       orderBy: { name: "asc" },
       select: {
         id: true,

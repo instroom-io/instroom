@@ -7,14 +7,14 @@ import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capa
 
 const sha256 = (value: string) => crypto.createHash("sha256").update(value, "utf8").digest()
 
-/** The owners whose brands TaskTracker may see (never empty), or null when the caller is not TaskTracker. */
-function authorizedOwnerIds(req: NextRequest): string[] | null {
+/** The accounts whose brands TaskTracker may see (never empty), or null when the caller is not TaskTracker. */
+function authorizedAccountIds(req: NextRequest): string[] | null {
   const expected = process.env.TASKTRACKER_API_KEY?.trim()
-  const ownerIds = (process.env.TASKTRACKER_OWNER_ID ?? "").split(",").map((id) => id.trim()).filter(Boolean)
+  const accountIds = (process.env.TASKTRACKER_OWNER_ID ?? "").split(",").map((id) => id.trim()).filter(Boolean)
   const provided = req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1]
-  if (!expected || ownerIds.length === 0 || !provided) return null
+  if (!expected || accountIds.length === 0 || !provided) return null
   // Hashed so both sides have the same length, which timingSafeEqual requires.
-  return crypto.timingSafeEqual(sha256(provided), sha256(expected)) ? ownerIds : null
+  return crypto.timingSafeEqual(sha256(provided), sha256(expected)) ? accountIds : null
 }
 
 export function tasktrackerError(status: number, code: string, error: string) {
@@ -28,12 +28,12 @@ export const invalidRequest = (error: string) => tasktrackerError(400, "invalid_
 export async function tasktrackerRoute(
   req: NextRequest,
   label: string,
-  handler: (ownerIds: string[]) => Promise<NextResponse>
+  handler: (accountIds: string[]) => Promise<NextResponse>
 ) {
   let res: NextResponse
   try {
-    const ownerIds = authorizedOwnerIds(req)
-    res = ownerIds ? await handler(ownerIds) : tasktrackerError(401, "unauthorized", "Unauthorized")
+    const accountIds = authorizedAccountIds(req)
+    res = accountIds ? await handler(accountIds) : tasktrackerError(401, "unauthorized", "Unauthorized")
   } catch (err) {
     console.error(`${label}:`, err)
     res = isDatabaseCapacityError(err)

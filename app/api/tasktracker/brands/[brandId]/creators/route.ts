@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { brandNotFound, invalidRequest, tasktrackerError, tasktrackerRoute } from "@/lib/tasktracker-auth"
-import { ADDED_LOG, approvalStatus, earliestAddedLogs, findOwnedBrand } from "@/lib/tasktracker-creators"
+import { ADDED_LOG, approvalStatus, earliestAddedLogs, findVisibleBrand } from "@/lib/tasktracker-creators"
 
 const MAX_CREATORS = 500
 const LOG_PAGE = 1000
@@ -11,7 +11,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\
 
 /** The creators one researcher added to a brand, newest first. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ brandId: string }> }) {
-  return tasktrackerRoute(req, "GET /tasktracker/brands/[brandId]/creators", async (ownerIds) => {
+  return tasktrackerRoute(req, "GET /tasktracker/brands/[brandId]/creators", async (accountIds) => {
     const { brandId } = await params
     const query = req.nextUrl.searchParams
     const code = query.get("code")?.trim().toLowerCase()
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ bran
       return invalidRequest("since must be an ISO date.")
     }
 
-    const brand = await findOwnedBrand(brandId, ownerIds)
+    const brand = await findVisibleBrand(brandId, accountIds)
     if (!brand) return brandNotFound()
 
     const members = await prisma.brandMember.findMany({

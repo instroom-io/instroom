@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { DEFAULT_CUSTOM_FIELD_GROUP } from "@/lib/custom-fields"
 import { brandNotFound, invalidRequest, tasktrackerRoute } from "@/lib/tasktracker-auth"
-import { findOwnedBrand, parseCreatorIdsBody } from "@/lib/tasktracker-creators"
+import { findVisibleBrand, parseCreatorIdsBody } from "@/lib/tasktracker-creators"
 
 const FIELD_KEY = "tasktracker_task"
 const TASK_CODE = /^TT-\d{1,8}$/
@@ -41,7 +41,7 @@ async function findOrCreateTaskField(brandId: string) {
 
 /** Shows a TaskTracker task code on the brand's Influencer List. Display only. */
 export async function POST(req: NextRequest) {
-  return tasktrackerRoute(req, "POST /tasktracker/creators/task-code", async (ownerIds) => {
+  return tasktrackerRoute(req, "POST /tasktracker/creators/task-code", async (accountIds) => {
     const body = await parseCreatorIdsBody(req)
     if (!body) return invalidRequest("Send brand_id and 1-200 ids.")
     const { taskCode } = body
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       return invalidRequest("task_code must look like TT-2757, or be null.")
     }
 
-    const brand = await findOwnedBrand(body.brandId, ownerIds)
+    const brand = await findVisibleBrand(body.brandId, accountIds)
     if (!brand) return brandNotFound()
 
     const rows = await prisma.brandInfluencer.findMany({
