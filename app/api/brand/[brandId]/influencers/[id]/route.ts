@@ -462,25 +462,32 @@ export async function PUT(
         select: { handle: true, platform: true, email: true, profile_image_url: true },
       })
 
-    // upsert, not update: a draft being promoted may have lost its membership
-    // row. A real influencer without one was answered 404 above.
+    // A known membership is updated by id, never upserted: if it was removed
+    // while this save was running, that is a 404 (P2025), not a re-add. The
+    // upsert is for a draft being promoted that has lost its membership row.
     //
     // `update: bi` keeps every existing membership's stage, status and history
     // exactly as before — only a brand that genuinely had no row gets a new one,
     // with the same defaults the create route uses.
     const runBrandInfluencerUpdate = (client: WriteClient) =>
-      client.brandInfluencer.upsert({
-        where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
-        create: {
-          brand_id: brandId,
-          influencer_id: id,
-          contact_status: "not_contacted",
-          stage: 1,
-          ...bi,
-        },
-        update: bi,
-        select: { approval_status: true, transferred_date: true },
-      })
+      before
+        ? client.brandInfluencer.update({
+            where: { id: before.id },
+            data: bi,
+            select: { approval_status: true, transferred_date: true },
+          })
+        : client.brandInfluencer.upsert({
+            where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
+            create: {
+              brand_id: brandId,
+              influencer_id: id,
+              contact_status: "not_contacted",
+              stage: 1,
+              ...bi,
+            },
+            update: bi,
+            select: { approval_status: true, transferred_date: true },
+          })
 
     if (Object.keys(inf).length > 0 || Object.keys(bi).length > 0) {
       if (needsUtf8mb4) {

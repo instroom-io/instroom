@@ -1462,8 +1462,8 @@ export default function TableSheet({
         notifiedLookupFailures.current.delete(clean)
         erroredLookups.current.delete(clean)
         data = await fetchInfluencerFromAPI(handle, platform)
-        // Remember only genuine not-founds.
-        if (data || erroredLookups.current.has(clean)) requestedPairsRef.current.delete(pairKey)
+        // Remember only genuine not-founds with nothing stored to add.
+        if (data || stored || erroredLookups.current.has(clean)) requestedPairsRef.current.delete(pairKey)
         // New values over the stored ones; a failed lookup still adds with what
         // is stored. Location, niche and gender keep the stored value, as the server does.
         if (stored) {
