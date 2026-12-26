@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
 import { sendWelcomeEmail } from "@/lib/email"
+import { queueGhlSignup } from "@/lib/ghl-sync"
 
 // Helper function to sanitize HTML/XSS
 const sanitizeInput = (input: string): string => {
@@ -87,6 +88,8 @@ export async function POST(req: NextRequest) {
         password_hash: hashedPassword,
       },
     })
+
+    await queueGhlSignup(user)
 
     // Send welcome email
     await sendWelcomeEmail(user.email, user.name || "User")

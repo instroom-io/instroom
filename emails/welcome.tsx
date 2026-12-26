@@ -65,9 +65,9 @@ export default function WelcomeEmail({ name = "there" }: WelcomeEmailProps) {
       ))}
 
       <Text style={helpText}>
-        Questions? Reply to this email or visit our{" "}
-        <Link href={`${APP_URL}/support`} style={inlineLink}>
-          help center
+        Questions? Email us at{" "}
+        <Link href="mailto:support@instroom.io" style={inlineLink}>
+          support@instroom.io
         </Link>
         .
       </Text>

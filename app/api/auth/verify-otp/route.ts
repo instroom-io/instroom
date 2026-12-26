@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma"
 import { NextRequest, NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { sendWelcomeEmail } from "@/lib/email"
+import { queueGhlSignup } from "@/lib/ghl-sync"
 
 export async function POST(req: NextRequest) {
   try {
@@ -59,6 +60,8 @@ export async function POST(req: NextRequest) {
         is_active: true,
       },
     })
+
+    await queueGhlSignup(user)
 
     // Send welcome email
     await sendWelcomeEmail(user.email, user.name || "User")

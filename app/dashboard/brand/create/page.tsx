@@ -1,15 +1,21 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { AlertCircle } from "lucide-react"
-import { invalidateCache } from "@/lib/data-cache"
+import { fetchCached, getCachedData, invalidateCache } from "@/lib/data-cache"
+import { sharedWorkspace, type SetupBrand } from "@/lib/paid-setup"
 import { pendingShopifyLink } from "@/lib/shopify-link-return"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+interface PlanInfo {
+  name: string
+  display_name?: string
+}
 
 type BizType = "dtc" | "saas" | "service" | "digital"
 
@@ -190,6 +196,38 @@ export default function CreateBrandPage() {
     return () => clearTimeout(t)
   }, [])
 
+  // Sent here by Billing right after paying (INS-130). The heading only shows
+  // when the plan really is paid and they own no workspace.
+  const justPaid = useSearchParams().get("paid") === "1"
+  const userId = session?.user?.id
+  const subscriptionKey = `/api/subscription/check?user=${userId}`
+  const [paidPlan, setPaidPlan] = useState<PlanInfo | null>(
+    () => getCachedData<{ subscription?: { plan?: PlanInfo } }>(subscriptionKey)?.subscription?.plan ?? null
+  )
+  const [brands, setBrands] = useState<SetupBrand[] | null>(
+    () => getCachedData<{ brands?: SetupBrand[] }>("/api/brand/list")?.brands ?? null
+  )
+  useEffect(() => {
+    if (!justPaid || !userId) return
+    const load = async (url: string, init?: RequestInit) => {
+      const r = await fetch(url, init)
+      if (!r.ok) throw new Error(`Request failed (${r.status})`)
+      return r.json()
+    }
+    fetchCached<{ subscription?: { plan?: PlanInfo } }>(subscriptionKey, () =>
+      load("/api/subscription/check", { method: "POST" })
+    )
+      .then((d) => setPaidPlan(d?.subscription?.plan ?? null))
+      .catch(() => {})
+    fetchCached<{ brands?: SetupBrand[] }>("/api/brand/list", () => load("/api/brand/list"))
+      .then((d) => setBrands(d?.brands ?? null))
+      .catch(() => {})
+  }, [justPaid, userId, subscriptionKey])
+  const showPaidIntro =
+    justPaid && !!paidPlan && paidPlan.name.toLowerCase() !== "basic" && !!brands && !brands.some((b) => b.isOwner)
+  const shared = showPaidIntro && brands ? sharedWorkspace(brands) : null
+  const [createdId, setCreatedId] = useState<string | null>(null)
+
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [nameError, setNameError] = useState(false)
@@ -246,6 +284,7 @@ export default function CreateBrandPage() {
       // The workspace switcher reads this list from the shared cache.
       invalidateCache("/api/brand/list")
       invalidateCache("/api/brands/me")
+      setCreatedId(data.brand?.id ?? null)
       setStep(3)
     } catch {
       setError("An error occurred. Please try again.")
@@ -281,14 +320,24 @@ export default function CreateBrandPage() {
 
   const progressWidth = `${(step / TOTAL) * 100}%`
 
-  const handleBackdropClose = () => {
-    if (!isMounted.current) return
-    if (step < 3) router.back()
+  const goToShared = () => {
+    if (shared) router.push(`/dashboard/manage-influencers?brandId=${encodeURIComponent(shared.id)}`)
   }
 
-  const handleXClose = () => {
-    if (step < 3) router.back()
+  const close = () => {
+    if (step >= 3 || loading) return
+    // After paying, "back" would be the checkout page.
+    if (shared) goToShared()
+    else if (justPaid) router.push("/dashboard/settings/billing")
+    else router.back()
   }
+
+  const handleBackdropClose = () => {
+    if (!isMounted.current) return
+    close()
+  }
+
+  const handleXClose = close
 
   return (
     <div
@@ -332,9 +381,15 @@ export default function CreateBrandPage() {
               <div className="text-[11px] font-semibold text-[#1FAE5B] uppercase tracking-widest mb-1.5">
                 Step 1 of 3
               </div>
-              <div className="text-xl font-bold text-gray-900 mb-1 leading-snug">Set up your workspace</div>
-              <p className="text-[13px] text-gray-400 mb-5 leading-relaxed">
-                Tell us about this workspace so we can set it up correctly.
+              <div className="text-xl font-bold text-gray-900 mb-1 pr-8 leading-snug">
+                {showPaidIntro
+                  ? `Your ${paidPlan?.display_name || paidPlan?.name} plan is active. Create your workspace.`
+                  : "Set up your workspace"}
+              </div>
+              <p className={`text-[13px] mb-5 leading-relaxed ${shared ? "text-gray-600" : "text-gray-400"}`}>
+                {shared
+                  ? "This one is yours, separate from the workspaces you were invited to."
+                  : "Tell us about this workspace so we can set it up correctly."}
               </p>
 
               {error && (
@@ -497,7 +552,9 @@ export default function CreateBrandPage() {
               </div>
 
               <Button
-                onClick={() => router.push(pendingShopifyLink() ?? `/dashboard/manage-influencers`)}
+                onClick={() => router.push(
+                  pendingShopifyLink() ?? `/dashboard/manage-influencers${createdId ? `?brandId=${createdId}` : ""}`
+                )}
                 className="mt-5 text-[13px] font-semibold text-white bg-[#1FAE5B] hover:bg-[#18a050] border-none rounded-lg px-7 py-2.5 cursor-pointer"
               >
                 {pendingShopifyLink() ? "Connect your Shopify store →" : "Go to my workspace →"}
@@ -531,6 +588,18 @@ export default function CreateBrandPage() {
               className="text-[13px] font-semibold text-white bg-[#1FAE5B] border-none rounded-lg px-5 py-2.5 cursor-pointer font-[inherit] flex-1 hover:bg-[#18a050] transition-colors disabled:opacity-70"
             >
               {loading ? "Creating..." : step === 2 ? "Confirm & create workspace" : "Next →"}
+            </button>
+          </div>
+        )}
+
+        {step < 3 && shared && (
+          <div className="flex-shrink-0 bg-gray-50/50 px-4 pb-4 text-center sm:px-6">
+            <button
+              onClick={goToShared}
+              disabled={loading}
+              className="max-w-full truncate text-[13px] text-gray-600 underline underline-offset-4 hover:text-gray-900 disabled:opacity-50"
+            >
+              Not now, go to {shared.name}
             </button>
           </div>
         )}
