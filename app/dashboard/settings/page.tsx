@@ -25,6 +25,7 @@ import { User, CreditCard } from "lucide-react"
 import { toast } from "sonner" // swap for your shadcn toast hook if you use a different one
 import { SettingsSkeleton } from "@/components/shared/skeletons"
 import { fetchCached, invalidateCache } from "@/lib/data-cache"
+import { signOutEverywhere } from "@/lib/sign-out"
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -202,7 +203,8 @@ export default function ProfilePage() {
       const res = await fetch("/api/settings/account", { method: "DELETE" })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to delete account")
-      router.push("/login")
+      // End the session too, or /login sends the deleted account back into the app.
+      await signOutEverywhere()
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Something went wrong")
       setDeletingAccount(false)

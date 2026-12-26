@@ -21,6 +21,7 @@ async function syncToGhl(signup: { id: string; email: string; name: string | nul
       phone: signup.phone,
       role: signup.role,
       source: "Instroom Website",
+      tags: ["Early Access"],
     })
 
     await prisma.earlyAccessSignup.update({

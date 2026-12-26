@@ -1052,6 +1052,28 @@ model EarlyAccessSignup {
   @@index([ghl_sync_status])
 }
 
+// GoHighLevel work that must survive a GHL outage (INS-131, INS-132). One row per
+// account and kind. No relation: User is a MyISAM table.
+model GhlSyncJob {
+  id              String    @id @default(cuid()) @db.VarChar(30)
+  user_id         String    @db.VarChar(30)
+  kind            String    @db.VarChar(20) // "signup" | "paid"
+  ref             String    @db.VarChar(100) // paid: Polar subscription id; signup: "account" | "invited"
+  plan            String    @db.VarChar(20)
+  status          String    @default("pending") @db.VarChar(10) // pending | synced | failed
+  attempts        Int       @default(0)
+  next_attempt_at DateTime  @default(now())
+  last_error      String?   @db.Text
+  ghl_contact_id  String?   @db.VarChar(60)
+  ghl_card_id     String?   @db.VarChar(60)
+  synced_at       DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@unique([user_id, kind])
+  @@index([status, next_attempt_at])
+}
+
 // ─── Per-brand Discord connection ────────────────────────────────────────────
 // Multi-tenant: every brand connects its OWN Discord server. There is no global
 // guild — the guild ID always comes from this table, keyed by the brand in the

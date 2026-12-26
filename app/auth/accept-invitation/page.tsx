@@ -5,11 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { AlertCircle, CheckCircle, Loader2 } from "lucide-react"
+import { signOutEverywhere } from "@/lib/sign-out"
 
 function AcceptInvitationContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const token = searchParams.get("token")
+  // Log in, then come back to this invitation.
+  const loginUrl = `/login?callbackUrl=${encodeURIComponent(`/auth/accept-invitation?token=${encodeURIComponent(token ?? "")}`)}`
 
   const [status, setStatus] = useState<"loading" | "success" | "error" | "expired" | "invalid-email">("loading")
   const [message, setMessage] = useState<string>("")
@@ -135,7 +138,7 @@ function AcceptInvitationContent() {
                   {requiresLogout && (
                     <>
                       <Button
-                        onClick={() => router.push("/auth/signout")}
+                        onClick={() => signOutEverywhere(loginUrl)}
                         variant="outline"
                         className="w-full"
                       >
@@ -190,10 +193,7 @@ function AcceptInvitationContent() {
                     Sign Up to Accept Invitation
                   </Button>
                   <Button
-                    onClick={() => {
-                      const back = `/auth/accept-invitation?token=${encodeURIComponent(token ?? "")}`
-                      router.push(`/login?callbackUrl=${encodeURIComponent(back)}`)
-                    }}
+                    onClick={() => router.push(loginUrl)}
                     variant="outline"
                     className="w-full"
                   >

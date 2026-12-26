@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { SettingsSkeleton } from "@/components/shared/skeletons"
 import { fetchCached, getCachedData, useRestoredCache } from "@/lib/data-cache"
+import { claimPaidSetup, isPaidReturn, sharedWorkspace, type SetupBrand } from "@/lib/paid-setup"
 
 export default function BillingPage() {
   return (
@@ -140,6 +141,26 @@ function BillingPageInner() {
       .then((d) => setBrandCount(d.brandCount || 0))
       .catch(() => {})
   }, [session?.user?.id])
+
+  // Just paid, plan active, owns no workspace: go and create one.
+  const paidPlanActive = !!subscription?.plan?.name && subscription.plan.name.toLowerCase() !== "basic"
+  useEffect(() => {
+    if (!session?.user?.id || !paidPlanActive || !isPaidReturn(window.location.search)) return
+    let cancelled = false
+    fetchCached<{ brands?: SetupBrand[] }>("/api/brand/list", async () => {
+      const r = await fetch("/api/brand/list")
+      if (!r.ok) throw new Error(`Request failed (${r.status})`)
+      return r.json()
+    }, { force: true })
+      .then((d) => {
+        if (cancelled || !d?.brands || d.brands.some((b) => b.isOwner)) return
+        if (!claimPaidSetup(window.location.search)) return
+        const shared = sharedWorkspace(d.brands)
+        router.replace(`/dashboard/brand/create?paid=1${shared ? `&brandId=${encodeURIComponent(shared.id)}` : ""}`)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [session?.user?.id, paidPlanActive, router])
 
   const planColors: Record<string, string> = {
     basic: "bg-gray-100 text-gray-700",
