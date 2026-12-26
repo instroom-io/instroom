@@ -8,6 +8,7 @@ import { verifyTwoFactorCode, verifyAndConsumeBackupCode } from "./two-factor"
 import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { createGoogleLinkTicket } from "./google-link"
+import { queueGhlSignup } from "./ghl-sync"
 
 /**
  * Session lifetime from sign-in: 30 days remembered, browser session (max 1 day)
@@ -273,6 +274,8 @@ const nextAuthConfig = {
               },
             })
             
+            await queueGhlSignup(dbUser)
+
             try {
               await sendWelcomeEmail(dbUser.email, dbUser.name || "User")
             } catch (emailError) {

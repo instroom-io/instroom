@@ -2,7 +2,7 @@ import crypto from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { runGhlSyncJobs } from "@/lib/ghl-sync"
 
-// Retries GoHighLevel updates that failed (INS-131). VPS crontab:
+// Retries GoHighLevel updates that failed (INS-131, INS-132). VPS crontab:
 //   */5 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$CRON_URL/api/cron/ghl-sync" >> /root/ghl-sync.log
 
 export const dynamic = "force-dynamic"

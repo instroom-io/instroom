@@ -138,14 +138,21 @@ export async function upsertGhlContact(input: GhlContactInput): Promise<GhlUpser
   }
 }
 
-/** The contact with this email, created if there is none. An existing one is left as it is. */
+/** The contact with this email, created if there is none. An existing one only gets a missing name. */
 export async function findOrCreateGhlContact(input: GhlContactInput): Promise<string> {
   const locationId = requireConfig()
   const found = await call(
     "Contact search", "GET",
     `/contacts/search/duplicate?locationId=${encodeURIComponent(locationId)}&email=${encodeURIComponent(input.email)}`
   )
-  if (found?.contact?.id) return found.contact.id
+  const contact = found?.contact
+  if (contact?.id) {
+    const { firstName, lastName } = splitName(input.name)
+    if (firstName && !contact.firstName && !contact.lastName && !contact.name) {
+      await call("Naming the contact", "PUT", `/contacts/${contact.id}`, { firstName, ...(lastName ? { lastName } : {}) })
+    }
+    return contact.id
+  }
   const created = await upsertGhlContact(input)
   if (!created.contactId) throw new GhlError(created.error ?? "Couldn't create the GHL contact")
   return created.contactId
@@ -154,9 +161,17 @@ export async function findOrCreateGhlContact(input: GhlContactInput): Promise<st
 // ─── "Instroom Sales" pipeline ───────────────────────────────────────────────
 
 export const GHL_SALES_PIPELINE = "zdu0HhUANlZp6AfoUalo"
+export const GHL_STAGE_SIGNED_UP = "a36c9d4f-36e7-4741-90e5-893a4ab72581"
 export const GHL_STAGE_PAID = "a02d9363-53a2-4854-ad15-d2a9ee8d1d86"
 export const GHL_STAGE_SETUP_DONE = "b2011837-e1ac-41d7-9537-b1186a5d664c"
 export const GHL_FIELD_LEAD_SOURCE = "LS232prQO91ItrSDAlp8"
+
+// A sign-up moves a card only out of these. Any other stage, renamed ones
+// included, keeps its card, so nobody is ever moved back.
+const STAGES_BEFORE_SIGN_UP = ["new lead", "contacted", "replied", "demo booked", "not now"]
+
+export type SalesStage = "signed_up" | "paid"
+const STAGE_ID: Record<SalesStage, string> = { signed_up: GHL_STAGE_SIGNED_UP, paid: GHL_STAGE_PAID }
 
 const leadSourceField = (value: string) => [{ id: GHL_FIELD_LEAD_SOURCE, field_value: value }]
 
@@ -194,15 +209,30 @@ async function findSalesCardId(contactId: string): Promise<string | null> {
   return card?.id ?? null
 }
 
-async function moveCardToPaid(cardId: string, leadSource: string) {
+async function stageName(stageId: string): Promise<string | null> {
+  const json = await call(
+    "Reading the pipeline", "GET",
+    `/opportunities/pipelines?locationId=${encodeURIComponent(requireConfig())}`
+  )
+  const pipeline = json?.pipelines?.find((p: Json) => p?.id === GHL_SALES_PIPELINE)
+  if (!Array.isArray(pipeline?.stages)) throw new GhlError("GHL didn't return the sales pipeline's stages")
+  return pipeline.stages.find((s: Json) => s?.id === stageId)?.name?.trim().toLowerCase() ?? null
+}
+
+async function shouldMove(from: string, to: SalesStage): Promise<boolean> {
+  if (from === STAGE_ID[to] || from === GHL_STAGE_PAID || from === GHL_STAGE_SETUP_DONE) return false
+  return to === "paid" || STAGES_BEFORE_SIGN_UP.includes((await stageName(from)) ?? "")
+}
+
+async function moveCard(cardId: string, to: SalesStage, leadSource: string) {
   const json = await call("Reading the card", "GET", `/opportunities/${cardId}`)
   const card = json?.opportunity ?? json
   if (!card?.pipelineStageId) throw new GhlError("GHL returned the card without its stage")
 
   const update: Record<string, unknown> = {}
-  if (card.pipelineStageId !== GHL_STAGE_PAID && card.pipelineStageId !== GHL_STAGE_SETUP_DONE) {
+  if (await shouldMove(card.pipelineStageId, to)) {
     update.pipelineId = GHL_SALES_PIPELINE
-    update.pipelineStageId = GHL_STAGE_PAID
+    update.pipelineStageId = STAGE_ID[to]
     // A lost card stays hidden from the board unless it is reopened.
     if (card.status === "lost" || card.status === "abandoned") update.status = "open"
   }
@@ -210,17 +240,17 @@ async function moveCardToPaid(cardId: string, leadSource: string) {
   if (Object.keys(update).length) await call("Moving the card", "PUT", `/opportunities/${cardId}`, update)
 }
 
-/** Puts the contact's one sales card in "Paid". Safe to repeat. Returns the card id. */
-export async function putSalesCardInPaid(contactId: string, name: string, leadSource: string): Promise<string> {
+/** Puts the contact's one sales card in a stage, never backwards. Safe to repeat. Returns the card id. */
+export async function placeSalesCard(contactId: string, to: SalesStage, name: string, leadSource: string): Promise<string> {
   const existing = await findSalesCardId(contactId)
   if (existing) {
-    await moveCardToPaid(existing, leadSource)
+    await moveCard(existing, to, leadSource)
     return existing
   }
   const res = await ghlFetch("POST", "/opportunities/", {
     locationId: requireConfig(),
     pipelineId: GHL_SALES_PIPELINE,
-    pipelineStageId: GHL_STAGE_PAID,
+    pipelineStageId: STAGE_ID[to],
     contactId,
     name: name.slice(0, 255),
     status: "open",
@@ -234,6 +264,6 @@ export async function putSalesCardInPaid(contactId: string, name: string, leadSo
   // Already has one the search didn't show yet: use that card.
   const duplicate = res.status === 400 ? res.json?.meta?.existingId : null
   if (!duplicate) throw new GhlError(describe("Creating the card", res))
-  await moveCardToPaid(duplicate, leadSource)
+  await moveCard(duplicate, to, leadSource)
   return duplicate
 }

@@ -2,14 +2,18 @@ import "server-only"
 import { after } from "next/server"
 import { prisma, withDbRetry } from "@/lib/prisma"
 import { sendBillingAlertEmail } from "@/lib/email"
-import { addGhlTags, findOrCreateGhlContact, ghlErrorMessage, putSalesCardInPaid, removeGhlTags } from "@/lib/ghl"
+import { addGhlTags, findOrCreateGhlContact, ghlErrorMessage, placeSalesCard, removeGhlTags } from "@/lib/ghl"
 
+// INS-132: a new account gets a GHL contact and a card in "Signed up (free)".
 // INS-131: Basic -> Solo/Team moves the customer's GHL card to "Paid".
-// The upgrade only saves a job; GHL is called after the response, and
+// The request only saves a job; GHL is called after the response, and
 // /api/cron/ghl-sync retries what failed.
 
 type Plan = "solo" | "team"
 const planTag = (plan: Plan) => `plan: ${plan}`
+const FREE_TAG = "plan: basic"
+const INVITED_TAG = "invited teammate"
+const LEAD_SOURCE = "Website sign-up"
 const isPlan = (v: unknown): v is Plan => v === "solo" || v === "team"
 
 // Older than this ticket: Armand's own 19 Dec test payment gets no card.
@@ -28,6 +32,37 @@ function afterResponse(task: () => Promise<unknown>) {
     after(() => task().catch((error) => console.error("[ghl] sync run failed", error)))
   } catch {
     /* outside a request: the cron picks the job up */
+  }
+}
+
+const isDuplicate = (error: unknown) => (error as { code?: string })?.code === "P2002"
+
+/** Call right after creating an account. Never throws. */
+export async function queueGhlSignup(user: { id: string; email: string }) {
+  if (/@(armfulmedia\.com|instroom\.io)$/i.test(user.email.trim())) return
+  try {
+    await withDbRetry(async () => {
+      // Read now: accepting the invitation deletes it.
+      const invited = await prisma.brandInvitation.findFirst({
+        where: { email: user.email.trim(), status: "pending", expires_at: { gt: new Date() } },
+        select: { id: true },
+      })
+      await prisma.ghlSyncJob
+        .create({ data: { user_id: user.id, kind: "signup", ref: invited ? "invited" : "account", plan: "basic" } })
+        .catch((error) => {
+          if (!isDuplicate(error)) throw error
+        })
+    })
+    afterResponse(() => runGhlSyncJobs(5, user.id))
+  } catch (error) {
+    console.error("[ghl] couldn't save the sign-up sync", user.id, error)
+    afterResponse(() =>
+      sendBillingAlertEmail("New sign-up not added to GoHighLevel", [
+        `Instroom user: ${user.id}`,
+        "The sign-up worked, but the GoHighLevel update couldn't be saved for retry.",
+        "Fix: add them to Instroom Sales by hand.",
+      ])
+    )
   }
 }
 
@@ -50,10 +85,10 @@ export async function queueGhlPaid(userId: string, plan: Plan, subscriptionId: s
         .create({ data: { user_id: userId, kind: "paid", ref: subscriptionId, plan } })
         .catch((error) => {
           // Another event for this payment saved it first.
-          if ((error as { code?: string })?.code !== "P2002") throw error
+          if (!isDuplicate(error)) throw error
         })
     })
-    afterResponse(() => runGhlSyncJobs())
+    afterResponse(() => runGhlSyncJobs(5, userId))
   } catch (error) {
     console.error("[ghl] couldn't save the paid sync", userId, error)
     afterResponse(() =>
@@ -67,31 +102,71 @@ export async function queueGhlPaid(userId: string, plan: Plan, subscriptionId: s
   }
 }
 
-async function syncPaid(job: { user_id: string; plan: string }) {
+async function syncJob(job: { user_id: string; kind: string; ref: string; plan: string }) {
   const user = await prisma.user.findUnique({ where: { id: job.user_id }, select: { email: true, name: true } })
   if (!user) return null // account deleted since
   const current = await prisma.userSubscription.findUnique({
     where: { user_id: job.user_id },
     select: { plan: { select: { name: true } } },
   })
-  // A late retry uses the plan they are on now.
-  const plan = isPlan(current?.plan.name) ? current.plan.name : (job.plan as Plan)
-
+  const currentPlan = isPlan(current?.plan.name) ? current.plan.name : null
+  const cardName = user.name?.trim() || user.email
   const contactId = await findOrCreateGhlContact({ email: user.email, name: user.name })
-  const cardId = await putSalesCardInPaid(contactId, user.name?.trim() || user.email, "Website sign-up")
+
+  if (job.kind === "signup") {
+    if (job.ref === "invited") {
+      await addGhlTags(contactId, [INVITED_TAG])
+      return { contactId, cardId: null }
+    }
+    // Already paid: that job owns the card and the plan tag.
+    const paid = await prisma.ghlSyncJob.findUnique({
+      where: { user_id_kind: { user_id: job.user_id, kind: "paid" } },
+      select: { id: true },
+    })
+    if (paid) return { contactId, cardId: null }
+    const cardId = await placeSalesCard(contactId, "signed_up", cardName, LEAD_SOURCE)
+    // Approved early access starts on a Solo trial.
+    await addGhlTags(contactId, [currentPlan ? planTag(currentPlan) : FREE_TAG])
+    return { contactId, cardId }
+  }
+
+  // A late retry uses the plan they are on now.
+  const plan = currentPlan ?? (job.plan as Plan)
+  const cardId = await placeSalesCard(contactId, "paid", cardName, LEAD_SOURCE)
   await addGhlTags(contactId, [planTag(plan)])
-  await removeGhlTags(contactId, [planTag(plan === "solo" ? "team" : "solo")])
+  await removeGhlTags(contactId, [planTag(plan === "solo" ? "team" : "solo"), FREE_TAG])
   return { contactId, cardId }
 }
 
-/** Runs the jobs that are due. */
-export async function runGhlSyncJobs(limit = 10) {
+async function alertFailure(job: { id: string; user_id: string; kind: string }, attempt: number, error: string) {
+  const gaveUp = attempt >= MAX_ATTEMPTS
+  if (job.kind === "signup") {
+    // One broken key fails every sign-up: send one email, not one each.
+    const others = await prisma.ghlSyncJob.count({
+      where: { kind: "signup", id: { not: job.id }, status: { not: "synced" }, attempts: { gte: attempt } },
+    })
+    if (others > 0) return
+  }
+  const [subject, fix] =
+    job.kind === "signup"
+      ? ["New sign-ups not reaching GoHighLevel", "Add them to Instroom Sales by hand. Every one is in the GhlSyncJob table."]
+      : ["GoHighLevel card not moved to Paid", "Move their card to Paid by hand."]
+  await sendBillingAlertEmail(subject, [
+    `Instroom user: ${job.user_id}`,
+    `Error: ${error}`,
+    gaveUp ? `Retries have stopped. ${fix}` : "Instroom keeps retrying. If the error mentions the key or its scopes, update GHL_API_KEY.",
+  ])
+}
+
+/** Runs the jobs that are due, `firstUserId`'s before the backlog. */
+export async function runGhlSyncJobs(limit = 10, firstUserId?: string) {
   const summary = { synced: 0, failed: 0 }
-  const due = await prisma.ghlSyncJob.findMany({
-    where: { status: "pending", next_attempt_at: { lte: new Date() } },
-    orderBy: { next_attempt_at: "asc" },
-    take: limit,
-  })
+  const isDue = { status: "pending", next_attempt_at: { lte: new Date() } }
+  const own = firstUserId
+    ? await prisma.ghlSyncJob.findMany({ where: { ...isDue, user_id: firstUserId }, orderBy: { created_at: "asc" } })
+    : []
+  const backlog = await prisma.ghlSyncJob.findMany({ where: isDue, orderBy: { next_attempt_at: "asc" }, take: limit })
+  const due = [...own, ...backlog.filter((job) => !own.some((o) => o.id === job.id))]
 
   for (const job of due) {
     const attempt = job.attempts + 1
@@ -104,7 +179,7 @@ export async function runGhlSyncJobs(limit = 10) {
     // `ref` in each update: a newer payment queued meanwhile isn't overwritten.
     const mine = { id: job.id, ref: job.ref }
     try {
-      const done = await syncPaid(job)
+      const done = await syncJob(job)
       await prisma.ghlSyncJob.updateMany({
         where: mine,
         data: {
@@ -118,7 +193,7 @@ export async function runGhlSyncJobs(limit = 10) {
     } catch (err) {
       const error = ghlErrorMessage(err)
       const gaveUp = attempt >= MAX_ATTEMPTS
-      console.error(`[ghl] paid sync FAILED for user ${job.user_id} (attempt ${attempt}): ${error}`)
+      console.error(`[ghl] ${job.kind} sync FAILED for user ${job.user_id} (attempt ${attempt}): ${error}`)
       await prisma.ghlSyncJob.updateMany({
         where: mine,
         data: {
@@ -129,12 +204,7 @@ export async function runGhlSyncJobs(limit = 10) {
       })
       summary.failed++
       if (attempt === ALERT_AT_ATTEMPT || gaveUp) {
-        await sendBillingAlertEmail("GoHighLevel card not moved to Paid", [
-          `Instroom user: ${job.user_id}`,
-          `Plan: ${job.plan}`,
-          `Error: ${error}`,
-          gaveUp ? "Retries have stopped. Move their card to Paid by hand." : "Instroom keeps retrying. If the error mentions the key or its scopes, update GHL_API_KEY.",
-        ]).catch(() => {})
+        await alertFailure(job, attempt, error).catch(() => {})
       }
     }
   }

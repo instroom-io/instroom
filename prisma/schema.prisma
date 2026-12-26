@@ -1046,13 +1046,13 @@ model EarlyAccessSignup {
   @@index([ghl_sync_status])
 }
 
-// GoHighLevel work that must survive a GHL outage (INS-131). One row per
+// GoHighLevel work that must survive a GHL outage (INS-131, INS-132). One row per
 // account and kind. No relation: User is a MyISAM table.
 model GhlSyncJob {
   id              String    @id @default(cuid()) @db.VarChar(30)
   user_id         String    @db.VarChar(30)
-  kind            String    @db.VarChar(20) // "paid"
-  ref             String    @db.VarChar(100) // Polar subscription id
+  kind            String    @db.VarChar(20) // "signup" | "paid"
+  ref             String    @db.VarChar(100) // paid: Polar subscription id; signup: "account" | "invited"
   plan            String    @db.VarChar(20)
   status          String    @default("pending") @db.VarChar(10) // pending | synced | failed
   attempts        Int       @default(0)

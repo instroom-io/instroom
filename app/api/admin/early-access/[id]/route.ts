@@ -4,6 +4,7 @@ import { requireAdmin, getAdminSession, ADMIN_EMAIL } from "@/lib/admin-auth"
 import { logAdminAction } from "@/lib/admin-audit-log"
 import { sendEarlyAccessApprovedEmail } from "@/lib/email"
 import { upsertGhlContact } from "@/lib/ghl"
+import { queueGhlSignup } from "@/lib/ghl-sync"
 import { createPasswordSetToken } from "@/lib/auth-tokens"
 import { appBaseUrl } from "@/lib/app-url"
 import bcrypt from "bcryptjs"
@@ -116,6 +117,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         },
       })
     }
+
+    await queueGhlSignup(newUser)
 
     // 7-day expiry — an invite link should survive sitting in an inbox
     // longer than a security-sensitive password-reset link would.

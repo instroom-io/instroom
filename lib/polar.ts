@@ -309,7 +309,10 @@ export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Da
       update: data,
       create: { user_id: userId, ...data },
     })
-    const wasPaid = !!existing && existing.plan.name !== "basic" && ["active", "trialing"].includes(existing.status)
+    // A free trial (e.g. approved early access) has no payment behind it.
+    const freeTrial = existing?.status === "trialing" && !existing.payment_subscription_id
+    const wasPaid =
+      !!existing && existing.plan.name !== "basic" && ["active", "trialing"].includes(existing.status) && !freeTrial
     if (!wasPaid) await queueGhlPaid(userId, mapped.plan, sub.id, sub.created_at)
   } else {
     const data = {
