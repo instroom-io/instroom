@@ -1251,9 +1251,9 @@ function InfluencersContent() {
 
         } else {
           const body = await res.json().catch(() => ({}))
-          // `body.details` is deliberately NOT used: /api/influencers/[id]
-          // returns the raw driver message there, which is for the log, not for
-          // the person adding an influencer. Logged in full, reported briefly.
+          // `body.details` is deliberately NOT used: a raw driver message is for
+          // the log, not for the person adding an influencer. Logged in full,
+          // reported briefly.
           console.error(`POST /api/influencers/create failed for @${handle}:`, res.status, body)
           if (!skipToast) {
             // 503 is the database being momentarily out of connections. Saying

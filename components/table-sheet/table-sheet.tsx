@@ -1142,8 +1142,7 @@ export default function TableSheet({
       // A draft that the lookup has just enriched. It is already a database
       // row, so this PROMOTES it in place — same id, same position, everything
       // already typed into it kept — instead of creating a second row. The
-      // brand-scoped route is the one that accepts handle/platform for a draft
-      // and flips is_draft; /api/influencers/[id] does not.
+      // brand-scoped route accepts handle/platform for a draft and flips is_draft.
       try {
         const res = await fetch(`/api/brand/${brandId}/influencers/${row.id}`, {
           method: "PUT",
@@ -1221,21 +1220,10 @@ export default function TableSheet({
       const { handle, platform, brandId: _b, ...updatePayload } = payload as any
       onSaveState?.("start", "Updating profile…")
       try {
-        // Brand-scoped when we know the brand.
-        //
-        // /api/influencers/[id] is the GLOBAL route: it writes the shared
-        // Influencer record and never touches BrandInfluencer. For a creator
-        // reused from another brand that is wrong twice over — the brand's own
-        // per-row fields are not saved, and the shared profile is overwritten
-        // with this brand's copy of it, reverting what another brand stored.
-        //
         // The brand route writes the profile AND the brand's own row, scoped to
-        // { brand_id, influencer_id }, which is what every other save on this
-        // page already uses. It is also the route that reports a missing
-        // membership honestly instead of the global route's "no longer exists".
-        const res = await fetch(brandId
-          ? `/api/brand/${brandId}/influencers/${row.id}`
-          : `/api/influencers/${row.id}`, {
+        // { brand_id, influencer_id }, and checks this user may edit it. The page
+        // renders this table only once a workspace is selected.
+        const res = await fetch(`/api/brand/${brandId}/influencers/${row.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(updatePayload),
@@ -1243,7 +1231,7 @@ export default function TableSheet({
         if (!res.ok) {
           onSaveState?.("fail")
           const err = await res.json().catch(() => ({}))
-          console.error(`PUT /api/influencers/${row.id} failed:`, err)
+          console.error(`PUT /api/brand/${brandId}/influencers/${row.id} failed:`, err)
           // This page passes no onSaveState, so without a toast the failed save
           // was invisible: the fetched profile sat on screen looking saved.
           // 503 is the pool being momentarily empty — nothing typed was lost.
