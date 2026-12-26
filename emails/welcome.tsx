@@ -2,7 +2,7 @@ import { Button, Heading, Section, Text, Link } from "react-email"
 import * as React from "react"
 import { EmailLayout, colors, btn, bodyText, sectionLabel } from "./layout"
 
-const APP_URL = process.env.NEXTAUTH_URL ?? "https://instroom.app"
+const APP_URL = process.env.NEXTAUTH_URL ?? "https://instroom.io"
 
 interface WelcomeEmailProps {
   name: string
@@ -19,35 +19,21 @@ export default function WelcomeEmail({ name = "there" }: WelcomeEmailProps) {
         outreach to posted — all in one place.
       </Text>
 
-      {/* Plan cards */}
-      <Section style={plansWrapper}>
-        <Text style={sectionLabel}>Choose your plan to get started</Text>
-
-        <table width="100%" cellPadding="0" cellSpacing="0" style={{ borderSpacing: "0" }}>
-          <tbody>
-            <tr>
-              <td style={planCard}>
-                <Text style={planName}>Solo</Text>
-                <Text style={planDesc}>
-                  Perfect for individual creators and small workspaces
-                </Text>
-              </td>
-              <td style={{ width: "16px" }} />
-              <td style={{ ...planCard, borderColor: colors.brand }}>
-                <Text style={{ ...planName, color: colors.brand }}>Team</Text>
-                <Text style={planDesc}>
-                  Collaborate with your team across brands and campaigns
-                </Text>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <Section style={{ textAlign: "center", marginTop: "20px" }}>
-          <Button href={`${APP_URL}/pricing`} style={btn}>
-            Choose your plan →
-          </Button>
-        </Section>
+      {/* Sent before a plan is picked, so it must be true for everyone. */}
+      <Section style={startBox}>
+        <Text style={startTitle}>Start free on Basic</Text>
+        <Text style={startText}>
+          Free forever. No credit card required. Set up your first workspace now
+          and upgrade when you need more.
+        </Text>
+        <Button href={`${APP_URL}/dashboard`} style={btn}>
+          Open Instroom
+        </Button>
+        <Text style={plansLink}>
+          <Link href={`${APP_URL}/pricing`} style={inlineLink}>
+            See plans
+          </Link>
+        </Text>
       </Section>
 
       {/* Feature list */}
@@ -85,34 +71,33 @@ const heading = {
   margin:     "0 0 16px 0",
 }
 
-const plansWrapper = {
+const startBox = {
   backgroundColor: colors.subtle,
   borderRadius:    "10px",
-  padding:         "20px",
+  padding:         "24px 20px",
   margin:          "24px 0",
+  textAlign:       "center" as const,
 }
 
-const planCard: React.CSSProperties = {
-  backgroundColor: colors.white,
-  border:          `1px solid ${colors.border}`,
-  borderRadius:    "8px",
-  padding:         "14px 16px",
-  verticalAlign:   "top",
-  width:           "50%",
+const startTitle = {
+  color:      colors.ink,
+  fontSize:   "18px",
+  fontWeight: "700",
+  lineHeight: "1.4",
+  margin:     "0 0 8px 0",
 }
 
-const planName = {
+const startText = {
   color:      colors.ink,
   fontSize:   "14px",
-  fontWeight: "700",
-  margin:     "0 0 4px 0",
+  lineHeight: "1.6",
+  margin:     "0 0 20px 0",
 }
 
-const planDesc = {
-  color:      colors.muted,
-  fontSize:   "12px",
-  lineHeight: "1.5",
-  margin:     "0",
+const plansLink = {
+  fontSize:   "13px",
+  lineHeight: "1.6",
+  margin:     "14px 0 0 0",
 }
 
 const featureItem = {
