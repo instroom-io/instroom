@@ -710,9 +710,8 @@ export async function DELETE(
     //      detection settings — kept pointing at a row that no longer existed.
     //      The schema declares onDelete: Cascade for these, but the tables are
     //      MyISAM, where MySQL accepts a foreign key and then ignores it, so
-    //      nothing actually cascades and the children were orphaned. The same
-    //      explicit, dependency-ordered cascade the global delete already
-    //      performs (app/api/influencers/[id]) is done here.
+    //      nothing actually cascades and the children were orphaned. The
+    //      cascade is done here explicitly, in dependency order.
     //
     //   2. The Influencer row itself, which is GLOBAL — /api/influencers/create
     //      reuses it by handle+platform. Re-adding the same handle afterwards
