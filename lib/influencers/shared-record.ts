@@ -1,14 +1,44 @@
 // lib/influencers/shared-record.ts
 //
 // Rules for the shared Influencer row (one per handle+platform, used by every
-// workspace and searched by Influencer Discovery). Pure, so
+// workspace and searched by Influencer Discovery). No runtime imports, so
 // scripts/check-shared-influencer.mjs can run them.
+
+import type { prisma } from "@/lib/prisma"
 
 /**
  * The only Influencer row that taking a creator off a list may delete: a blank
  * draft. A real creator stays, or they would vanish from Discovery for everyone.
  */
 export const draftRowOnly = (id: string) => ({ id, is_draft: true })
+
+/**
+ * The writes that take a creator off one brand's list, for `$transaction`.
+ *
+ * The schema declares onDelete: Cascade / SetNull for these children, but the
+ * tables are MyISAM, where MySQL accepts a foreign key and then ignores it, so
+ * it is done here explicitly, children first. MyISAM does not roll back either:
+ * if a write fails, the membership is still there and the removal can be retried.
+ */
+export function membershipRemoval(db: typeof prisma, link: { id: string; influencer_id: string }) {
+  const where = { brand_influencer_id: link.id }
+  const unlink = { where, data: { brand_influencer_id: null } }
+  return [
+    db.brandPartner.deleteMany({ where }),
+    db.attribution.deleteMany({ where }),
+    db.brandInfluencerCustomValue.deleteMany({ where }),
+    db.outreachLog.deleteMany({ where }),
+    db.contentPost.deleteMany({ where }),
+    db.detectedPost.deleteMany({ where }),
+    db.postDetectionSetting.deleteMany({ where }),
+    // The brand's own records: they outlive the influencer and just lose the link.
+    db.goAffProOrder.updateMany(unlink),
+    db.shopifyOrder.updateMany(unlink),
+    db.monitoringRun.updateMany(unlink),
+    db.brandInfluencer.delete({ where: { id: link.id } }),
+    db.influencer.deleteMany({ where: draftRowOnly(link.influencer_id) }),
+  ]
+}
 
 const REPLACED = ["full_name", "email", "bio", "social_link"] as const
 // Discovery filters on these, so a stored value is kept.

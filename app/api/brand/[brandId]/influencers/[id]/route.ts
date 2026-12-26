@@ -9,7 +9,7 @@ import { persistAvatarUrl } from "@/lib/avatar-storage.mjs"
 import { canAddInfluencer } from "@/lib/subscription-limits"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { publicHandle } from "@/lib/influencer-draft"
-import { draftRowOnly } from "@/lib/influencers/shared-record"
+import { draftRowOnly, membershipRemoval } from "@/lib/influencers/shared-record"
 import { findOrCreateInfluencer } from "@/lib/influencers/add-to-workspace"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 import { derivePipelineStage } from "@/lib/pipeline-transitions"
@@ -713,15 +713,6 @@ export async function DELETE(
       return NextResponse.json({ error: "Not found" }, { status: 404 })
     }
 
-    // ── Delete the membership and everything it owns ────────────────────────
-    // The schema declares onDelete: Cascade for these children, but the tables
-    // are MyISAM, where MySQL accepts a foreign key and then ignores it, so the
-    // cascade is done here explicitly, in dependency order.
-    //
-    // The Influencer row is shared: other brands and Influencer Discovery use
-    // it, so it stays. Only a blank draft, which was never a real influencer,
-    // goes with its membership. Re-adding a creator nobody lists refreshes the
-    // stored details — see findOrCreateInfluencer.
     const link = await prisma.brandInfluencer.findUnique({
       where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
       select: { id: true, influencer: { select: { handle: true, platform: true } } },
@@ -730,37 +721,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Not found" }, { status: 404 })
     }
 
-    // One transaction, sequential array form — the form this codebase uses
-    // everywhere except withUtf8mb4 (see lib/prisma.ts), and the one that holds
-    // a single pooled connection rather than one per statement. A partial
-    // delete therefore cannot leave a membership without its children, or
-    // children without their membership.
-    await prisma.$transaction([
-      prisma.brandPartner.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.attribution.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.brandInfluencerCustomValue.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.outreachLog.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.contentPost.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.detectedPost.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.postDetectionSetting.deleteMany({ where: { brand_influencer_id: link.id } }),
-      // Order history and monitoring runs are onDelete: SetNull in the schema:
-      // they are the brand's own records and outlive the influencer, they just
-      // lose the link. Deleting them would destroy financial and audit data.
-      prisma.goAffProOrder.updateMany({
-        where: { brand_influencer_id: link.id },
-        data: { brand_influencer_id: null },
-      }),
-      prisma.shopifyOrder.updateMany({
-        where: { brand_influencer_id: link.id },
-        data: { brand_influencer_id: null },
-      }),
-      prisma.monitoringRun.updateMany({
-        where: { brand_influencer_id: link.id },
-        data: { brand_influencer_id: null },
-      }),
-      prisma.brandInfluencer.delete({ where: { id: link.id } }),
-      prisma.influencer.deleteMany({ where: draftRowOnly(id) }),
-    ])
+    await prisma.$transaction(membershipRemoval(prisma, { id: link.id, influencer_id: id }))
 
     logActivity({
       brandId,
