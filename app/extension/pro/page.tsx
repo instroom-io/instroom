@@ -6,6 +6,7 @@ import { redirect } from "next/navigation"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { getExtensionTier } from "@/lib/extension-credits"
+import { isExtensionProOnSale } from "@/lib/polar"
 import { ExtensionProCard } from "./extension-pro-card"
 
 export const metadata: Metadata = {
@@ -33,6 +34,7 @@ export default async function ExtensionProPage({
   return (
     <ExtensionProCard
       tier={tier}
+      onSale={isExtensionProOnSale()}
       justPaid={checkout === "success"}
       endsAt={subscription?.ended_at?.toISOString() ?? null}
       hasBilling={!!subscription && subscription.status !== "canceled"}

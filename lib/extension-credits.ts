@@ -17,6 +17,7 @@ import crypto from "crypto"
 import type { NextRequest } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { isPaidSubscription } from "@/lib/extension-auth"
+import { isExtensionProOnSale } from "@/lib/polar"
 
 export const ANONYMOUS_CREDITS = 25
 export const FREE_CREDITS = 1000
@@ -221,7 +222,7 @@ export async function getCreditStatus(caller: Extract<Caller, { ok: true }>): Pr
     limit: caller.limit,
     remaining: caller.limit === null ? null : Math.max(0, caller.limit - used),
     period: paid ? "month" : "once",
-    action: caller.tier === "anonymous" ? SIGNUP_ACTION : caller.tier === "free" ? PRO_ACTION : null,
+    action: caller.tier === "anonymous" ? SIGNUP_ACTION : caller.tier === "free" && isExtensionProOnSale() ? PRO_ACTION : null,
   }
 }
 
