@@ -32,6 +32,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       phone: signup.phone,
       role: signup.role,
       source: "Instroom Website",
+      tags: ["Early Access"],
     })
 
     const updated = await prisma.earlyAccessSignup.update({

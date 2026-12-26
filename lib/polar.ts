@@ -3,6 +3,7 @@ import crypto from "crypto"
 import { prisma } from "@/lib/prisma"
 import { syncBrandActivityWithSubscription } from "@/lib/subscription-limits"
 import { sendBillingAlertEmail } from "@/lib/email"
+import { queueGhlPaid } from "@/lib/ghl-sync"
 
 // Card billing for Solo and Team. POLAR_SERVER=sandbox uses sandbox.polar.sh.
 const API_BASE = process.env.POLAR_SERVER === "sandbox" ? "https://sandbox-api.polar.sh" : "https://api.polar.sh"
@@ -139,6 +140,7 @@ type PolarSubscription = {
   current_period_end?: string | null
   cancel_at_period_end?: boolean
   metadata?: Record<string, unknown> | null
+  created_at?: string | null
   modified_at?: string | null
   customer?: { email?: string | null; external_id?: string | null } | null
 }
@@ -265,7 +267,10 @@ export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Da
   }
   if (byEmail && !sub.customer?.external_id) await linkPolarCustomer(sub.customer_id, userId)
 
-  const existing = await prisma.userSubscription.findUnique({ where: { user_id: userId } })
+  const existing = await prisma.userSubscription.findUnique({
+    where: { user_id: userId },
+    include: { plan: { select: { name: true } } },
+  })
   if (existing?.last_webhook_event_at && existing.last_webhook_event_at > eventAt) return "stale"
   if (existing?.billing_provider === "shopify") return "shopify-billed"
 
@@ -304,6 +309,8 @@ export async function applyPolarSubscription(sub: PolarSubscription, eventAt: Da
       update: data,
       create: { user_id: userId, ...data },
     })
+    const wasPaid = !!existing && existing.plan.name !== "basic" && ["active", "trialing"].includes(existing.status)
+    if (!wasPaid) await queueGhlPaid(userId, mapped.plan, sub.id, sub.created_at)
   } else {
     const data = {
       ...common,
