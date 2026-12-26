@@ -6,7 +6,7 @@ import { SHOPIFY_LINK_PATH } from "@/lib/shopify-link-return"
 
 const FIRST_CHECK_TIMEOUT_MS = 8000
 
-/** No active plan → /pricing. Only the first check holds content back; a failed or slow check lets the user through. */
+/** No active plan → /pricing, or /onboarding if that was never finished. Only the first check holds content back; a failed or slow check lets the user through. */
 export function SubscriptionGate({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -24,9 +24,9 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
     fetch(`/api/subscription/access${brandId ? `?brandId=${encodeURIComponent(brandId)}` : ""}`)
       .then((res) => (res.ok ? res.json() : { allowed: null }))
       .catch(() => ({ allowed: null }))
-      .then(({ allowed }: { allowed: boolean | null }) => {
+      .then(({ allowed, needsOnboarding }: { allowed: boolean | null; needsOnboarding?: boolean }) => {
         if (run !== latest.current) return
-        if (allowed === false) router.replace("/pricing")
+        if (allowed === false) router.replace(needsOnboarding ? "/onboarding" : "/pricing")
         else setVerified(true)
       })
       .finally(() => clearTimeout(timeout))

@@ -89,8 +89,8 @@ export async function POST(req: Request) {
     }
 
     // Shared with the Chrome extension's add — see lib/influencers/add-to-workspace.
-    // An existing influencer is reused untouched (no stats refresh) here, as
-    // the manual add always has.
+    // An existing influencer is reused untouched here, unless nobody lists them
+    // and their stored details are old.
     const { influencer, isNew } = await findOrCreateInfluencer({ ...data, handle, platform })
 
     if (data.brandId) {

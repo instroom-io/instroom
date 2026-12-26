@@ -2,6 +2,10 @@ import type { Metadata } from "next"
 import { LoginForm } from "@/components/login-form"
 import { Logo } from "@/components/brand/logo"
 import { Suspense } from "react"
+import { redirect } from "next/navigation"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
+import { ADMIN_EMAIL } from "@/lib/admin-auth"
 
 export const metadata: Metadata = {
   title: "Log In | Instroom",
@@ -11,8 +15,35 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 }
 
+// Links that carry a message or another step: always show the form.
+const SHOW_FORM_PARAMS = [
+  "reason",
+  "error",
+  "authError",
+  "linkGoogle",
+  "showForgotPassword",
+  "gmailError",
+  "outlookError",
+]
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const params = await searchParams
+
+  // Already signed in: go where signing in would.
+  if (!SHOW_FORM_PARAMS.some((key) => key in params)) {
+    const session = await getServerSession(authOptions)
+    if (session?.user?.email) {
+      if (session.user.email === ADMIN_EMAIL) redirect("/admin")
+      const requested = [params.callbackUrl].flat()[0]
+      // The route checks callbackUrl with safeRedirectPath.
+      redirect(`/api/auth/redirect${requested ? `?callbackUrl=${encodeURIComponent(requested)}` : ""}`)
+    }
+  }
+
   return (
     <div className="min-h-svh w-full bg-[#F7F9F8] text-[#1E1E1E] relative overflow-hidden">
       <div className="fixed top-4 sm:top-6 left-4 sm:left-12 z-50">

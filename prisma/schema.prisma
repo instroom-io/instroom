@@ -368,6 +368,7 @@ model Influencer {
   brandInfluencers BrandInfluencer[]
   brandPartners    BrandPartner[] // new
   tiktokConnection TikTokConnection?
+  health           InfluencerHealth?
 
   @@unique([handle, platform])
   @@index([handle])
@@ -1051,6 +1052,28 @@ model EarlyAccessSignup {
   @@index([ghl_sync_status])
 }
 
+// GoHighLevel work that must survive a GHL outage (INS-131, INS-132). One row per
+// account and kind. No relation: User is a MyISAM table.
+model GhlSyncJob {
+  id              String    @id @default(cuid()) @db.VarChar(30)
+  user_id         String    @db.VarChar(30)
+  kind            String    @db.VarChar(20) // "signup" | "paid"
+  ref             String    @db.VarChar(100) // paid: Polar subscription id; signup: "account" | "invited"
+  plan            String    @db.VarChar(20)
+  status          String    @default("pending") @db.VarChar(10) // pending | synced | failed
+  attempts        Int       @default(0)
+  next_attempt_at DateTime  @default(now())
+  last_error      String?   @db.Text
+  ghl_contact_id  String?   @db.VarChar(60)
+  ghl_card_id     String?   @db.VarChar(60)
+  synced_at       DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@unique([user_id, kind])
+  @@index([status, next_attempt_at])
+}
+
 // ─── Per-brand Discord connection ────────────────────────────────────────────
 // Multi-tenant: every brand connects its OWN Discord server. There is no global
 // guild — the guild ID always comes from this table, keyed by the brand in the
@@ -1370,6 +1393,30 @@ model TikTokConnection {
   updated_at         DateTime  @updatedAt
 
   influencer Influencer @relation(fields: [influencer_id], references: [id], onDelete: Cascade)
+}
+
+// Whether the creator's account can still be reached (lib/creator-health.mjs). A missing row means never checked.
+// No FK in the database: Influencer is MyISAM. Read only when DISCOVERY_HEALTH=1.
+model InfluencerHealth {
+  influencer_id         String    @id @db.VarChar(30)
+  // ACTIVE | PRIVATE | PENDING_VERIFICATION | UNAVAILABLE | UNKNOWN, or set by a person: DELETED | SUSPENDED
+  status                String    @default("UNKNOWN") @db.VarChar(30)
+  status_reason         String?   @db.VarChar(100)
+  // "<scope>:<id>" from Meta; two rows can share one after a username change.
+  platform_creator_id   String?   @db.VarChar(100)
+  failures              Int       @default(0)
+  checked_at            DateTime?
+  last_ok_at            DateTime?
+  next_check_at         DateTime?
+  unavailable_since     DateTime?
+  deletion_confirmed_at DateTime?
+  // When Meta last returned the creator's posts (posts_checked_at is also set when it had nothing).
+  posts_verified_at     DateTime?
+
+  influencer Influencer @relation(fields: [influencer_id], references: [id], onDelete: Cascade)
+
+  @@index([status, next_check_at])
+  @@index([platform_creator_id])
 }
 
 model ReportShareLink {
