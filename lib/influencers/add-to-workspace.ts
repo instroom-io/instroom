@@ -13,10 +13,12 @@
 
 import "server-only"
 import type { Influencer, Prisma } from "@prisma/client"
-import { prisma } from "@/lib/prisma"
+import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { logActivity } from "@/lib/activity-log"
 import { persistAvatarUrl } from "@/lib/avatar-storage.mjs"
+import { statsFresh } from "@/lib/discovery-activity.mjs"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
+import { num, sharedRowUpdate, text } from "@/lib/influencers/shared-record"
 
 export type InfluencerInput = {
   handle: string
@@ -36,18 +38,9 @@ export type InfluencerInput = {
   avg_views?: number | null
 }
 
-/**
- * A finite, non-negative number, or null. Numeric strings ("2.5", "5200")
- * count too: the app's own sheet sends some metrics as strings, and the create
- * route has always passed those through.
- */
-function num(v: unknown): number | null {
-  const n = typeof v === "string" && /^\s*\d+(\.\d+)?\s*%?\s*$/.test(v) ? parseFloat(v) : v
-  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null
-}
-
-function text(v: unknown): string | null {
-  return typeof v === "string" && v.trim() ? v.trim() : null
+/** Is this creator on nobody's list, with stats too old to reuse? */
+export async function isStaleAndUnlisted(row: Pick<Influencer, "id" | "stats_checked_at">): Promise<boolean> {
+  return !statsFresh(row) && (await prisma.brandInfluencer.count({ where: { influencer_id: row.id } })) === 0
 }
 
 /**
@@ -56,7 +49,8 @@ function text(v: unknown): string | null {
  * `refreshStats`: when the row already exists, overwrite its metrics with the
  * values given (fresh numbers from a profile lookup), and fill — never
  * overwrite — its empty profile fields. Without it an existing row is returned
- * untouched, which is what the app's manual add has always done.
+ * untouched, unless it is stale and on nobody's list: removing a creator keeps
+ * their shared row, so adding them again must replace the old details.
  */
 export async function findOrCreateInfluencer(
   input: InfluencerInput,
@@ -102,40 +96,29 @@ export async function findOrCreateInfluencer(
     return { influencer, isNew: true }
   }
 
-  if (!opts.refreshStats) return { influencer, isNew: false }
+  const unlisted = await isStaleAndUnlisted(influencer)
+  if (!opts.refreshStats && !unlisted) return { influencer, isNew: false }
 
-  // Metrics: newest wins (the row is shared by every workspace, so everyone
-  // benefits). A value the lookup did not return leaves the stored one alone.
-  const update: Prisma.InfluencerUpdateInput = {}
-  const followers = num(input.follower_count)
-  if (followers !== null) update.follower_count = Math.round(followers)
-  const er = num(input.engagement_rate)
-  if (er !== null) update.engagement_rate = er
-  const likes = num(input.avg_likes)
-  if (likes !== null) update.avg_likes = Math.round(likes)
-  const comments = num(input.avg_comments)
-  if (comments !== null) update.avg_comments = Math.round(comments)
-  const views = num(input.avg_views)
-  if (views !== null) update.avg_views = Math.round(views)
-
-  // Profile fields: fill blanks only — never replace what a team typed in.
-  const fill = (key: "full_name" | "email" | "location" | "bio" | "social_link") => {
-    const incoming = text(input[key])
-    if (incoming && !influencer![key]) update[key] = incoming
-  }
-  fill("full_name")
-  fill("email")
-  fill("location")
-  fill("bio")
-  fill("social_link")
-
-  if (!influencer.profile_image_url) {
+  const update: Prisma.InfluencerUpdateInput = sharedRowUpdate(influencer, input, {
+    replaceProfile: unlisted,
+    zeroIsBlank: !opts.refreshStats,
+  })
+  if (unlisted || !influencer.profile_image_url) {
     const storedAvatar = await persistAvatarUrl(input.profile_image_url, influencer.id)
     if (storedAvatar) update.profile_image_url = storedAvatar
   }
 
   if (Object.keys(update).length) {
-    influencer = await prisma.influencer.update({ where: { id: influencer.id }, data: update })
+    const args = { where: { id: influencer.id }, data: update }
+    try {
+      // Emoji need the utf8mb4 session — see the brand influencer PUT route.
+      influencer = /[\u{10000}-\u{10FFFF}]/u.test(JSON.stringify(update))
+        ? await withUtf8mb4((tx) => tx.influencer.update(args))
+        : await prisma.influencer.update(args)
+    } catch (err) {
+      // The stored details still work; a failed refresh must not block the add.
+      console.error(`Refreshing influencer ${args.where.id} failed:`, err)
+    }
   }
   return { influencer, isNew: false }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
+import { isStaleAndUnlisted } from "@/lib/influencers/add-to-workspace"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Not found" }, { status: 404 })
     }
 
-    return NextResponse.json(influencer)
+    return NextResponse.json({ ...influencer, needs_lookup: await isStaleAndUnlisted(influencer) })
   } catch (error: any) {
     // `details` used to carry the raw driver text to the browser. It belongs in
     // the log: it is unreadable to the person adding an influencer and it
