@@ -8,6 +8,9 @@ export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Campaign report | Instroom",
+  // Replaces the openGraph from app/layout.tsx, so shared reports carry no
+  // Instroom preview image or site name (INS-116).
+  openGraph: { title: "Campaign report" },
   robots: { index: false, follow: false },
 }
 

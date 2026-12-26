@@ -18,7 +18,7 @@ import { postKey } from "@/lib/post-tracker/apply"
 import { deliveredClockStart } from "@/lib/post-tracker/auto-no-post"
 import { updateNoPostMarkers } from "@/lib/post-tracker/no-post"
 import { dealNeedsPosts, dealSummary, deliverablesForDeal, parseDeal, readDeal, type Deal } from "@/lib/deal-posts"
-import { logActivity } from "@/lib/activity-log"
+import { logActivity, logApprovalChanges } from "@/lib/activity-log"
 import { ALL_POSTS_DELIVERED_SOURCE, completionBlockedMessage, postsProgress } from "@/lib/post-tracker/completion"
 import { notifyContentApproved, notifyPostLanded } from "@/lib/post-tracker/notify"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
@@ -168,6 +168,7 @@ export async function PATCH(
         post_url: true,
         // Read for the History entry's "from" column.
         stage: true,
+        approval_status: true,
       },
     })
 
@@ -686,6 +687,15 @@ export async function PATCH(
     // a 500. updateMany reports a count, so the row is now correctly a 404.
     if (writeResult.count === 0) {
       return NextResponse.json({ error: "Record not found" }, { status: 404 })
+    }
+
+    if (updateData.approval_status !== undefined) {
+      await logApprovalChanges({
+        brandId,
+        userId: session.user.id,
+        changes: [{ id: brandInfluencerId, from: record.approval_status }],
+        to: updateData.approval_status,
+      })
     }
 
     // ── History ─────────────────────────────────────────────────────────────

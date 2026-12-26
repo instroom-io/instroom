@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma"
 import { hasBrandCapability } from "@/lib/permissions"
 import { sendNotification } from "@/lib/notifications"
 import { logStageMove, postTrackerStageLabel } from "@/lib/stage-history"
+import { logApprovalChanges } from "@/lib/activity-log"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
 import {
   derivePipelineStage,
@@ -272,6 +273,14 @@ export async function PATCH(req: NextRequest) {
       order_status:   true,
       content_posted: true,
     },
+  })
+
+  await logApprovalChanges({
+    brandId: brand_id,
+    userId,
+    changes: [{ id: existingBi.id, from: existingBi.approval_status }],
+    to: dbFields.approval_status,
+    notes: pipelineTarget === "Not Interested" ? dbFields.approval_notes : null,
   })
 
   if (existingBi.stage !== null && existingBi.stage < 4 && updated.stage !== null && updated.stage >= 4) {

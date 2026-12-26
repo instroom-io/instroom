@@ -7,6 +7,7 @@ import { checkBrandAccess } from "@/lib/brand-access"
 import { canMoveToStage } from "@/lib/permissions"
 import { resolveFees, resolveCommissionRate, resolveCommission, productCostFromDetails } from "@/lib/pipeline-transitions"
 import { goaffproCommissionByInfluencer } from "@/lib/goaffpro-commission"
+import { logActivity } from "@/lib/activity-log"
 
 // Re-flattens the Attribution relation back onto the response object so
 // consumers (BrandPartnersPage.tsx etc.) keep reading these as top-level
@@ -225,7 +226,7 @@ export async function POST(
 
     const influencer = await prisma.influencer.findUnique({
       where: { id: influencerId },
-      select: { id: true },
+      select: { id: true, handle: true, platform: true },
     })
 
     if (!influencer) {
@@ -267,6 +268,16 @@ export async function POST(
         deliverables:    body.deliverables    ?? null,
         deadline:        body.deadline ? new Date(body.deadline) : null,
       },
+    })
+
+    // Before the partner row: if that fails, the creator still has an adder.
+    await logActivity({
+      brandId,
+      userId: session.user.id,
+      action: "influencer.added",
+      entityType: "brand_influencer",
+      entityId: bi.id,
+      details: { method: "manual", handle: influencer.handle, platform: influencer.platform },
     })
 
     await prisma.brandPartner.create({

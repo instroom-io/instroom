@@ -20,7 +20,7 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
-import { logActivity } from "@/lib/activity-log"
+import { logApprovalChanges } from "@/lib/activity-log"
 import { hasBrandCapability } from "@/lib/permissions"
 
 export async function POST(
@@ -76,7 +76,12 @@ export async function POST(
 
     // The exact semantics of the row-by-row path: approve, stamp the review date
     // only where one isn't already set.
-    await prisma.$transaction([
+    const [changing] = await prisma.$transaction([
+      // Read first: afterwards nothing tells a new approval from an old one.
+      prisma.brandInfluencer.findMany({
+        where: { ...scope, OR: [{ approval_status: { not: "Approved" } }, { approval_status: null }] },
+        select: { id: true, approval_status: true },
+      }),
       // Before approving: new approvals get today, existing ones keep their date.
       prisma.brandInfluencer.updateMany({
         where: {
@@ -116,16 +121,12 @@ export async function POST(
     const savedIds = new Set(saved.map((row) => row.influencer_id))
     const failed = influencerIds.filter((id) => !savedIds.has(id))
 
-    if (saved.length > 0) {
-      logActivity({
-        brandId,
-        userId: session.user.id,
-        action: "influencer.approval_changed",
-        entityType: "brand_influencer",
-        entityId: saved[0].id,
-        details: { to: "Approved", count: saved.length, bulk: true },
-      }).catch(console.error)
-    }
+    await logApprovalChanges({
+      brandId,
+      userId: session.user.id,
+      changes: changing.map((row) => ({ id: row.id, from: row.approval_status })),
+      to: "Approved",
+    })
 
     return NextResponse.json({ success: failed.length === 0, updated: saved, failed })
   } catch (err: any) {

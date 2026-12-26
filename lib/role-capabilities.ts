@@ -83,6 +83,15 @@ export function roleHasCapability(
 }
 
 /**
+ * Declining a creator (not_interested) or moving them to the Post Tracker
+ * (for_order_creation), and undoing either, needs the right to approve.
+ */
+export function contactStatusNeedsApproval(next: string, current: string | null | undefined): boolean {
+  const from = current ?? "not_contacted"
+  return next !== from && [next, from].some((s) => s === "not_interested" || s === "for_order_creation")
+}
+
+/**
  * Adding or deleting an Influencers List column: the owner (admin) and
  * managers only. Listed explicitly, so a legacy or unknown role (e.g. the
  * retired "collaborator") can't add or delete columns either.
