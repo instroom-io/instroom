@@ -18,6 +18,8 @@ export const DEFAULT_AFTER_LOGIN = "/dashboard"
  *   - anything not starting with "/"        — absolute URLs, `javascript:`
  *   - "//host" and "/\host"                 — protocol-relative; browsers read
  *                                             these as another origin
+ *   - tabs, newlines, control characters    — URL parsers drop them, turning
+ *                                             "/<tab>/host" into "//host"
  *   - "/login", "/signup"                   — bouncing back to the login page
  *                                             after logging in is a loop
  */
@@ -30,6 +32,7 @@ export function safeRedirectPath(
   const value = candidate.trim()
   if (!value.startsWith("/")) return fallback
   if (value.startsWith("//") || value.startsWith("/\\")) return fallback
+  if (/[\u0000-\u001f]/.test(value)) return fallback
 
   // Compare the path alone, so "/login?foo" is caught too.
   const path = value.split("?")[0].split("#")[0].replace(/\/+$/, "") || "/"
