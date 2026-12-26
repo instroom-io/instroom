@@ -17,8 +17,28 @@ function PaymentPageInner() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const userId = session?.user?.id;
+
+  // Their plan today: undefined until known, null for none (or signed out, or
+  // when the check fails, so the page still works).
+  const [currentPlan, setCurrentPlan] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (status === "loading") return;
+    if (!userId) {
+      setCurrentPlan(null);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/subscription/check", { method: "POST", signal: AbortSignal.timeout(6000) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => data?.subscription?.plan?.name ?? null)
+      .catch(() => null)
+      .then((name: string | null) => {
+        if (!cancelled) setCurrentPlan(name);
+      });
+    return () => { cancelled = true; };
+  }, [status, userId]);
 
   // Pull the same live plan data /pricing shows — no separate copy to fall
   // out of sync with pricing, features, or the "free forever" wording.
@@ -96,7 +116,8 @@ function PaymentPageInner() {
     }
   };
 
-  if (!planLoaded) {
+  // Both, so the Basic button never shows and then disappears.
+  if (!planLoaded || currentPlan === undefined) {
     return (
       <div className="min-h-screen bg-[#F7F9F8] flex items-center justify-center text-[#1E1E1E]">
         Loading...
@@ -173,6 +194,9 @@ function PaymentPageInner() {
                 {error}
               </div>
             )}
+            {!isFree && currentPlan === "basic" && (
+              <p className="mb-3 text-center text-sm font-medium text-[#0F6B3E]">You&apos;re on Basic now.</p>
+            )}
             <button
               onClick={isFree ? startBasic : subscribe}
               disabled={loading}
@@ -180,7 +204,7 @@ function PaymentPageInner() {
             >
               {loading ? "Processing..." : isFree ? "Get Started" : `Subscribe to ${plan.display_name}`}
             </button>
-            {!isFree && (
+            {!isFree && !currentPlan && (
               <button
                 onClick={startBasic}
                 disabled={loading}

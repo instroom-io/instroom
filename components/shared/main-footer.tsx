@@ -95,6 +95,7 @@ export function MainFooter() {
           <div>
             <h4 className="text-white text-xs font-bold uppercase tracking-widest mb-4">Resources</h4>
             <ul className="space-y-4 text-sm">
+              <li><Link href="/blog" className="hover:text-white transition">Blog</Link></li>
               <li><Link href="/#faq" className="hover:text-white transition">FAQs</Link></li>
               {/* Opens the booking modal, same as every other "Book a demo"
                   affordance — there is no /demo route. */}

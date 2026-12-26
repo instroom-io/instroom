@@ -2,8 +2,9 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { shopifyBillingBlock } from "@/lib/shopify-billing"
 
+// Starts the free Basic plan. Paid plans come only from Polar, Shopify or an
+// early access approval, never from here (INS-145).
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions)
@@ -15,23 +16,14 @@ export async function POST(req: Request) {
       )
     }
 
-    const { planName, cycle } = await req.json()
-
-    if (!planName || !cycle) {
-      return NextResponse.json(
-        { error: "Missing required fields: planName, cycle" },
-        { status: 400 }
-      )
-    }
-
-    if (planName !== "basic") {
-      const blocked = await shopifyBillingBlock(session.user.id)
-      if (blocked) return blocked
+    const body = await req.json().catch(() => null)
+    if (body?.planName !== "basic") {
+      return NextResponse.json({ error: "Only the free Basic plan can be started here." }, { status: 400 })
     }
 
     // Get the plan
     const plan = await prisma.subscriptionPlan.findUnique({
-      where: { name: planName },
+      where: { name: "basic" },
     })
 
     if (!plan) {
@@ -53,49 +45,16 @@ export async function POST(req: Request) {
       )
     }
 
-    // "basic" is the free-forever plan — it's not a trial of anything, so it
-    // gets no expiration date. Every other plan through this route is a real
-    // time-limited trial.
-    if (planName === "basic") {
-      const subscription = await prisma.userSubscription.create({
-        data: {
-          user_id: session.user.id,
-          plan_id: plan.id,
-          billing_cycle: cycle as "monthly" | "yearly",
-          status: "active",
-          started_at: new Date(),
-          current_period_start: new Date(),
-          current_period_end: null,
-        },
-        include: {
-          plan: true,
-        },
-      })
-
-      return NextResponse.json({
-        success: true,
-        subscription,
-        message: "You're on the free Basic plan — free forever, no trial to expire.",
-      })
-    }
-
-    // Early access beta gives Solo trials 3 months instead of the usual 30-day trial
-    const trialEndDate = new Date()
-    if (planName === "solo") {
-      trialEndDate.setMonth(trialEndDate.getMonth() + 3)
-    } else {
-      trialEndDate.setDate(trialEndDate.getDate() + 30)
-    }
-
+    // Free forever, so no end date.
     const subscription = await prisma.userSubscription.create({
       data: {
         user_id: session.user.id,
         plan_id: plan.id,
-        billing_cycle: cycle as "monthly" | "yearly",
-        status: "trialing",
+        billing_cycle: body.cycle === "yearly" ? "yearly" : "monthly",
+        status: "active",
         started_at: new Date(),
         current_period_start: new Date(),
-        current_period_end: trialEndDate,
+        current_period_end: null,
       },
       include: {
         plan: true,
@@ -105,9 +64,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       subscription,
-      message: planName === "solo"
-        ? "Trial started successfully. You have 3 months to try the plan."
-        : "Trial started successfully. You have 30 days to try the plan.",
+      message: "You're on the free Basic plan — free forever, no trial to expire.",
     })
   } catch (error) {
     console.error("Error starting trial:", error)

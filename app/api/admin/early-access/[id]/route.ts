@@ -98,8 +98,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     })
 
     // Grant the 3-month Solo trial promised in the approval email up front —
-    // otherwise the user would still need to visit pricing and click "start
-    // trial" themselves, same as api/subscription/start-trial does manually.
+    // this is the only place that gives a free Solo trial.
     const soloPlan = await prisma.subscriptionPlan.findUnique({ where: { name: "solo" } })
     if (soloPlan) {
       const trialEndDate = new Date()
