@@ -36,6 +36,11 @@ export function polarExtensionProductId(cycle: Cycle): string | null {
   return process.env[EXTENSION_PRODUCT_ENV[cycle]]?.trim() || null
 }
 
+/** Extension Pro stays hidden until both of its Polar products are set. */
+export function isExtensionProOnSale(): boolean {
+  return !!polarExtensionProductId("monthly") && !!polarExtensionProductId("yearly")
+}
+
 function extensionCycleForProduct(productId: string | null | undefined): Cycle | null {
   if (!productId) return null
   if (productId === polarExtensionProductId("monthly")) return "monthly"
