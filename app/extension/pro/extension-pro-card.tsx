@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button"
 
 type Props = {
   tier: "free" | "pro" | "workspace"
+  onSale: boolean
   justPaid: boolean
   endsAt: string | null
   hasBilling: boolean
 }
 
-export function ExtensionProCard({ tier, justPaid, endsAt, hasBilling }: Props) {
+export function ExtensionProCard({ tier, onSale, justPaid, endsAt, hasBilling }: Props) {
   const router = useRouter()
   const [cycle, setCycle] = useState<"yearly" | "monthly">("yearly")
   const [loading, setLoading] = useState(false)
@@ -81,6 +82,13 @@ export function ExtensionProCard({ tier, justPaid, endsAt, hasBilling }: Props) 
             <h1 className="text-xl font-semibold mb-2 text-center">Payment received</h1>
             <p className="text-sm text-muted-foreground text-center">
               Turning on Extension Pro. This takes a few seconds.
+            </p>
+          </>
+        ) : !onSale ? (
+          <>
+            <h1 className="text-xl font-semibold mb-2 text-center">Extension Pro is coming soon</h1>
+            <p className="text-sm text-muted-foreground text-center">
+              Until then, your free account includes 1,000 creator profiles.
             </p>
           </>
         ) : (

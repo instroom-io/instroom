@@ -24,7 +24,11 @@ export const maxDuration = 60
 
 function limitMessage(credits: CreditStatus) {
   if (credits.tier === "anonymous") return `You've used your ${credits.limit} free credits. Sign up free to get 1,000.`
-  if (credits.tier === "free") return "You've used your 1,000 free credits. Upgrade to keep checking new creators."
+  if (credits.tier === "free") {
+    return credits.action
+      ? "You've used your 1,000 free credits. Upgrade to keep checking new creators."
+      : "You've used your 1,000 free credits. An Instroom Solo or Team plan has no limit."
+  }
   return "You've reached this month's fair-use limit. It resets on the 1st."
 }
 

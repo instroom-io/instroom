@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { MainHeader } from "@/components/shared/main-header"
 import { MainFooter } from "@/components/shared/main-footer"
+import { isExtensionProOnSale } from "@/lib/polar"
 
 export const metadata: Metadata = {
   title: "Instroom Chrome Extension: Vet Instagram & TikTok Creators Free",
@@ -235,7 +236,11 @@ export default function ChromeExtensionPage() {
               <ul style={{ paddingLeft: 18, fontSize: 15, lineHeight: 1.9, margin: "20px 0 0", flexGrow: 1 }}>
                 <li>Everything in Free</li><li>No 1,000-profile cap (fair use)</li><li>Email support</li>
               </ul>
-              <Link href="/signup?next=/extension/pro" className="ce-btn-primary" style={{ marginTop: 28, textAlign: "center", padding: 14 }}>Get Extension Pro</Link>
+              {isExtensionProOnSale() ? (
+                <Link href="/signup?next=/extension/pro" className="ce-btn-primary" style={{ marginTop: 28, textAlign: "center", padding: 14 }}>Get Extension Pro</Link>
+              ) : (
+                <div style={{ marginTop: 28, textAlign: "center", padding: 14, borderRadius: 12, fontWeight: 600, background: "#eef2f0", color: "#6b7280" }}>Coming soon</div>
+              )}
               <div style={{ fontSize: 13, color: "#6b7280", textAlign: "center", marginTop: 10 }}>Cancel anytime · 7-day money-back</div>
             </div>
 
