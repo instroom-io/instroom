@@ -25,7 +25,7 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma, timeStep } from "@/lib/prisma"
 import { logStageMove } from "@/lib/stage-history"
-import { logActivity } from "@/lib/activity-log"
+import { logActivity, logApprovalChanges } from "@/lib/activity-log"
 import { sendNotification } from "@/lib/notifications"
 import type { NotifType } from "@/emails/notification"
 import { provisionGoAffProAffiliate } from "@/lib/goaffpro-provision"
@@ -359,6 +359,16 @@ export async function PATCH(
     // produced here rather than by an exception.
     if (writeResult.count === 0) {
       return NextResponse.json({ error: "Record not found" }, { status: 404 })
+    }
+
+    if (before) {
+      await logApprovalChanges({
+        brandId,
+        userId: session.user.id,
+        changes: [{ id: brandInfluencerId, from: before.approval_status }],
+        to: fields.approval_status,
+        notes: pipelineStatus === "Not Interested" ? niReason || "Not interested" : null,
+      })
     }
 
     // Every usage rights change is in History (INS-039).

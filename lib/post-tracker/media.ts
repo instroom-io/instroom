@@ -3,7 +3,7 @@ import "server-only"
 // ─── Archive of detected post media ──────────────────────────────────────────
 // Instagram media URLs are signed CDN links that stop resolving within days, so
 // a detected post's video / carousel slides / image are copied into Cloudinary
-// — the same account lib/avatar-storage.ts and the upload routes use — and the
+// — the same account lib/avatar-storage.mjs and the upload routes use — and the
 // permanent URLs are stored on DetectedPost.media.
 //
 // The source URL is handed to Cloudinary rather than downloaded here: Cloudinary

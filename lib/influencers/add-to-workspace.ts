@@ -15,7 +15,7 @@ import "server-only"
 import type { Influencer, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { logActivity } from "@/lib/activity-log"
-import { persistAvatarUrl } from "@/lib/avatar-storage"
+import { persistAvatarUrl } from "@/lib/avatar-storage.mjs"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 
 export type InfluencerInput = {

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { logApprovalChanges } from "@/lib/activity-log"
 import { checkBrandAccess } from "@/lib/brand-access"
 import { canMoveToStage, hasBrandCapability } from "@/lib/permissions"
 
@@ -80,6 +81,10 @@ export async function PATCH(
     }
 
     const body = await req.json()
+    const before = body.approval_status === undefined ? null : await prisma.brandInfluencer.findFirst({
+      where: { id: partnerId, brand_id: brandId },
+      select: { id: true, approval_status: true },
+    })
 
     const {
       campaign_id, contact_status, outreach_method, stage,
@@ -132,6 +137,16 @@ export async function PATCH(
         attribution: true,
       },
     })
+
+    if (before) {
+      await logApprovalChanges({
+        brandId,
+        userId: session.user.id,
+        changes: [{ id: before.id, from: before.approval_status }],
+        to: updated.approval_status,
+        notes: approval_notes ?? null,
+      })
+    }
 
     return NextResponse.json({ data: flattenAttribution(updated) })
   } catch (error) {

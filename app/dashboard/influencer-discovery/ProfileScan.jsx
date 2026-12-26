@@ -6,7 +6,7 @@ import { UserRound, Check, ScanFace } from "lucide-react";
 export default function ProfileScan({
   checked = 0,
   total = 0,
-  label = "Finding creators",
+  label = "Loading",
 }) {
   const n = Math.max(0, Math.min(checked, total)),
     p = total > 0 ? (100 * n) / total : 0,
@@ -37,18 +37,8 @@ export default function ProfileScan({
           ))}
           <div className="il-scan" />
         </div>
-        <div className="il-title">
-          {done ? "Check complete" : label}
-        </div>
-        <div className="il-caption">
-          {total > 0 ? (
-            <>
-              <strong>{n}</strong> of {total} checked
-            </>
-          ) : (
-            "Preparing search…"
-          )}
-        </div>
+        <div className="il-title">Loading…</div>
+        <div className="il-caption">{total > 0 ? Math.round(p) + "%" : "\u00a0"}</div>
         <div className="il-track">
           <div style={{ width: p + "%" }} />
         </div>

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { canAddInfluencer } from "@/lib/subscription-limits"
+import { hasBrandCapability } from "@/lib/permissions"
 import { newDraftHandle } from "@/lib/influencer-draft"
 import { findOrCreateInfluencer, linkInfluencerToBrand } from "@/lib/influencers/add-to-workspace"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
@@ -16,6 +17,12 @@ export async function POST(req: Request) {
     }
 
     const data = await req.json()
+
+    // Also refuses non-members. Without a brandId (Brand Partners' Add Partner)
+    // only the shared record is created, so there is no workspace to check.
+    if (data.brandId && !(await hasBrandCapability(data.brandId, session.user.id, "manageInfluencers"))) {
+      return NextResponse.json({ error: "You don't have permission to add or edit influencers in this workspace." }, { status: 403 })
+    }
 
     // ── Draft rows ──────────────────────────────────────────────────────────
     // A blank row the user just added in the Influencer List. Persisted right
@@ -34,21 +41,6 @@ export async function POST(req: Request) {
     if (data.draft) {
       if (!data.brandId) {
         return NextResponse.json({ error: "brandId is required for a draft" }, { status: 400 })
-      }
-
-      const brand = await prisma.brand.findUnique({ where: { id: data.brandId } })
-      if (!brand) {
-        return NextResponse.json({ error: "Workspace not found" }, { status: 404 })
-      }
-      // Same gate the brand's own influencer routes apply: owner or member.
-      const isOwner = brand.owner_id === session.user.id
-      const isMember = isOwner
-        ? true
-        : !!(await prisma.brandMember.findFirst({
-            where: { brand_id: data.brandId, user_id: session.user.id },
-          }))
-      if (!isMember) {
-        return NextResponse.json({ error: "Access denied" }, { status: 403 })
       }
 
       const draft = await prisma.influencer.create({
