@@ -1068,6 +1068,36 @@ model GhlSyncJob {
   @@index([status, next_attempt_at])
 }
 
+// ─── Website blog (INS-147) ─────────────────────────────────────────────────
+// Read and written only through lib/blog.ts, which stores emoji in a form this
+// database's connections can carry.
+model BlogPost {
+  id              String    @id @default(cuid()) @db.VarChar(30)
+  slug            String    @unique @db.VarChar(120)
+  title           String    @db.VarChar(1000)
+  seo_title       String    @default("") @db.VarChar(1000)
+  seo_description String    @db.Text
+  author          String    @default("") @db.VarChar(500)
+  cover_url       String?   @db.VarChar(500)
+  cover_alt       String    @default("") @db.VarChar(1000)
+  body            String    @db.LongText
+  status          String    @default("draft") @db.VarChar(10) // draft | published
+  published_at    DateTime? // first publish; kept if unpublished and published again
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@index([status, published_at])
+}
+
+// Addresses a published post used to have; they redirect to its current one.
+model BlogSlugRedirect {
+  slug       String   @id @db.VarChar(120)
+  post_id    String   @db.VarChar(30)
+  created_at DateTime @default(now())
+
+  @@index([post_id])
+}
+
 // ─── Per-brand Discord connection ────────────────────────────────────────────
 // Multi-tenant: every brand connects its OWN Discord server. There is no global
 // guild — the guild ID always comes from this table, keyed by the brand in the
