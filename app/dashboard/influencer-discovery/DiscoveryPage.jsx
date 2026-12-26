@@ -1,6 +1,7 @@
 "use client";
 import ProfileScan from "./ProfileScan";
 import Spotlight from "./Spotlight";
+import NoResultsSimple from "./NoResultsSimple";
 import { toast } from "sonner";
 import { invalidateCache } from "@/lib/data-cache";
 import { useBrandCapabilities } from "@/hooks/useBrandCapabilities";
@@ -55,40 +56,25 @@ async function searchCreators(brandId, f, page = 1, progress) {
   let r = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(r.error || "Search failed.");
   if (progress && !r.paused && r.needsCheck?.length) {
-    const ids = r.needsCheck;
-    for (let i = 0; i < ids.length; i += 3) {
-      progress({ label: "Checking Instagram posts", checked: i, total: ids.length });
-      const batch = await fetch("/api/discovery/search", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, brandId, checkIds: ids.slice(i, i + 3) }),
-      }).catch(() => null);
-      if (!batch?.ok || (await batch.json()).paused) break;
-    }
+    const batches = [];
+    for (let i = 0; i < r.needsCheck.length; i += 5) batches.push(r.needsCheck.slice(i, i + 5));
+    const total = batches.length;
+    let done = 0, stop = false;
+    progress({ label: "Checking Instagram posts", checked: 0, total });
+    // 2 batches of 5 at once; the server pauses all checks if Meta rate-limits.
+    const worker = async () => {
+      while (batches.length && !stop) {
+        const batch = await fetch("/api/discovery/search", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...f, brandId, checkIds: batches.shift() }),
+        }).catch(() => null);
+        if (!batch?.ok || (await batch.json()).paused) stop = true;
+        progress({ label: "Checking Instagram posts", checked: ++done, total });
+      }
+    };
+    await Promise.all([worker(), worker()]);
     progress({ label: "Updating results" });
     r = await searchCreators(brandId, f, page);
-  }
-  if (progress) {
-    const ids = r.creators.filter(c => c.needsFollowers).map(c => c.id);
-    let updated = 0;
-    const deadline = Date.now() + 20000;
-    for (let i = 0; i < ids.length && Date.now() < deadline; i += 3) {
-      progress({ label: "Refreshing Instagram followers", checked: i, total: ids.length });
-      const batch = await fetch("/api/discovery/search", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ followerIds: ids.slice(i, i + 3) }),
-        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-      }).then(res => res.ok ? res.json() : null).catch(() => null);
-      if (!batch) break;
-      updated += batch.updated;
-      if (batch.paused) break;
-    }
-    if (ids.length) {
-      progress({ label: "Applying filters" });
-      const final = await searchCreators(brandId, f, page);
-      if (updated < ids.length || final.creators.some(c => c.needsFollowers))
-        toast.info("Some follower counts are from saved data.");
-      return final;
-    }
   }
   return {
     incomplete: r.incomplete ?? (r.needsCheck?.length ? (r.paused ? "paused" : "partial") : false),
@@ -96,64 +82,74 @@ async function searchCreators(brandId, f, page = 1, progress) {
     page: r.page,
     pageSize: r.pageSize,
     creators: r.creators.map((c, i) => ({ ...c, i })),
+    range: [f.min, f.max],
+    minRate: f.rate,
+    minViews: f.views,
   };
 }
-// Preload the final filtered page, including photos already saved in Discovery.
-async function preparePhotos(creators, progress, controller) {
-  if (!creators.length) return;
-  const { signal } = controller;
-  const timer = setTimeout(() => controller.abort(), 20000);
-  let checked = 0;
-  const report = () => progress({ label: "Loading profile pictures", checked, total: creators.length });
-  report();
-  const preload = async creator => {
-    if (creator.avatarUrl && !signal.aborted) {
-      const image = new Image();
-      image.referrerPolicy = "no-referrer";
-      image.src = creator.avatarUrl;
-      await image.decode().catch(() => {});
-    }
-    if (!signal.aborted) {
-      checked++;
-      report();
+// Refreshes follower counts after results are shown, patching rows as batches return.
+async function refreshFollowers(creators, onUpdate, signal) {
+  const ids = creators.filter(c => c.needsFollowers).map(c => c.id);
+  const batches = [];
+  for (let i = 0; i < ids.length; i += 6) batches.push(ids.slice(i, i + 6));
+  let paused = false;
+  // 2 batches of 6 at once keeps Instroom API calls at 12, the same cap as photos.
+  const worker = async () => {
+    while (batches.length && !paused && !signal.aborted) {
+      const batch = await fetch("/api/discovery/search", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ followerIds: batches.shift() }), signal,
+      }).then(res => res.ok ? res.json() : null).catch(() => null);
+      if (!batch) continue;
+      if (batch.paused) paused = true;
+      if (!signal.aborted && batch.followers) onUpdate(batch.followers, batch.rates || {}, batch.views || {}, batch.photos || {});
     }
   };
-  const missing = creators.filter(c => !c.avatarUrl && /^(instagram|tiktok)$/i.test(c.platform));
-  const cached = creators.filter(c => !missing.includes(c)).map(preload);
-  async function worker() {
+  await Promise.all([worker(), worker()]);
+}
+// Preload photos already saved in Discovery (capped at 5s) so the first paint has faces.
+async function preparePhotos(creators, progress, controller) {
+  const saved = creators.filter(c => c.avatarUrl);
+  if (!saved.length) return;
+  const { signal } = controller;
+  let checked = 0;
+  const report = () => progress({ label: "Loading profile pictures", checked, total: saved.length });
+  report();
+  await Promise.race([
+    Promise.all(saved.map(async c => {
+      const image = new Image();
+      image.referrerPolicy = "no-referrer";
+      image.src = c.avatarUrl;
+      await image.decode().catch(() => {});
+      if (!signal.aborted) { checked++; report(); }
+    })),
+    new Promise(resolve => setTimeout(resolve, 5000)),
+    new Promise(resolve => signal.addEventListener("abort", resolve, { once: true })),
+  ]);
+}
+// Looks up missing photos after results are shown, patching rows as batches return.
+async function fetchMissingPhotos(creators, onUpdate, signal) {
+  // Rows waiting on a stats refresh get their photo from that same Instroom call.
+  const missing = creators.filter(c => !c.avatarUrl && !c.needsFollowers && /^(instagram|tiktok)$/i.test(c.platform)).map(c => c.id);
+  let retries = 5;
+  const worker = async () => {
     while (missing.length && !signal.aborted) {
-      const batch = missing.splice(0, 3);
-      const request = () => fetch("/api/discovery/photos", {
-        method: "POST", signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: batch.map(c => c.id) }),
-      });
-      try {
-        let res = await request();
-        if (res.status === 503) {
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          if (signal.aborted) return;
-          res = await request();
-        }
-        if (res.ok) {
-          const urls = new Map((await res.json()).map(p => [p.id, p.avatarUrl]));
-          if (signal.aborted) return;
-          for (const c of batch) c.avatarUrl = urls.get(c.id) || "";
-        } else if ([401, 403, 503].includes(res.status)) return;
-      } catch {
-        if (signal.aborted) return;
+      const ids = missing.splice(0, 6);
+      let res = await fetch("/api/discovery/photos", {
+        method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }),
+      }).catch(() => null);
+      if (res?.status === 503) {
+        if (--retries < 0) return;
+        missing.push(...ids);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        continue;
       }
-      await Promise.all(batch.map(preload));
+      if (!res?.ok) { if ([401, 403].includes(res?.status)) return; continue; }
+      const photos = await res.json().catch(() => []);
+      if (!signal.aborted && photos.length) onUpdate(Object.fromEntries(photos.map(p => [p.id, p.avatarUrl])));
     }
-  }
-  try {
-    await Promise.race([
-      Promise.all([...cached, worker(), worker()]),
-      new Promise(resolve => signal.addEventListener("abort", resolve, { once: true })),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  };
+  await Promise.all([worker(), worker()]);
 }
 
 const zero = {
@@ -167,6 +163,7 @@ const zero = {
   max: "",
   days: "",
   views: "",
+  g: "",
 };
 function KeywordInput({ value, platform, onChange }) {
   const [open, setOpen] = useState(false);
@@ -315,7 +312,28 @@ export default function DiscoveryPage({ brandId }) {
     }
     return result;
   };
-  const showResults = ({ creators, total, page, pageSize, incomplete }) => {
+  const followerController = React.useRef(null);
+  React.useEffect(() => () => followerController.current?.abort(), []);
+  const showResults = ({ creators, total, page, pageSize, incomplete, range = [], minRate, minViews }) => {
+    followerController.current?.abort();
+    const followers = new AbortController();
+    followerController.current = followers;
+    const bound = (v, none) => v === "" || v == null ? none : Number(v);
+    const [lo, hi] = [bound(range[0], -Infinity), bound(range[1], Infinity)];
+    const rateMin = bound(minRate, -Infinity), viewsMin = bound(minViews, -Infinity);
+    // Fresh numbers can leave the follower, engagement or views range the search used; drop those rows.
+    refreshFollowers(creators, (counts, rates, views, photos) => {
+      const out = Object.keys(counts).filter(id => counts[id] < lo || counts[id] > hi || rates[id] < rateMin || views[id] < viewsMin);
+      setResults(old => old.filter(c => !out.includes(c.id)).map(c => counts[c.id] == null ? c : {
+        ...c, followers: counts[c.id], needsFollowers: false,
+        ...(rates[c.id] ? { engagementRate: rates[c.id], engagementPosts: null } : {}),
+        ...(views[c.id] ? { avgViews: views[c.id], viewedVideos: null } : {}),
+        ...(photos[c.id] ? { avatarUrl: photos[c.id] } : {}),
+      }));
+      if (out.length) setPaging(p => ({ ...p, total: Math.max(0, p.total - out.length) }));
+    }, followers.signal);
+    fetchMissingPhotos(creators, urls => setResults(old => old.map(c =>
+      urls[c.id] ? { ...c, avatarUrl: urls[c.id] } : c)), followers.signal);
     setIncomplete(incomplete);
     setSaved(old => [...new Set([...old, ...creators.filter(c => c.inList).map(c => c.id)])]);
     setSelected(old => old.filter(id => !creators.some(c => c.id === id && c.inList)));
@@ -426,13 +444,6 @@ export default function DiscoveryPage({ brandId }) {
         {countries[c.country] || c.countryName || "Unknown"}
       </span>
     );
-    const tag = (
-      <span>
-        {c.tags.split(" • ").map((t) => (
-          <em key={t}>{t}</em>
-        ))}
-      </span>
-    );
     const mail = (
       <span style={{ color: c.email ? "#0f6b3e" : "#68736e" }}>
         {c.email ? <><Mail /> Email</> : "No email"}
@@ -442,7 +453,7 @@ export default function DiscoveryPage({ brandId }) {
     const stats = [
       fmt(c.followers),
       c.engagementRate == null ? null : <span title={c.engagementPosts == null ? "Influencers List" : `Meta · Average likes and comments per post ÷ followers · ${c.engagementPosts} posts`}>{c.engagementRate.toFixed(2)}%</span>,
-      c.avgViews == null ? null : <span title={c.viewedVideos == null ? "Influencers List" : `Meta · Average across ${c.viewedVideos} videos`}>{c.avgViews.toLocaleString()}</span>,
+      c.avgViews == null ? null : <span title={c.viewedVideos == null ? "Influencers List" : `Meta · Average across ${c.viewedVideos} videos`}>{fmt(c.avgViews)}</span>,
     ];
     const select = (
       <input
@@ -488,7 +499,6 @@ export default function DiscoveryPage({ brandId }) {
             flag,
             ...stats,
             mail,
-            tag,
             buttons,
           ].map((x, i) => (
             <td key={i}>{x}</td>
@@ -519,6 +529,7 @@ export default function DiscoveryPage({ brandId }) {
       x.e && "Has email",
       x.days && x.days + " days",
       x.views && x.views + "+ views",
+      x.g,
       x.v && "Verified",
     ]
       .filter(Boolean)
@@ -615,18 +626,19 @@ export default function DiscoveryPage({ brandId }) {
             {[
               ["Country", MapPin, !!f.c.length],
               ["Followers", Users, f.min || f.max],
+              ["Gender", UserRound, f.g],
               ["Engagement", ChartNoAxesCombined, f.rate],
               ["Has email", Mail, f.e],
               ["Last post", CalendarDays, f.days],
               ["Avg. views", Play, f.views],
-            ].map(([n, Icon, on], i) => (
+            ].map(([n, Icon, on]) => (
               <div className="anchor" key={n}>
                 <button
                   type="button"
                   className={on || more === n ? "picked" : ""}
-                  aria-expanded={i === 3 ? undefined : more === n}
+                  aria-expanded={n === "Has email" ? undefined : more === n}
                   onClick={() => {
-                    if (i === 3) {
+                    if (n === "Has email") {
                       update({ e: !f.e });
                       setMenu(false);
                     } else setMenu(more === n ? false : n);
@@ -634,7 +646,7 @@ export default function DiscoveryPage({ brandId }) {
                 >
                   <Icon />
                   {n}
-                  {i === 3 ? (
+                  {n === "Has email" ? (
                     <i className={f.e ? "yes" : ""} />
                   ) : (
                     <ChevronDown size={13} />
@@ -652,7 +664,7 @@ export default function DiscoveryPage({ brandId }) {
                         <X />
                       </button>
                     </header>
-                    {i === 0 && (
+                    {n === "Country" && (
                       <>
                         <small>Choose up to 5 countries · {f.c.length}/5</small>
                         <div className="countrySearch">
@@ -700,7 +712,7 @@ export default function DiscoveryPage({ brandId }) {
                         </div>
                       </>
                     )}
-                    {i === 1 &&
+                    {n === "Followers" &&
                       [
                         ["Nano", "1K – 10K", "1000", "9999"],
                         ["Micro", "10K – 100K", "10000", "99999"],
@@ -717,11 +729,11 @@ export default function DiscoveryPage({ brandId }) {
                           <small>{range}</small>
                         </label>
                       ))}
-                    {(i === 1
+                    {(n === "Followers"
                       ? ["min", "max"]
-                      : i === 2
+                      : n === "Engagement"
                         ? ["rate"]
-                        : i === 5 ? ["views"] : []
+                        : n === "Avg. views" ? ["views"] : []
                     ).map((k) => (
                       <label className="field" key={k}>
                         {
@@ -743,9 +755,9 @@ export default function DiscoveryPage({ brandId }) {
                         />
                       </label>
                     ))}
-                    {i === 2 && <small>Uses saved Influencers List rates first, then Meta estimates.</small>}
-                    {i === 5 && <small>Uses saved Influencers List views first, then Meta video averages.</small>}
-                    {i === 4 && (
+                    {n === "Engagement" && <small>Uses saved Influencers List rates first, then Meta estimates.</small>}
+                    {n === "Avg. views" && <small>Uses saved Influencers List views first, then Meta video averages.</small>}
+                    {n === "Last post" && (
                       <>
                         {["", "7", "14", "30", "60", "90"].map(days => (
                           <label key={days}>
@@ -755,6 +767,18 @@ export default function DiscoveryPage({ brandId }) {
                           </label>
                         ))}
                         <small>Checks up to 30 missing or stale Instagram post dates per search.</small>
+                      </>
+                    )}
+                    {n === "Gender" && (
+                      <>
+                        {["", "Female", "Male"].map(g => (
+                          <label key={g}>
+                            <input type="radio" name="gender" checked={f.g === g}
+                              onChange={() => update({ g })} />
+                            {g || "Any"}
+                          </label>
+                        ))}
+                        <small>Uses the gender saved on each creator.</small>
                       </>
                     )}
                     <button
@@ -775,6 +799,7 @@ export default function DiscoveryPage({ brandId }) {
             f.rate ||
             f.days ||
             f.views ||
+            f.g ||
             f.v ||
             f.e ||
             f.p) && (
@@ -893,9 +918,19 @@ export default function DiscoveryPage({ brandId }) {
             {!busy &&
               !error &&
               (!rows.length ? (
-                <form>
-                  {incomplete ? "No recent posts confirmed yet." : "No creators found. Adjust the filters and search again."}
-                </form>
+                <NoResultsSimple
+                  query={applied.q}
+                  onEditSearch={() => {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    document.querySelector(".term input")?.focus();
+                  }}
+                  onClearFilters={() => {
+                    setFilters({ ...zero, q: f.q, p: f.p });
+                    setMenu(false);
+                  }}
+                  hasChanges={JSON.stringify(f) !== JSON.stringify(applied)}
+                  onUndo={() => setFilters(applied)}
+                />
               ) : (
                 <div style={{ overflow: "auto" }}>
                   <table>
@@ -910,7 +945,6 @@ export default function DiscoveryPage({ brandId }) {
                           "Engagement",
                           "Avg. views",
                           "Email",
-                          "Niche",
                           "Actions",
                         ].map((n) => (
                           <th key={n}>{n}</th>
@@ -1587,8 +1621,12 @@ const styles = `
   height: 23px;
 }
 .instroom-discovery td:has(> .logo),
-.instroom-discovery th:nth-child(3) {
+.instroom-discovery th:nth-child(3),
+.instroom-discovery th:last-child {
   text-align: center;
+}
+.instroom-discovery td:last-child footer {
+  justify-content: center;
 }
 .instroom-discovery section > .logo {
   position: absolute;

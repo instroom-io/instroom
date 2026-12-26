@@ -334,6 +334,7 @@ model Influencer {
   discovery_views      Float?
   engagement_posts     Int?
   viewed_videos        Int?
+  stats_checked_at     DateTime?
   follower_count      Int      @default(0)
   engagement_rate     Decimal  @default(0.000000000000000000000000000000)
   avg_likes           Int      @default(0)
@@ -376,6 +377,10 @@ model Influencer {
   @@index([niche])
   @@index([is_draft])
   @@index([last_post_at])
+  @@index([follower_count])
+  @@index([location(length: 64), follower_count])
+  // Built WITH PARSER ngram and stopwords off: see migration 20261218120000_influencer_fulltext.
+  @@fulltext([handle, niche, location])
 }
 
 model Campaign {
