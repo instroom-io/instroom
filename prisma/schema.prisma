@@ -368,6 +368,7 @@ model Influencer {
   brandInfluencers BrandInfluencer[]
   brandPartners    BrandPartner[] // new
   tiktokConnection TikTokConnection?
+  health           InfluencerHealth?
 
   @@unique([handle, platform])
   @@index([handle])
@@ -1370,6 +1371,30 @@ model TikTokConnection {
   updated_at         DateTime  @updatedAt
 
   influencer Influencer @relation(fields: [influencer_id], references: [id], onDelete: Cascade)
+}
+
+// Whether the creator's account can still be reached (lib/creator-health.mjs). A missing row means never checked.
+// No FK in the database: Influencer is MyISAM. Read only when DISCOVERY_HEALTH=1.
+model InfluencerHealth {
+  influencer_id         String    @id @db.VarChar(30)
+  // ACTIVE | PRIVATE | PENDING_VERIFICATION | UNAVAILABLE | UNKNOWN, or set by a person: DELETED | SUSPENDED
+  status                String    @default("UNKNOWN") @db.VarChar(30)
+  status_reason         String?   @db.VarChar(100)
+  // "<scope>:<id>" from Meta; two rows can share one after a username change.
+  platform_creator_id   String?   @db.VarChar(100)
+  failures              Int       @default(0)
+  checked_at            DateTime?
+  last_ok_at            DateTime?
+  next_check_at         DateTime?
+  unavailable_since     DateTime?
+  deletion_confirmed_at DateTime?
+  // When Meta last returned the creator's posts (posts_checked_at is also set when it had nothing).
+  posts_verified_at     DateTime?
+
+  influencer Influencer @relation(fields: [influencer_id], references: [id], onDelete: Cascade)
+
+  @@index([status, next_check_at])
+  @@index([platform_creator_id])
 }
 
 model ReportShareLink {
