@@ -46,37 +46,51 @@ const followerLabel = n => Number(n) >= 1000 ? Number(n) / 1000 + "k" : n;
 const fmt = (n) =>
   n == null ? "—" : n < 1000 ? String(n) : n < 1e6 ? +(n / 1000).toFixed(1) + "K" : +(n / 1e6).toFixed(1) + "M";
 
+// Checks the last posts of these creators: 2 batches of 5 at once; the server pauses all checks if Meta rate-limits.
+async function checkPosts(ids, brandId, f, progress, signal) {
+  const batches = [];
+  for (let i = 0; i < ids.length; i += 5) batches.push(ids.slice(i, i + 5));
+  const total = batches.length;
+  let done = 0, stop = false;
+  progress?.({ label: "Checking Instagram posts", checked: 0, total });
+  const worker = async () => {
+    while (batches.length && !stop && !signal.aborted) {
+      const batch = await fetch("/api/discovery/search", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...f, brandId, checkIds: batches.shift() }), signal,
+      }).catch(() => null);
+      const reply = batch?.ok ? await batch.json().catch(() => null) : null;
+      if (!reply || reply.paused) stop = true;
+      progress?.({ label: "Checking Instagram posts", checked: ++done, total });
+    }
+  };
+  await Promise.all([worker(), worker()]);
+}
 // Searches the imported creator directory.
-async function searchCreators(brandId, f, page = 1, progress) {
+async function searchCreators(brandId, f, page = 1, progress, signal) {
   const res = await fetch("/api/discovery/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...f, page, brandId }),
+    // checkFirst: when no match is confirmed yet, get only the ids to check back; the results come from the search after it.
+    body: JSON.stringify({ ...f, page, brandId, checkFirst: !!progress }), signal,
   });
   let r = await res.json().catch(() => ({}));
+  signal?.throwIfAborted();
   if (!res.ok) throw new Error(r.error || "Search failed.");
-  if (progress && !r.paused && r.needsCheck?.length) {
-    const batches = [];
-    for (let i = 0; i < r.needsCheck.length; i += 5) batches.push(r.needsCheck.slice(i, i + 5));
-    const total = batches.length;
-    let done = 0, stop = false;
-    progress({ label: "Checking Instagram posts", checked: 0, total });
-    // 2 batches of 5 at once; the server pauses all checks if Meta rate-limits.
-    const worker = async () => {
-      while (batches.length && !stop) {
-        const batch = await fetch("/api/discovery/search", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...f, brandId, checkIds: batches.shift() }),
-        }).catch(() => null);
-        if (!batch?.ok || (await batch.json()).paused) stop = true;
-        progress({ label: "Checking Instagram posts", checked: ++done, total });
-      }
-    };
-    await Promise.all([worker(), worker()]);
+  // Confirmed matches show now; the other creators are checked behind them and the list then updates.
+  const more = progress && !r.paused && r.needsCheck?.length && r.creators?.length ? r.needsCheck : null;
+  if (progress && !r.paused && r.needsCheck?.length && !more) {
+    await checkPosts(r.needsCheck, brandId, f, progress, signal);
     progress({ label: "Updating results" });
-    r = await searchCreators(brandId, f, page);
+    signal?.throwIfAborted();
+    r = await searchCreators(brandId, f, page, undefined, signal);
   }
+  if (!Array.isArray(r.creators)) throw new Error("Search failed.");
   return {
+    checkMore: more && (async signal => {
+      await checkPosts(more, brandId, f, undefined, signal);
+      return signal.aborted ? null : searchCreators(brandId, f, page, undefined, signal);
+    }),
     incomplete: r.incomplete ?? (r.needsCheck?.length ? (r.paused ? "paused" : "partial") : false),
     total: r.total,
     page: r.page,
@@ -107,7 +121,7 @@ async function refreshFollowers(creators, onUpdate, signal) {
   };
   await Promise.all([worker(), worker()]);
 }
-// Preload photos already saved in Discovery (capped at 5s) so the first paint has faces.
+// Preload photos already saved in Discovery (capped at 1.5s) so the first paint has faces.
 async function preparePhotos(creators, progress, controller) {
   const saved = creators.filter(c => c.avatarUrl);
   if (!saved.length) return;
@@ -123,7 +137,7 @@ async function preparePhotos(creators, progress, controller) {
       await image.decode().catch(() => {});
       if (!signal.aborted) { checked++; report(); }
     })),
-    new Promise(resolve => setTimeout(resolve, 5000)),
+    new Promise(resolve => setTimeout(resolve, 1500)),
     new Promise(resolve => signal.addEventListener("abort", resolve, { once: true })),
   ]);
 }
@@ -304,17 +318,23 @@ export default function DiscoveryPage({ brandId }) {
   React.useEffect(() => () => photoController.current?.abort(), []);
   const loadPage = async (filters, next) => {
     photoController.current?.abort();
+    followerController.current?.abort();
     const controller = new AbortController();
     photoController.current = controller;
-    const result = await searchCreators(brandId, filters, next, setProgress);
+    // Never load forever: a search that hangs ends in the usual error message.
+    const timer = setTimeout(() => controller.abort(new Error("The search took too long. Please try again.")), 120000);
+    const result = await searchCreators(brandId, filters, next, setProgress, controller.signal)
+      .finally(() => clearTimeout(timer));
     if (!controller.signal.aborted) {
       await preparePhotos(result.creators, setProgress, controller);
     }
+    // The page was closed: don't start the follow-up lookups.
+    controller.signal.throwIfAborted();
     return result;
   };
   const followerController = React.useRef(null);
   React.useEffect(() => () => followerController.current?.abort(), []);
-  const showResults = ({ creators, total, page, pageSize, incomplete, range = [], minRate, minViews }) => {
+  const showResults = ({ creators, total, page, pageSize, incomplete, checkMore, range = [], minRate, minViews }) => {
     followerController.current?.abort();
     const followers = new AbortController();
     followerController.current = followers;
@@ -334,7 +354,10 @@ export default function DiscoveryPage({ brandId }) {
     }, followers.signal);
     fetchMissingPhotos(creators, urls => setResults(old => old.map(c =>
       urls[c.id] ? { ...c, avatarUrl: urls[c.id] } : c)), followers.signal);
-    setIncomplete(incomplete);
+    checkMore?.(followers.signal).then(updated => { if (updated && !followers.signal.aborted) showResults(updated); })
+      .catch(() => { if (!followers.signal.aborted) setIncomplete(incomplete); });
+    // The note about unverified dates waits until those checks are over.
+    setIncomplete(checkMore ? false : incomplete);
     setSaved(old => [...new Set([...old, ...creators.filter(c => c.inList).map(c => c.id)])]);
     setSelected(old => old.filter(id => !creators.some(c => c.id === id && c.inList)));
     setResults(creators);
@@ -390,11 +413,11 @@ export default function DiscoveryPage({ brandId }) {
     try {
       const response = await fetch("/api/discovery/refresh", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: c.id, source }),
+        body: JSON.stringify({ id: c.id, source }), signal: AbortSignal.timeout(120000),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Refresh failed");
-      const updated = await searchCreators(brandId, applied, page);
+      const updated = await searchCreators(brandId, applied, page, undefined, AbortSignal.timeout(120000));
       showResults(updated);
       setProfile(current => current?.id === c.id
         ? updated.creators.find(row => row.id === c.id) || null : current);
@@ -417,6 +440,7 @@ export default function DiscoveryPage({ brandId }) {
       >
         <UserRound className="avatarFallback" aria-hidden="true" />
         {c.avatarUrl && <img
+          key={c.avatarUrl}
           src={c.avatarUrl}
           referrerPolicy="no-referrer"
           onError={(e) => (e.target.style.display = "none")}
