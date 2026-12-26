@@ -6,6 +6,8 @@ import { getShopifyActiveSubscription, getShopifyShopInfo, type ShopifyAppSubscr
 import { getPendingInstallationTokens } from "@/lib/shopify-installation"
 import { getBrandIdByShopDomain, getShopifyConnection } from "@/lib/shopify-connection"
 import { syncBrandActivityWithSubscription } from "@/lib/subscription-limits"
+import { cancelPolarRenewal } from "@/lib/polar"
+import { sendBillingAlertEmail } from "@/lib/email"
 
 // Paid plans are billed by Shopify; a store can pick one before linking.
 // Plan read via the Admin API (test charges included), else the Partner API.
@@ -159,8 +161,24 @@ async function setBasic(where: { user_id: string } | { shopify_shop_domain: stri
 /** Makes the account Shopify-billed for `shop`. `takeOver` moves the store from another account (→ Basic). */
 export async function markShopifyBilled(userId: string, shop: string, opts: { shopGid?: string | null; takeOver?: boolean } = {}) {
   const existing = await prisma.userSubscription.findUnique({ where: { user_id: userId }, include: { plan: { select: { name: true } } } })
-  // Already paying by card: linking a store must not switch billing.
-  if (existing?.billing_provider === "polar" && existing.plan.name !== "basic" && ["active", "trialing"].includes(existing.status)) return false
+  // Card plan: stop renewal; Shopify billing starts when the paid period ends.
+  if (existing?.billing_provider === "polar" && existing.plan.name !== "basic" && ["active", "trialing"].includes(existing.status)) {
+    if (!existing.ended_at && existing.payment_subscription_id) {
+      try {
+        await cancelPolarRenewal(existing.payment_subscription_id)
+        await prisma.userSubscription.update({ where: { user_id: userId }, data: { ended_at: existing.current_period_end } })
+      } catch (error) {
+        console.error("[shopify-billing] couldn't stop the card renewal", error)
+        await sendBillingAlertEmail("Card plan not cancelled after Shopify link", [
+          `User: ${userId}`,
+          `Store: ${shop}`,
+          `Polar subscription: ${existing.payment_subscription_id}`,
+          "Set it to cancel at period end in Polar.",
+        ]).catch(() => {})
+      }
+    }
+    return false
+  }
 
   const holder = await prisma.userSubscription.findFirst({
     where: { shopify_shop_domain: shop, user_id: { not: userId } },
@@ -257,15 +275,19 @@ export async function syncShopifyBillingForShop(shop: string, hint?: string | nu
   return { userId: sub.user_id, planName }
 }
 
-/** Owners with a linked store are billed by Shopify. */
-async function markShopifyBilledIfLinked(userId: string) {
+export async function linkedShopForOwner(userId: string): Promise<string | null> {
   const brands = await prisma.brand.findMany({ where: { owner_id: userId }, select: { id: true } })
-  if (brands.length === 0) return
+  if (brands.length === 0) return null
   const link = await prisma.integrationConnection.findFirst({
     where: { integration_key: "shopify", connected: true, brand_id: { in: brands.map((b) => b.id) } },
     select: { config: true },
   })
-  const shop = (link?.config as { shopDomain?: string } | null)?.shopDomain
+  return (link?.config as { shopDomain?: string } | null)?.shopDomain ?? null
+}
+
+/** Owners with a linked store are billed by Shopify. */
+async function markShopifyBilledIfLinked(userId: string) {
+  const shop = await linkedShopForOwner(userId)
   if (shop) await markShopifyBilled(userId, shop)
 }
 

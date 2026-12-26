@@ -60,7 +60,7 @@ export function SubscriptionExpiredModal({
 
           <div className="flex gap-2">
             <Button
-              onClick={() => router.push("/pricing")}
+              onClick={() => router.push("/choose-plan")}
               className="flex-1 bg-red-600 hover:bg-red-700 text-white font-medium gap-2"
             >
               Renew Now

@@ -43,7 +43,7 @@ function OnboardingPageInner() {
           const plan = searchParams.get('plan')
           const cycle = searchParams.get('cycle')
           router.replace(plan === 'solo' || plan === 'team'
-            ? `/pricing/payment?plan=${plan}${cycle ? `&cycle=${cycle}` : ''}`
+            ? `/choose-plan/payment?plan=${plan}${cycle ? `&cycle=${cycle}` : ''}`
             : '/dashboard')
           return
         }
@@ -58,7 +58,7 @@ function OnboardingPageInner() {
     return () => { cancelled = true }
   }, [status, session, router, searchParams])
 
-  // Basic has no payment step, so there's nothing for /pricing/payment to
+  // Basic has no payment step, so there's nothing for /choose-plan/payment to
   // collect — start its free trial directly and go to the dashboard.
   const startBasicTrialAndGoToDashboard = async () => {
     try {
@@ -76,10 +76,10 @@ function OnboardingPageInner() {
 
   // No paid plan: start free Basic.
   const isPaidPlan = preselectedPlan === 'solo' || preselectedPlan === 'team'
-  const checkoutUrl = `/pricing/payment?plan=${preselectedPlan}${preselectedCycle ? `&cycle=${preselectedCycle}` : ""}`
+  const checkoutUrl = `/choose-plan/payment?plan=${preselectedPlan}${preselectedCycle ? `&cycle=${preselectedCycle}` : ""}`
 
   const redirectAfterOnboarding = async () => {
-    // From the Shopify app: back to linking, never /pricing.
+    // From the Shopify app: back to linking, never /choose-plan.
     const shopifyLink = pendingShopifyLink()
     if (shopifyLink) {
       router.push(shopifyLink)

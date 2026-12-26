@@ -40,7 +40,7 @@ function PaymentPageInner() {
     return () => { cancelled = true; };
   }, [status, userId]);
 
-  // Pull the same live plan data /pricing shows — no separate copy to fall
+  // Pull the same live plan data /choose-plan shows — no separate copy to fall
   // out of sync with pricing, features, or the "free forever" wording.
   useEffect(() => {
     setPlanLoaded(false);
@@ -130,7 +130,7 @@ function PaymentPageInner() {
       <div className="min-h-screen bg-[#F7F9F8] flex flex-col items-center justify-center gap-4 text-[#1E1E1E]">
         <p>We couldn&apos;t find that plan.</p>
         <button
-          onClick={() => router.push("/pricing")}
+          onClick={() => router.push("/choose-plan")}
           className="rounded-lg py-2 px-5 text-sm font-semibold bg-[#1FAE5B] text-white"
         >
           Back to pricing
@@ -214,7 +214,7 @@ function PaymentPageInner() {
               </button>
             )}
             <button
-              onClick={() => router.push("/pricing")}
+              onClick={() => router.push("/choose-plan")}
               disabled={loading}
               className="w-full rounded-lg py-3 px-6 text-center text-base font-semibold transition-all duration-150 bg-white border-2 border-[#0F6B3E] text-[#0F6B3E] hover:bg-[#0F6B3E]/5 disabled:opacity-50 disabled:cursor-not-allowed mt-3"
             >

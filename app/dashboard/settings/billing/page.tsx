@@ -236,7 +236,7 @@ function BillingPageInner() {
             {sharedBrand ? null : billedByShopify ? (
               <ShopifyPlanAction manageUrl={shopifyManageUrl} label="View plans in Shopify" />
             ) : (
-              <Link href="/pricing?cycle=monthly">
+              <Link href="/choose-plan?cycle=monthly">
                 <Button className="gap-1 bg-[#15803d] text-white hover:bg-[#166534]">
                   View Plans <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
@@ -313,8 +313,9 @@ function BillingPageInner() {
               {subscription.cancel_at_period_end && (
                 <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                   <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                  Plan cancels on {new Date(subscription.current_period_end).toLocaleDateString()}. Access continues
-                  until then.
+                  {subscription.moving_to_shopify
+                    ? `Your Shopify store is linked, so your card plan won't renew. It stays active until ${new Date(subscription.current_period_end).toLocaleDateString()}; then choose a plan in Shopify.`
+                    : `Plan cancels on ${new Date(subscription.current_period_end).toLocaleDateString()}. Access continues until then.`}
                 </div>
               )}
 
@@ -349,7 +350,7 @@ function BillingPageInner() {
                     {portalLoading ? "Opening…" : "Manage billing"} <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
                 ) : sharedBrand ? null : (
-                  <Link href="/pricing?cycle=monthly">
+                  <Link href="/choose-plan?cycle=monthly">
                     <Button
                       variant="outline"
                       size="sm"

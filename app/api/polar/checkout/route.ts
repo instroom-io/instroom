@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
       cycle,
       ga,
       successUrl: `${origin}/dashboard/settings/billing?checkout=success&checkout_id={CHECKOUT_ID}`,
-      returnUrl: `${origin}/pricing/payment?plan=${plan}&cycle=${cycle}`,
+      returnUrl: `${origin}/choose-plan/payment?plan=${plan}&cycle=${cycle}`,
     })
     return NextResponse.json({ url })
   } catch (error) {

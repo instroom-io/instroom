@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-// Shared between /pricing and /pricing/payment so the two pages can never
+// Shared between /choose-plan and /choose-plan/payment so the two pages can never
 // drift out of sync the way they did before (payment page had its own
 // hardcoded plan copy/features that fell behind the real pricing page).
 

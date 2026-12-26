@@ -2005,7 +2005,7 @@ function InfluencersContent() {
             </div>
             <div className="flex justify-center gap-3">
               <button
-                onClick={() => (window.location.href = "/pricing")}
+                onClick={() => (window.location.href = "/choose-plan")}
                 className="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg font-medium"
               >
                 Renew Subscription
@@ -2237,7 +2237,7 @@ function InfluencersContent() {
 
             {/* CTA */}
             <a
-              href="/pricing"
+              href="/choose-plan"
               className="block w-full rounded-xl py-3 text-center text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-[0.98]"
               style={{
                 background: "linear-gradient(135deg,#22c55e 0%,#0F6B3E 100%)",

@@ -32,7 +32,7 @@ export function LimitExceededDialog({
     if (onUpgrade) {
       onUpgrade()
     } else {
-      router.push('/pricing')
+      router.push('/choose-plan')
     }
     onClose()
   }

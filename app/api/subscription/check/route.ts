@@ -3,7 +3,7 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
-import { getBillingSource, maybeSyncShopifyBilling } from "@/lib/shopify-billing"
+import { getBillingSource, linkedShopForOwner, maybeSyncShopifyBilling } from "@/lib/shopify-billing"
 import { POLAR_GRACE_MS } from "@/lib/polar"
 
 function planPrice(plan: { price_monthly: unknown; price_yearly: unknown }, cycle: string) {
@@ -62,6 +62,7 @@ export async function POST() {
           ...subscription,
           current_period_end: periodEnd,
           cancel_at_period_end: polar && !!subscription.ended_at,
+          moving_to_shopify: polar && !!subscription.ended_at && !!(await linkedShopForOwner(user_id)),
           plan: { ...subscription.plan, price: planPrice(subscription.plan, subscription.billing_cycle) },
         },
         billing,

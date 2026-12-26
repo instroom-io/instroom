@@ -1294,7 +1294,7 @@ export default function InfluencerList() {
 
             {/* CTA */}
             <a
-              href="/pricing"
+              href="/choose-plan"
               className="block w-full rounded-xl py-3 text-center text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-[0.98]"
               style={{
                 background: "linear-gradient(135deg,#22c55e 0%,#0F6B3E 100%)",

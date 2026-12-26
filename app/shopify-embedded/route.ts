@@ -85,6 +85,9 @@ export function GET() {
       ]),
       el("s-text", { color: "subdued" }, "Billed through Shopify. Upgrade, downgrade or cancel at any time."),
     ];
+    if (data.cardPlan) {
+      children.push(el("s-banner", { tone: "info" }, "Your " + data.cardPlan.displayName + " plan is paid by card until " + new Date(data.cardPlan.until).toLocaleDateString() + " and won't renew. After that, choose a plan here so you're billed through Shopify."));
+    }
     if (data.manageUrl) {
       children.push(el("s-button", { variant: data.connected || paid ? "secondary" : "primary", href: data.manageUrl, target: "_top" }, paid ? "Change plan" : "Choose a plan"));
     }

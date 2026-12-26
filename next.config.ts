@@ -53,6 +53,8 @@ const nextConfig: NextConfig = {
       // INS-032: TikTok downloader removed
       { source: "/tools/tiktok-downloader", destination: "/", statusCode: 301 },
       { source: "/early-access", destination: "/signup?plan=basic", statusCode: 301 },
+      { source: "/pricing/payment", destination: "/choose-plan/payment", statusCode: 301 },
+      { source: "/landing-nav/pricing", destination: "/pricing", statusCode: 301 },
     ]
   },
   // Lets Shopify admin frame /shopify-embedded; other pages stay unframeable.

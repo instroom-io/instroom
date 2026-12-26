@@ -81,7 +81,7 @@ export function MainFooter() {
           <div className="lg:ml-10">
             <h4 className="text-white text-xs font-bold uppercase tracking-widest mb-4">Products</h4>
             <ul className="space-y-4 text-sm">
-              <li><Link href="/landing-nav/features" className="hover:text-white transition">Instroom Platform</Link></li>
+              <li><Link href="/features" className="hover:text-white transition">Instroom Platform</Link></li>
               <li><Link href="/pricing" className="hover:text-white transition">Pricing</Link></li>
               <li><Link href="/chrome-extension" className="hover:text-white transition">Chrome Extension</Link></li>
             </ul>
@@ -96,7 +96,7 @@ export function MainFooter() {
             <h4 className="text-white text-xs font-bold uppercase tracking-widest mb-4">Resources</h4>
             <ul className="space-y-4 text-sm">
               <li><Link href="/blog" className="hover:text-white transition">Blog</Link></li>
-              <li><Link href="/#faq" className="hover:text-white transition">FAQs</Link></li>
+              <li><Link href="/faq" className="hover:text-white transition">FAQs</Link></li>
               {/* Opens the booking modal, same as every other "Book a demo"
                   affordance — there is no /demo route. */}
               <li>

@@ -51,7 +51,7 @@
   /* Brand tokens used by the SHARED header/footer (components/shared/*).
      These were previously only declared inside components/landing-page.module.css,
      so they existed on the landing page and nowhere else. On /about,
-     /landing-nav/features and /landing-nav/pricing the mobile hamburger's
+     /features and /pricing the mobile hamburger's
      `stroke="var(--charcoal)"` resolved to an invalid value and fell back to
      `stroke: none` — the button was still there and clickable, but the icon
      was invisible. Declared here so any page using the shared chrome has them.

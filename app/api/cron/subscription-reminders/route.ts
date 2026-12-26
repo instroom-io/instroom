@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       sub.plan.display_name,
       daysLeft,
       sub.current_period_end.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
-      `${APP_URL}/pricing?cycle=monthly`,
+      `${APP_URL}/choose-plan?cycle=monthly`,
     )
 
     if (sent) {

@@ -163,7 +163,7 @@ export default function AutoPostDetectionCard({
     } catch {
       /* private mode — the query param still covers the direct path */
     }
-    window.location.href = `/pricing?returnTo=${encodeURIComponent(returnTo)}`
+    window.location.href = `/choose-plan?returnTo=${encodeURIComponent(returnTo)}`
   }, [])
 
   const patch = useCallback(

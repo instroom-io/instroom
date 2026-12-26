@@ -30,7 +30,7 @@ export default function WelcomeEmail({ name = "there" }: WelcomeEmailProps) {
           Open Instroom
         </Button>
         <Text style={plansLink}>
-          <Link href={`${APP_URL}/pricing`} style={inlineLink}>
+          <Link href={`${APP_URL}/choose-plan`} style={inlineLink}>
             See plans
           </Link>
         </Text>

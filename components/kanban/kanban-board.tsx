@@ -177,7 +177,7 @@ export default function KanbanBoard({ brandId }: KanbanBoardProps) {
                 Cancel
               </button>
               <a
-                href="/pricing"
+                href="/choose-plan"
                 className="flex-1 px-4 py-2 bg-[#1FAE5B] text-white rounded-lg text-sm font-medium hover:bg-[#0F6B3E] transition text-center"
               >
                 Upgrade Plan

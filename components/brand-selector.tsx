@@ -84,7 +84,7 @@ export function BrandSelector() {
       if (billing?.manageUrl) window.location.href = billing.manageUrl
       else router.push("/dashboard/settings/billing")
     } else {
-      router.push("/pricing")
+      router.push("/choose-plan")
     }
   }
 

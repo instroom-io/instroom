@@ -1,55 +1,92 @@
-import type { Metadata } from "next";
-import { Logo } from "@/components/brand/logo"
+import type { Metadata } from "next"
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { getActivePlans } from "@/prisma/plans";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { prisma } from  "@/lib/prisma";
-import { PricingPlanButton } from "@/components/pricing-plan-button";
-import { PLAN_TAGLINES, getPlanFeatures, formatPrice, formatPriceSub, Check } from "@/lib/pricing-plans";
-
-// Reads plans from the DB — render at request time, not at build.
-export const dynamic = "force-dynamic";
+import { MainHeader } from "@/components/shared/main-header";
+import { MainFooter } from "@/components/shared/main-footer";
+import { PricingFinalCTA } from "@/components/pricing-page/final-cta";
+import { PricingFaq } from "@/components/pricing-page/pricing-faq";
 
 export const metadata: Metadata = {
-  title: "Choose Your Plan | Instroom",
-  alternates: { canonical: "/landing-nav/pricing" },
-  robots: { index: false, follow: true },
+  title: "Pricing: Free Basic, Solo and Team Plans | Instroom",
+  description:
+    "Start free on Basic, forever. Solo is $19/month and Team is $49/month, with unlimited seats, a 7-day money-back window and no long contract.",
+  alternates: { canonical: "/pricing" },
+}
+
+
+const PLAN_TAGLINES: Record<string, string> = {
+  basic: "Run one brand, free — for as long as you like.",
+  solo: "For one brand, running at full scale.",
+  team: "For scaling brands and multi-brand teams.",
 };
 
-const planHierarchy: { [key: string]: number } = {
-  basic: 0,
-  solo: 1,
-  team: 2,
-  agency: 3,
+const FEATURE_MATRIX: Record<string, { insights: boolean; inbox: boolean; importExport: boolean }> = {
+  basic: { insights: true, inbox: false, importExport: false },
+  solo: { insights: true, inbox: true, importExport: true },
+  team: { insights: true, inbox: true, importExport: true },
 };
+
+const SUPPORT_TEXT: Record<string, string> = { basic: "Email", solo: "Email", team: "Priority" };
+const ONBOARDING_TEXT: Record<string, string> = { basic: "—", solo: "Self-serve", team: "Guided" };
+
+function getPlanFeatures(plan: any): ReactNode[] {
+  if (plan.name === "basic") {
+    return [
+      <><b>Unlimited</b> seats</>,
+      <><b>{plan.included_brands}</b> workspace{plan.included_brands !== 1 ? "s" : ""}</>,
+      <><b>{plan.max_influencers}</b> influencers <span className="muted">(one-time)</span></>,
+      "Profiles fill in public stats — engagement, followers & location",
+      "Pipeline, approvals & payment tracking",
+    ];
+  }
+  if (plan.name === "solo") {
+    return [
+      "Everything in Basic, plus:",
+      <>Add up to <b>{Number(plan.max_influencers).toLocaleString("en-US")}</b> creators / month</>,
+      "Inbox — Gmail & Outlook",
+      "Import & export",
+    ];
+  }
+  if (plan.name === "team") {
+    return [
+      "Everything in Solo, plus:",
+      <>Add up to <b>{Number(plan.max_influencers).toLocaleString("en-US")}</b> creators / month</>,
+      <><b>{plan.included_brands}</b> workspaces</>, // INS-056 old: (add more anytime)
+      "Priority support",
+    ];
+  }
+  return [];
+}
+
+function formatPrice(plan: any, cycle: "monthly" | "yearly") {
+  const price = cycle === "yearly" ? plan.price_yearly : plan.price_monthly;
+  if (Number(price) === 0) return { amount: "Free", period: "" };
+  return { amount: `$${Number(price).toLocaleString()}`, period: "/mo" };
+}
+
+function formatPriceSub(plan: any, cycle: "monthly" | "yearly") {
+  if (Number(plan.price_monthly) === 0) return "Free forever · no credit card";
+  if (cycle === "monthly") return "Billed monthly";
+  return `$${(Number(plan.price_yearly) * 12).toLocaleString()} billed annually`;
+}
+
+function ctaFor(plan: any, cycle: "monthly" | "yearly") {
+  const href = `/signup?plan=${plan.name}&cycle=${cycle}`;
+  if (plan.name === "basic") return { href, label: "Get started free", cls: "plan-cta-quiet" };
+  return { href, label: "Get started", cls: "plan-cta-solid" };
+}
+
+function Check() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" strokeWidth="2.6" width="16" height="16">
+      <path d="M5 13l4 4L19 7" stroke="#1FAE5B" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 export default async function PricingPage({ searchParams }: { searchParams?: { cycle?: string } }) {
-  const session = await getServerSession(authOptions);
-  let currentPlanName: string | null = null;
-  let userSubscription: any = null;
-
-  if (session?.user?.id) {
-    try {
-      userSubscription = await prisma.userSubscription.findFirst({
-        where: {
-          user_id: session.user.id,
-        },
-        include: {
-          plan: true,
-        },
-      });
-
-      if (userSubscription) {
-        currentPlanName = userSubscription.plan.name;
-      }
-    } catch (error) {
-      // Silently ignore database errors and show pricing page
-    }
-  }
-
   const allPlans = await getActivePlans();
-  // Sort by sort_order from DB, exclude agency
   const plans = allPlans
     .filter((plan: any) => plan.name !== "agency")
     .sort((a: any, b: any) => a.sort_order - b.sort_order);
@@ -58,13 +95,15 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
   const cycle = params?.cycle === "monthly" ? "monthly" : "yearly";
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[#F7F9F8] text-[#1E1E1E]">
-      <div className="pointer-events-none fixed top-0 left-0 w-96 h-96 rounded-full bg-[#1FAE5B]/8 blur-3xl -translate-x-1/2 -translate-y-1/2" />
-      <div className="pointer-events-none fixed bottom-0 right-0 w-80 h-80 rounded-full bg-[#0F6B3E]/6 blur-3xl translate-x-1/3 translate-y-1/3" />
-      <div className="pointer-events-none fixed top-1/3 right-1/4 w-64 h-64 rounded-full bg-[#2C8EC4]/5 blur-3xl" />
-
+    <div className="features-page">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
+
+        .features-page {
+          background: white;
+          color: #1E1E1E;
+          font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
 
         .container {
           max-width: 1140px;
@@ -72,9 +111,126 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           padding: 0 24px;
         }
 
+        /* ── Page Hero ── */
+        .page-hero {
+          padding: 56px 0 48px;
+          text-align: center;
+          background: #F4F7F5;
+          background-image: radial-gradient(circle, rgba(31,174,91,0.12) 1px, transparent 1px);
+          background-size: 28px 28px;
+        }
+
+        .eyebrow {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          background: rgba(31,174,91,0.1);
+          border: 1px solid rgba(31,174,91,0.28);
+          border-radius: 100px;
+          padding: 6px 14px 6px 10px;
+          font-size: 0.75rem;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.12em;
+          color: #0F6B3E;
+          margin-bottom: 16px;
+        }
+
+        .eyebrow-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #1FAE5B;
+          animation: eyebrowPulse 1.6s ease-in-out infinite;
+          flex-shrink: 0;
+        }
+
+        @keyframes eyebrowPulse {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.35; transform: scale(0.7); }
+        }
+
+        .page-hero h1 {
+          max-width: 800px;
+          margin: 0 auto 20px;
+          font-family: 'Manrope', sans-serif;
+          font-size: clamp(2.25rem, 5vw, 3.5rem);
+          font-weight: 800;
+          line-height: 1.12;
+          letter-spacing: -0.02em;
+          color: #0F6B3E;
+        }
+
+        .page-hero h1 .accent {
+          color: #1FAE5B;
+        }
+
+        .page-hero .lead {
+          max-width: 620px;
+          margin: 0 auto 40px;
+          font-size: 1.125rem;
+          color: #52525b;
+          line-height: 1.65;
+        }
+
+        /* ── Billing toggle ── */
+        .billing-toggle {
+          display: flex;
+          justify-content: center;
+          gap: 4px;
+          background: white;
+          border: 1px solid rgba(15,107,62,0.2);
+          border-radius: 9999px;
+          padding: 4px;
+          width: fit-content;
+          margin: 0 auto;
+        }
+
+        .billing-toggle a {
+          padding: 8px 24px;
+          border-radius: 9999px;
+          font-size: 0.9375rem;
+          font-weight: 600;
+          text-decoration: none;
+          transition: all 0.15s;
+          color: #1E1E1E;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .billing-toggle a:hover {
+          color: #1FAE5B;
+        }
+
+        .billing-toggle a.active {
+          background: #1FAE5B;
+          color: white;
+          box-shadow: 0 2px 8px rgba(31,174,91,0.3);
+        }
+
+        .billing-toggle a.active:hover {
+          color: white;
+        }
+
+        .save-badge {
+          font-size: 0.6875rem;
+          background: rgba(244,183,64,0.2);
+          color: #C87500;
+          padding: 2px 8px;
+          border-radius: 9999px;
+          font-weight: 700;
+        }
+
+        .billing-toggle a.active .save-badge {
+          background: rgba(255,255,255,0.9);
+          color: #178C49;
+        }
+
         /* ── Plans section ── */
         .plans-section {
-          padding: 16px 0 64px;
+          padding: 80px 0 56px;
+          background: white;
         }
 
         .plans-grid {
@@ -176,14 +332,10 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           min-height: 18px;
         }
 
-        .plan-cta-wrap {
-          margin: 20px 0 22px;
-        }
-
         .plan-features {
           list-style: none;
           padding: 0;
-          margin: 0;
+          margin: 0 0 24px;
           flex: 1;
           display: flex;
           flex-direction: column;
@@ -210,16 +362,78 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           margin-top: 1px;
         }
 
+        .plan-features li .check svg {
+          width: 11px;
+          height: 11px;
+        }
+
         .plan-features li .muted {
           color: #7C7C7C;
         }
 
+        /* ── Plan CTA button ── */
+        .plan-cta {
+          display: block;
+          width: 100%;
+          padding: 12px 24px;
+          border-radius: 10px;
+          font-size: 0.9375rem;
+          font-weight: 600;
+          text-align: center;
+          text-decoration: none;
+          transition: all 0.15s;
+          border: 1.5px solid transparent;
+          cursor: pointer;
+          margin: 20px 0 22px;
+        }
+
+        .plan-cta-quiet {
+          background: white;
+          color: #1E1E1E;
+          border-color: #D2D6D3;
+        }
+
+        .plan-cta-quiet:hover {
+          border-color: #7C7C7C;
+        }
+
+        .plan-cta-solid {
+          background: linear-gradient(to right, #1FAE5B, #0F6B3E);
+          color: white;
+          border-color: transparent;
+          box-shadow: 0 4px 14px rgba(31,174,91,0.35);
+        }
+
+        .plan-cta-solid:hover {
+          box-shadow: 0 6px 20px rgba(31,174,91,0.45);
+        }
+
+        .plan-cta-blue {
+          background: transparent;
+          color: #2C8EC4;
+          border-color: #2C8EC4;
+        }
+
+        .plan-cta-blue:hover {
+          background: rgba(44,142,196,0.08);
+        }
+
+        @media (max-width: 1040px) {
+          .plans-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+
+        @media (max-width: 560px) {
+          .plans-grid { grid-template-columns: 1fr; }
+        }
+
+        /* ── Reassurance row ── */
         .reassure {
           display: flex;
           flex-wrap: wrap;
           justify-content: center;
           gap: 14px 32px;
           margin-top: 40px;
+          padding: 8px 0 8px;
         }
 
         .reassure div {
@@ -231,60 +445,246 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           font-weight: 500;
         }
 
-        @media (max-width: 1040px) {
-          .plans-grid { grid-template-columns: repeat(2, 1fr); }
+        /* ── Compare table ── */
+        .compare-section {
+          padding: 64px 0 24px;
+          background: #F4F7F5;
         }
 
-        @media (max-width: 560px) {
-          .plans-grid { grid-template-columns: 1fr; }
+        .section-head {
+          text-align: center;
+          margin-bottom: 36px;
         }
 
-        @media (max-width: 640px) {
-          .plan-inner { padding: 24px; }
-          .container { padding: 0 16px; }
+        .section-head h2 {
+          font-family: 'Manrope', sans-serif;
+          font-size: clamp(1.75rem, 4vw, 2.5rem);
+          font-weight: 800;
+          letter-spacing: -0.02em;
+          line-height: 1.1;
+          color: #0F6B3E;
+          margin: 0;
         }
+
+        .info {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 15px;
+          height: 15px;
+          border-radius: 9999px;
+          border: 1px solid #D2D6D3;
+          color: #7C7C7C;
+          font-size: 10px;
+          font-weight: 700;
+          font-style: normal;
+          margin-left: 6px;
+          cursor: help;
+          position: relative;
+          vertical-align: middle;
+        }
+
+        .info .tip {
+          position: absolute;
+          bottom: 100%;
+          left: 50%;
+          transform: translate(-50%, 2px);
+          background: #1E1E1E;
+          color: #fff;
+          font-weight: 400;
+          font-size: 12.5px;
+          line-height: 1.4;
+          padding: 9px 12px;
+          border-radius: 9px;
+          width: 240px;
+          text-align: left;
+          opacity: 0;
+          visibility: hidden;
+          transition: 0.16s ease;
+          z-index: 20;
+          box-shadow: 0 8px 24px rgba(0,0,0,0.22);
+        }
+
+        .info:hover .tip,
+        .info:focus .tip {
+          opacity: 1;
+          visibility: visible;
+          transform: translate(-50%, -4px);
+        }
+
+        .section-head p {
+          color: #52525b;
+          max-width: 540px;
+          margin: 12px auto 0;
+        }
+
+        .compare-scroll {
+          overflow-x: auto;
+          border: 1px solid #E4E7E5;
+          border-radius: 20px;
+          background: white;
+          box-shadow: 0 4px 24px rgba(0,0,0,0.06);
+        }
+
+        .compare-table {
+          border-collapse: collapse;
+          width: 100%;
+          min-width: 720px;
+        }
+
+        .compare-table th,
+        .compare-table td {
+          text-align: left;
+          padding: 16px 20px;
+          font-size: 0.90625rem;
+          border-bottom: 1px solid #E4E7E5;
+        }
+
+        .compare-table thead th {
+          font-family: 'Manrope', sans-serif;
+          font-size: 0.9375rem;
+          font-weight: 700;
+          color: #0F6B3E;
+        }
+
+        .compare-table thead th.plan {
+          text-align: center;
+        }
+
+        .compare-table thead th.plan.pop {
+          color: #1FAE5B;
+        }
+
+        .compare-table tbody td:not(:first-child) {
+          text-align: center;
+        }
+
+        .compare-table tbody tr td:first-child {
+          font-weight: 500;
+          color: #4B4B4B;
+        }
+
+        .compare-table tbody tr:last-child td {
+          border-bottom: 0;
+        }
+
+        .compare-table .yes {
+          display: inline-flex;
+        }
+
+        .compare-table .no {
+          color: #D2D6D3;
+          font-size: 18px;
+          line-height: 1;
+        }
+
+        .compare-table .col-pop {
+          background: rgba(31,174,91,0.05);
+        }
+
+        .compare-table .big {
+          font-family: 'Manrope', sans-serif;
+          font-weight: 700;
+          color: #1E1E1E;
+        }
+
+        .compare-cta {
+          display: inline-block;
+          padding: 8px 16px;
+          font-size: 0.875rem;
+          border-radius: 10px;
+          font-weight: 600;
+          text-decoration: none;
+          border: 1.5px solid transparent;
+          cursor: pointer;
+        }
+
+        /* ── Add-ons ── */
+        .addons-section {
+          padding: 40px 0 24px;
+        }
+
+        .addon-grid {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 20px;
+          max-width: 760px;
+          margin: 0 auto;
+        }
+
+        @media (max-width: 820px) {
+          .addon-grid { grid-template-columns: 1fr; }
+        }
+
+        .addon {
+          border: 1px dashed #D2D6D3;
+          border-radius: 20px;
+          padding: 26px 24px;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .addon h3 {
+          font-family: 'Manrope', sans-serif;
+          font-size: 1.1875rem;
+          font-weight: 800;
+          color: #0F6B3E;
+          margin: 0 0 8px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        .addon p {
+          color: #4B4B4B;
+          font-size: 0.90625rem;
+          margin: 0 0 20px;
+          flex: 1;
+        }
+
+        .addon-price {
+          font-size: 0.875rem;
+          color: #7C7C7C;
+        }
+
+        .soon-tag {
+          font-size: 0.6875rem;
+          font-weight: 700;
+          letter-spacing: 0.05em;
+          text-transform: uppercase;
+          background: #EEF0EF;
+          color: #7C7C7C;
+          padding: 3px 9px;
+          border-radius: 9999px;
+        }
+
       `}</style>
 
-      <div className="fixed top-4 left-4 z-50 sm:top-6 sm:left-12">
-        <Logo size="page" alt="Instroom" priority className="drop-shadow-sm" />
-      </div>
+      {/* NAV */}
+      <MainHeader />
 
-      <section className="mx-auto max-w-4xl px-4 pt-24 pb-6 text-center sm:px-6 sm:pt-20 lg:px-0">
-        <h1 className="text-2xl font-extrabold sm:text-3xl md:text-4xl bg-gradient-to-r from-[#1FAE5B] to-[#0F6B3E] bg-clip-text text-transparent">
-          Simple, Transparent Pricing
-        </h1>
-        <p className="mt-6 text-[#666666] text-base sm:text-lg md:text-xl max-w-2xl mx-auto">
-          Choose the perfect plan for your influencer marketing needs. No hidden fees. Cancel anytime.
-        </p>
-
-        <div className="flex flex-wrap justify-center mt-10 gap-1 bg-white border border-[#0F6B3E]/20 rounded-full p-1 w-fit mx-auto">
-          <a
-            href="?cycle=monthly"
-            className={`px-4 py-2 rounded-full text-sm sm:px-6 sm:text-base font-semibold transition-all duration-150 ${
-              cycle === "monthly"
-                ? "bg-[#1FAE5B] text-white shadow-md"
-                : "text-[#1E1E1E] hover:text-[#1FAE5B]"
-            }`}
-          >
-            Monthly Billing
-          </a>
-          <a
-            href="?cycle=yearly"
-            className={`px-4 py-2 rounded-full text-sm sm:px-6 sm:text-base font-semibold transition-all duration-150 flex items-center gap-2 ${
-              cycle === "yearly"
-                ? "bg-[#1FAE5B] text-white shadow-md"
-                : "text-[#1E1E1E] hover:text-[#1FAE5B]"
-            }`}
-          >
-            Yearly Billing
-            <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-              cycle === "yearly" ? "bg-white text-[#0F6B3E]" : "bg-[#F4B740]/20 text-[#C87500]"
-            }`}>
-              Save 20%
-            </span>
-          </a>
+      {/* PAGE HERO */}
+      <section className="page-hero">
+        <div className="container">
+          <div className="eyebrow">
+            <span className="eyebrow-dot" />
+            Pricing
+          </div>
+          <h1>Simple, <span className="accent">transparent</span> pricing.</h1>
+          <p className="lead">
+            Start free and stay free for as long as you like. Unlimited seats on every plan — no hidden fees, cancel anytime.
+          </p>
+          <div className="billing-toggle">
+            <a href="?cycle=monthly" className={cycle === "monthly" ? "active" : ""}>
+              Monthly Billing
+            </a>
+            <a href="?cycle=yearly" className={cycle === "yearly" ? "active" : ""}>
+              Yearly Billing
+              <span className="save-badge">Save 20%</span>
+            </a>
+          </div>
         </div>
-
       </section>
 
       {/* PLANS */}
@@ -294,6 +694,7 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
             {plans.map((plan: any) => {
               const isPopular = plan.name === "team";
               const price = formatPrice(plan, cycle);
+              const cta = ctaFor(plan, cycle);
               return (
                 <div key={plan.id} className={`plan-card${isPopular ? " popular" : ""}`}>
                   {isPopular && <div className="popular-badge">Most Popular</div>}
@@ -305,24 +706,11 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
                       {price.period && <span className="plan-price-period">{price.period}</span>}
                     </div>
                     <div className="plan-price-sub">{formatPriceSub(plan, cycle)}</div>
-
-                    <div className="plan-cta-wrap">
-                      <PricingPlanButton
-                        planName={plan.name}
-                        cycle={cycle}
-                        isCurrentPlan={currentPlanName === plan.name}
-                        isPopular={isPopular}
-                        currentPlanName={currentPlanName}
-                        isPlanHigher={
-                          currentPlanName
-                            ? (planHierarchy[plan.name] || 0) > (planHierarchy[currentPlanName] || 0)
-                            : false
-                        }
-                      />
-                    </div>
-
+                    <Link href={cta.href} className={`plan-cta ${cta.cls}`}>
+                      {cta.label}
+                    </Link>
                     <ul className="plan-features">
-                      {getPlanFeatures(plan).map((feature: ReactNode, i: number) => (
+                      {getPlanFeatures(plan).map((feature, i) => (
                         <li key={i}>
                           <span className="check"><Check /></span>
                           <span>{feature}</span>
@@ -343,6 +731,196 @@ export default async function PricingPage({ searchParams }: { searchParams?: { c
           </div>
         </div>
       </section>
+
+      {/* COMPARE */}
+      <section className="compare-section">
+        <div className="container">
+          <div className="section-head">
+            <h2>Compare plans</h2>
+            <p>Every plan runs on the same core toolkit. Here&apos;s what changes as you scale.</p>
+          </div>
+          <div className="compare-scroll">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th>&nbsp;</th>
+                  {plans.map((plan: any) => (
+                    <th key={plan.id} className={`plan${plan.name === "team" ? " pop" : ""}`}>
+                      {plan.display_name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Price</td>
+                  {plans.map((plan: any) => {
+                    const isTeam = plan.name === "team";
+                    const price = formatPrice(plan, cycle);
+                    return (
+                      <td key={plan.id} className={`big${isTeam ? " col-pop" : ""}`}>
+                        {price.amount}{price.period}
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr>
+                  <td>
+                    Workspaces
+                    <span className="info" tabIndex={0}>
+                      i
+                      <span className="tip">
+                        A workspace is a dedicated space for one brand or client — its own influencers, pipeline,
+                        and reports. One workspace = one brand.
+                      </span>
+                    </span>
+                  </td>
+                  {plans.map((plan: any) => {
+                    const isTeam = plan.name === "team";
+                    const value =
+                      plan.name === "team" ? `${plan.included_brands} (add more)` :
+                      `${plan.included_brands}`;
+                    return <td key={plan.id} className={isTeam ? "col-pop" : ""}>{value}</td>;
+                  })}
+                </tr>
+                <tr>
+                  <td>
+                    Influencers
+                    <span className="info" tabIndex={0}>
+                      i
+                      <span className="tip">
+                        How many creators your team can add. Basic is a one-time allotment. Solo and Team
+                        refresh monthly. Each profile fills in public stats like engagement, followers and
+                        location.
+                      </span>
+                    </span>
+                  </td>
+                  {plans.map((plan: any) => {
+                    const isTeam = plan.name === "team";
+                    const count = Number(plan.max_influencers).toLocaleString();
+                    const value = plan.name === "basic" ? `${count} one-time` : `${count}/mo`;
+                    return <td key={plan.id} className={isTeam ? "col-pop" : ""}>{value}</td>;
+                  })}
+                </tr>
+                <tr>
+                  <td>Creator insights</td>
+                  {plans.map((plan: any) => {
+                    const isTeam = plan.name === "team";
+                    const has = FEATURE_MATRIX[plan.name]?.insights;
+                    return (
+                      <td key={plan.id} className={isTeam ? "col-pop" : ""}>
+                        {has ? <span className="yes"><Check /></span> : <span className="no">–</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr>
+                  <td>
+                    Inbox — Gmail &amp; Outlook
+                    <span className="info" tabIndex={0}>
+                      i
+                      <span className="tip">
+                        Connect Gmail or Outlook to message and track influencers in one place. Chats outside
+                        email (like IG DMs) are still tracked in the pipeline.
+                      </span>
+                    </span>
+                  </td>
+                  {plans.map((plan: any) => {
+                    const isTeam = plan.name === "team";
+                    const has = FEATURE_MATRIX[plan.name]?.inbox;
+                    return (
+                      <td key={plan.id} className={isTeam ? "col-pop" : ""}>
+                        {has ? <span className="yes"><Check /></span> : <span className="no">–</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr>
+                  <td>Import &amp; export</td>
+                  {plans.map((plan: any) => {
+                    const isTeam = plan.name === "team";
+                    const has = FEATURE_MATRIX[plan.name]?.importExport;
+                    return (
+                      <td key={plan.id} className={isTeam ? "col-pop" : ""}>
+                        {has ? <span className="yes"><Check /></span> : <span className="no">–</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr>
+                  <td>Support</td>
+                  {plans.map((plan: any) => (
+                    <td key={plan.id} className={plan.name === "team" ? "col-pop" : ""}>
+                      {SUPPORT_TEXT[plan.name]}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td>Onboarding</td>
+                  {plans.map((plan: any) => (
+                    <td key={plan.id} className={plan.name === "team" ? "col-pop" : ""}>
+                      {ONBOARDING_TEXT[plan.name]}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td></td>
+                  {plans.map((plan: any) => {
+                    const isTeam = plan.name === "team";
+                    const cta = ctaFor(plan, cycle);
+                    return (
+                      <td key={plan.id} className={isTeam ? "col-pop" : ""}>
+                        <Link href={cta.href} className={`compare-cta ${isTeam ? "plan-cta-solid" : "plan-cta-quiet"}`}>
+                          {plan.name === "basic" ? "Start free" : `Choose ${plan.display_name}`}
+                        </Link>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* ADD-ONS */}
+      <section className="addons-section">
+        <div className="container">
+          <div className="section-head">
+            <h2>On the roadmap</h2>
+            <p>A preview of what we&apos;re building next. It isn&apos;t available to purchase yet.</p>
+          </div>
+          <div className="addon-grid">
+            <div className="addon">
+              <h3>Post Tracker <span className="soon-tag">Coming soon</span></h3>
+              <p>
+                Keep a record of the posts creators make for your campaigns, and save them to your Google Drive
+                only when you have usage rights. Planned as an optional add-on — never required to run Instroom.
+              </p>
+              <div className="addon-price">Optional add-on · pricing to be announced</div>
+            </div>
+            {/* INS-072: hidden until Discovery ships.
+            <div className="addon">
+              <h3>Discovery <span className="soon-tag">Coming soon</span></h3>
+              <p>
+                Find and vet new creators to work with — search by platform, niche, audience, and engagement —
+                without ever leaving Instroom.
+              </p>
+              <div className="addon-price">Built into the platform · included when it launches</div>
+            </div>
+            */}
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <PricingFaq />
+
+      {/* FINAL CTA */}
+      <PricingFinalCTA />
+
+      {/* FOOTER */}
+      <MainFooter />
     </div>
   );
 }

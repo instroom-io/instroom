@@ -13,7 +13,7 @@ interface SubscriptionExpiringWarningProps {
 export function SubscriptionExpiringWarning({
   isVisible,
   daysUntilExpiry,
-  renewUrl = "/pricing",
+  renewUrl = "/choose-plan",
 }: SubscriptionExpiringWarningProps) {
   const router = useRouter()
   const [dismissed, setDismissed] = useState(false)

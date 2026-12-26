@@ -272,7 +272,7 @@ export default function ChromeExtensionPage() {
             <h2 style={{ fontSize: 32, fontWeight: 800, margin: 0, color: "#0F6B3E" }}>Your shortlist is step one. Instroom is the system.</h2>
             <p className="ce-muted" style={{ fontSize: 17, lineHeight: 1.6, margin: "14px 0 0" }}>When research turns into outreach, shipping and sales, Instroom picks up where the extension stops: pipeline, inbox, Shopify sales and client-ready reports in one workspace.</p>
           </div>
-          <Link href="/landing-nav/features" style={{ color: "#1FAE5B", fontWeight: 600, textDecoration: "none", fontSize: 16 }}>See what&apos;s inside Instroom →</Link>
+          <Link href="/features" style={{ color: "#1FAE5B", fontWeight: 600, textDecoration: "none", fontSize: 16 }}>See what&apos;s inside Instroom →</Link>
         </div>
       </section>
 

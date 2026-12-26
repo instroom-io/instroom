@@ -5,6 +5,7 @@ import { getBrandIdByShopDomain, getShopifyConnection } from "@/lib/shopify-conn
 import { ensureShopifyInstallation, idTokenFrom, retryWithFreshIdToken } from "@/lib/shopify-embedded"
 import { openOrder } from "@/lib/shopify-orders"
 import { markShopifyBilled, shopifyPlanForShop, shopifyPlanSelectionUrl, syncShopifyBillingForShop } from "@/lib/shopify-billing"
+import { POLAR_GRACE_MS } from "@/lib/polar"
 
 type OrderState = "awaiting" | "in_transit" | "delivered" | "cancelled"
 
@@ -60,8 +61,19 @@ async function storePlan(shop: string, ownerId: string | null, planHandle: strin
     where: { shopify_shop_domain: shop, billing_provider: "shopify" },
     select: { billing_cycle: true, plan: { select: { name: true, display_name: true } } },
   })
+  // Card plan running until its period end.
+  const card = !sub && ownerId
+    ? await prisma.userSubscription.findFirst({
+        where: { user_id: ownerId, billing_provider: "polar", status: { in: ["active", "trialing"] } },
+        select: { current_period_end: true, plan: { select: { name: true, display_name: true } } },
+      })
+    : null
+  const cardPlan = card && card.plan.name !== "basic" && card.current_period_end
+    ? { displayName: card.plan.display_name, until: new Date(card.current_period_end.getTime() - POLAR_GRACE_MS).toISOString() }
+    : null
   return {
     plan: sub ? { name: sub.plan.name, displayName: sub.plan.display_name, cycle: sub.billing_cycle } : null,
+    cardPlan,
     manageUrl: shopifyPlanSelectionUrl(shop),
   }
 }

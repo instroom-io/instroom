@@ -245,7 +245,7 @@ function BrandingContent() {
                 <span className="font-semibold text-foreground">Solo and Team plans</span>.
                 Upgrade your subscription to customize your brand.
               </p>
-              <Link href="/pricing?cycle=monthly">
+              <Link href="/choose-plan?cycle=monthly">
                 <Button className="bg-[#15803d] hover:bg-[#166534] text-white">
                   View Plans <ArrowRight className="h-4 w-4" />
                 </Button>

@@ -8,6 +8,7 @@ import { useState, useEffect } from "react"
 import { MainHeader } from "@/components/shared/main-header"
 import { MainFooter } from "@/components/shared/main-footer"
 import { BookDemoModal } from "@/components/shared/book-demo-modal"
+import { FaqSection } from "@/components/shared/faq-section"
 import {
   PipelineMockup,
   EmailMockup,
@@ -149,7 +150,6 @@ function SketchArrow({ flip }: { flip?: boolean }) {
 }
 
 export function LandingPage() {
-  const [expandedFaq, setExpandedFaq] = useState<number | null>(null)
   const [showBookDemo, setShowBookDemo] = useState(false)
 
   useEffect(() => {
@@ -172,16 +172,6 @@ export function LandingPage() {
       })
     })
   }, [])
-
-  const faqs = [
-    { q: "Do I need the full platform, or can I start with just the Chrome Extension?", a: "Either works. The Chrome Extension is a free standalone tool — you can use it without ever signing up for the full platform. If you want everything in one workspace later, you can connect it to Instroom and your data carries over." },
-    { q: "What happens after I sign up?", a: "Your workspace is ready right away. Basic is free forever — no credit card, no time limit. Upgrade to Solo or Team whenever you need more workspaces and campaigns." },
-    { q: "Can I import my existing creator data from spreadsheets?", a: "Yes. You can import creators via CSV during setup or any time after. We keep the import flexible because we know every agency's spreadsheet is laid out differently." },
-    { q: "Is Instroom a bulk email tool or a contact list?", a: "No. You email creators one at a time from your own Gmail or Outlook, and each workspace only holds the creators your team adds. We don't sell, share or pool creator data across customers." },
-    { q: "Is my data secure, especially if I'm managing client campaigns?", a: "Yes. Each workspace is isolated, and access is controlled by role-based permissions (Admin, Manager, Viewer, Researcher). Shared workspaces work like Google Drive, you control who can see and edit what. See our Privacy Policy for full details." },
-    { q: "What if I outgrow my plan?", a: "Upgrade any time. Solo accounts can move to Team when they need more than one workspace; Team includes 3. Everything you've built carries over, no migration required." },
-    { q: "You said the product is still being built. What does that mean for me?", a: "The core platform (campaigns, creator CRM, embedded inbox, creator emails, tracking) is live and working, along with Shopify and GoAffPro integrations for reporting. Post Tracker is still in development. If you sign up now, you get the core, and new tools roll out as they're ready. Early users have a direct line to us for feedback and feature requests." },
-  ]
 
   const problems = [
     { title: "Every campaign starts from zero.", desc: "Before you've contacted a single creator, you're already building a tracker. Setting up columns. Writing formulas. The wheel has already been invented. You shouldn't have to build it every time." },
@@ -576,7 +566,7 @@ export function LandingPage() {
                     <li>Drag and drop to update stages</li>
                     <li>Update or assign several creators at once</li>
                   </ul>
-                  <a href="landing-nav/features#pipeline" className={styles.insideFeatLink}>See full details &rarr;</a>
+                  <a href="/features#pipeline" className={styles.insideFeatLink}>See full details &rarr;</a>
                 </div>
               </div>
             </div>
@@ -595,7 +585,7 @@ export function LandingPage() {
                     <li>Reusable email templates you edit before sending</li>
                     <li>Full thread history on every creator profile</li>
                   </ul>
-                  <a href="landing-nav/features#email" className={styles.insideFeatLink}>See full details &rarr;</a>
+                  <a href="/features#email" className={styles.insideFeatLink}>See full details &rarr;</a>
                 </div>
               </div>
             </div>
@@ -614,7 +604,7 @@ export function LandingPage() {
                     <li>Tags, custom fields, and team notes</li>
                     <li>Shared across your team with roles</li>
                   </ul>
-                  <a href="landing-nav/features#crm" className={styles.insideFeatLink}>See full details &rarr;</a>
+                  <a href="/features#crm" className={styles.insideFeatLink}>See full details &rarr;</a>
                 </div>
               </div>
             </div>
@@ -633,7 +623,7 @@ export function LandingPage() {
                     <li>Live-updating shareable links</li>
                     <li>Clean PDF exports for clients</li>
                   </ul>
-                  <a href="landing-nav/features#reporting" className={styles.insideFeatLink}>See full details &rarr;</a>
+                  <a href="/features#reporting" className={styles.insideFeatLink}>See full details &rarr;</a>
                 </div>
               </div>
             </div>
@@ -652,7 +642,7 @@ export function LandingPage() {
                     <li>Full performance history across campaigns</li>
                     <li>Community status: Invited, Joined, Pending</li>
                   </ul>
-                  <a href="landing-nav/features#brand-partners" className={styles.insideFeatLink}>See full details &rarr;</a>
+                  <a href="/features#brand-partners" className={styles.insideFeatLink}>See full details &rarr;</a>
                 </div>
               </div>
             </div>
@@ -813,33 +803,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* FAQ */}
-      <section className={`${styles.faq} ${styles.secOdd}`} id="faq">
-        <div className={styles.containerMd}>
-          <div className={styles.sectionHeader}>
-            <h2>Questions you're probably asking.</h2>
-          </div>
-          <div className={styles.faqList}>
-            {faqs.map((faq, index) => (
-              <div
-                key={index}
-                className={`${styles.faqItem} ${expandedFaq === index ? styles.open : ''}`}
-              >
-                <button
-                  className={styles.faqQ}
-                  onClick={() => setExpandedFaq(expandedFaq === index ? null : index)}
-                >
-                  <span>{faq.q}</span>
-                  <span className={styles.faqQIcon}>+</span>
-                </button>
-                {expandedFaq === index && (
-                  <div className={styles.faqA}>{faq.a}</div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <FaqSection />
 
       {/* FINAL CTA */}
       <section className={styles.finalCta}>

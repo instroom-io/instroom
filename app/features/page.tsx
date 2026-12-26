@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   title: "Features: Influencer CRM, Pipeline & Reporting | Instroom",
   description:
     "See what's inside Instroom: creator lists, a drag-and-drop pipeline, Gmail and Outlook inbox, Shopify gifting, post tracking and client-ready reports.",
-  alternates: { canonical: "/landing-nav/features" },
+  alternates: { canonical: "/features" },
 }
 
 

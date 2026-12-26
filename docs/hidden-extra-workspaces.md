@@ -9,7 +9,7 @@ Code changes are marked with an `INS-056` comment.
 | Where | Change |
 |---|---|
 | `app/api/subscription/buy-extra-brands/route.ts` | `EXTRA_WORKSPACES_ENABLED = false`; the route refuses purchases |
-| `lib/pricing-plans.tsx`, `app/landing-nav/pricing/page.tsx` | Team: "(add more anytime)" removed (old text in the comment) |
+| `lib/pricing-plans.tsx`, `app/pricing/page.tsx` | Team: "(add more anytime)" removed (old text in the comment) |
 | `components/landing-page.tsx` | FAQ "What if I outgrow my plan?": "$19/month each" line replaced |
 | Database, `SubscriptionPlan` (team) | `max_brands` 10 → 3 |
 

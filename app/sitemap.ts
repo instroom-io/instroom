@@ -6,8 +6,9 @@ export const dynamic = "force-dynamic"
 
 const PATHS = [
   "",
-  "/landing-nav/features",
-  "/landing-nav/pricing",
+  "/features",
+  "/pricing",
+  "/faq",
   "/chrome-extension",
   "/solutions?type=dtc",
   "/solutions?type=agency",

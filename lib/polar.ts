@@ -75,6 +75,11 @@ async function polarRequest<T>(method: "GET" | "POST" | "PATCH", path: string, b
 
 const polarPost = <T>(path: string, body: unknown) => polarRequest<T>("POST", path, body)
 
+/** Stops renewal; access runs to the period end. Needs subscriptions:write. */
+export async function cancelPolarRenewal(subscriptionId: string) {
+  await polarRequest("PATCH", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, { cancel_at_period_end: true })
+}
+
 export async function createPolarCheckout(opts: {
   productId: string
   userId: string

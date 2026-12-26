@@ -206,7 +206,7 @@ function ProductDropdown() {
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 4px 2px" }}>
             <span style={{ fontSize: 12, color: "#9ca3af" }}>The complete influencer management stack</span>
-            <Link href="/landing-nav/features" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, fontWeight: 600, color: "#1FAE5B", textDecoration: "none" }}>
+            <Link href="/features" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, fontWeight: 600, color: "#1FAE5B", textDecoration: "none" }}>
               Explore all features
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
                 <path d="M3 7h8M8 4l3 3-3 3" stroke="#1FAE5B" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
@@ -468,7 +468,7 @@ function ResourcesDropdown({ onBookDemo }: { onBookDemo: () => void }) {
   return (
     <NavDropdownShell label="Resources" width={760}>
       <DropdownHero
-        href="/#faq"
+        href="/faq"
         title="Resources"
         desc="Guides and answers to help you grow smarter"
         icon={
@@ -485,7 +485,7 @@ function ResourcesDropdown({ onBookDemo }: { onBookDemo: () => void }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
         <DropdownCard
-          href="/#faq"
+          href="/faq"
           iconBg="#f3f0fd"
           title="FAQs"
           desc="Answers to common questions"
@@ -610,7 +610,7 @@ export function MainHeader() {
           <ProductDropdown />
           <SolutionsDropdown />
           <li>
-            <Link href="/landing-nav/features" style={navLinkStyle("/landing-nav/features")}>
+            <Link href="/features" style={navLinkStyle("/features")}>
               What's Inside
             </Link>
           </li>
@@ -620,7 +620,7 @@ export function MainHeader() {
             </Link>
           </li>
           <li>
-            <Link href="/landing-nav/pricing" style={navLinkStyle("/landing-nav/pricing")}>
+            <Link href="/pricing" style={navLinkStyle("/pricing")}>
               Pricing
             </Link>
           </li>
@@ -667,7 +667,7 @@ export function MainHeader() {
           <ul style={{ display: "flex", flexDirection: "column", gap: 16, listStyle: "none", margin: 0, padding: 0 }}>
             <MobileAccordionSection label="Products" open={mobileOpenSection === "products"} onToggle={() => toggleMobileSection("products")}>
               <li><Link href="/#pricing" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/#pricing"), fontSize: "0.875rem" }}>Instroom Platform</Link></li>
-              <li><Link href="/landing-nav/features" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/landing-nav/features"), fontSize: "0.875rem", color: "#1FAE5B", fontWeight: 600 }}>Explore all features →</Link></li>
+              <li><Link href="/features" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/features"), fontSize: "0.875rem", color: "#1FAE5B", fontWeight: 600 }}>Explore all features →</Link></li>
             </MobileAccordionSection>
 
             <MobileAccordionSection label="Solutions" open={mobileOpenSection === "solutions"} onToggle={() => toggleMobileSection("solutions")}>
@@ -677,12 +677,12 @@ export function MainHeader() {
               <li><Link href="/solutions" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/solutions"), fontSize: "0.875rem", color: "#1FAE5B", fontWeight: 600 }}>Explore all solutions →</Link></li>
             </MobileAccordionSection>
 
-            <li><Link href="/landing-nav/features" onClick={() => setMobileMenuOpen(false)} style={navLinkStyle("/landing-nav/features")}>What's Inside</Link></li>
+            <li><Link href="/features" onClick={() => setMobileMenuOpen(false)} style={navLinkStyle("/features")}>What's Inside</Link></li>
             <li><Link href="/about" onClick={() => setMobileMenuOpen(false)} style={navLinkStyle("/about")}>About Us</Link></li>
-            <li><Link href="/landing-nav/pricing" onClick={() => setMobileMenuOpen(false)} style={navLinkStyle("/landing-nav/pricing")}>Pricing</Link></li>
+            <li><Link href="/pricing" onClick={() => setMobileMenuOpen(false)} style={navLinkStyle("/pricing")}>Pricing</Link></li>
 
             <MobileAccordionSection label="Resources" open={mobileOpenSection === "resources"} onToggle={() => toggleMobileSection("resources")}>
-              <li><Link href="/#faq" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/#faq"), fontSize: "0.875rem" }}>FAQs</Link></li>
+              <li><Link href="/faq" onClick={() => setMobileMenuOpen(false)} style={{ ...navLinkStyle("/faq"), fontSize: "0.875rem" }}>FAQs</Link></li>
               <li>
                 <button
                   type="button"
