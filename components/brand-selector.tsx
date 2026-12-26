@@ -14,6 +14,7 @@ import { Plus, Zap, AlertCircle, Check, ChevronDown, Users } from "lucide-react"
 import { WorkspaceUnavailableModal } from "@/components/workspace-unavailable-modal"
 import { fetchCached } from "@/lib/data-cache"
 import { SHOPIFY_LINK_PATH } from "@/lib/shopify-link-return"
+import { isPaidReturn } from "@/lib/paid-setup"
 
 interface Brand {
   id: string
@@ -128,7 +129,12 @@ export function BrandSelector() {
             const newParams = new URLSearchParams(window.location.search)
             newParams.set("brandId", data.brands[0].id)
             router.push(`${pathname}?${newParams.toString()}`)
-          } else if (pathname !== "/dashboard/brand/create" && pathname !== SHOPIFY_LINK_PATH) {
+          } else if (
+            pathname !== "/dashboard/brand/create" &&
+            pathname !== SHOPIFY_LINK_PATH &&
+            // Just paid: Billing waits for the plan, then opens setup itself.
+            !(pathname === "/dashboard/settings/billing" && isPaidReturn(window.location.search))
+          ) {
             // No workspace yet — send them straight into setup instead of
             // making them find the "Create Workspace" button themselves.
             // Covers post-payment redirects and any other brandless landing.
