@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth"
 import { logApprovalChanges } from "@/lib/activity-log"
 import { checkBrandAccess } from "@/lib/brand-access"
 import { canMoveToStage, hasBrandCapability } from "@/lib/permissions"
+import { membershipRemoval } from "@/lib/influencers/shared-record"
 
 // Re-flattens the Attribution relation back onto the response object so
 // consumers keep reading these as top-level fields, exactly as when they
@@ -171,9 +172,15 @@ export async function DELETE(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
-    // BrandPartner row (if any) is cascade-deleted automatically via the
-    // brand_influencer_id FK (onDelete: Cascade) — no manual cleanup needed.
-    await prisma.brandInfluencer.delete({ where: { id: partnerId, brand_id: brandId } })
+    const link = await prisma.brandInfluencer.findFirst({
+      where: { id: partnerId, brand_id: brandId },
+      select: { id: true, influencer_id: true },
+    })
+    if (!link) {
+      return NextResponse.json({ error: "Partner not found" }, { status: 404 })
+    }
+
+    await prisma.$transaction(membershipRemoval(prisma, link))
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error("[DELETE /partners/:id]", error)

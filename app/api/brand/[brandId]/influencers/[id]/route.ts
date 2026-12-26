@@ -9,6 +9,8 @@ import { persistAvatarUrl } from "@/lib/avatar-storage.mjs"
 import { canAddInfluencer } from "@/lib/subscription-limits"
 import { isDatabaseCapacityError, databaseCapacityResponse } from "@/lib/db-capacity"
 import { publicHandle } from "@/lib/influencer-draft"
+import { draftRowOnly, membershipRemoval } from "@/lib/influencers/shared-record"
+import { findOrCreateInfluencer } from "@/lib/influencers/add-to-workspace"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 import { derivePipelineStage } from "@/lib/pipeline-transitions"
 import { replaceCustomValues } from "@/lib/custom-fields"
@@ -144,7 +146,7 @@ export async function PUT(
     // ── Handle/platform edited on a saved influencer ─────────────────────────
     // The shared record is never renamed (other brands use it). Only this
     // brand's row is pointed at the record for the new identity, reused or
-    // created, and the old record is removed once no brand uses it.
+    // created; the old record stays, because Discovery searches it.
     const stored = normalizeInfluencerIdentity(current.handle, current.platform ?? "")
     const target = {
       handle: promoting.handle || stored.handle,
@@ -194,9 +196,6 @@ export async function PUT(
         prisma.brandInfluencer.update({ where: { id: row.id }, data: { influencer_id: next.id } }),
         prisma.brandPartner.updateMany({ where: { brand_influencer_id: row.id }, data: { influencer_id: next.id } }),
       ])
-      if ((await prisma.brandInfluencer.count({ where: { influencer_id: id } })) === 0) {
-        await prisma.influencer.deleteMany({ where: { id, brandPartners: { none: {} } } })
-      }
 
       await logActivity({
         brandId,
@@ -215,15 +214,22 @@ export async function PUT(
         influencer: { ...next, engagement_rate: Number(next.engagement_rate) },
       })
     }
+    // Removed from this list. The shared record outlives the removal, so without
+    // this a late autosave would reach the upsert below and put them back.
+    if (!before && !current.is_draft) {
+      return NextResponse.json(
+        { error: "This influencer is no longer in your list. Try refreshing." },
+        { status: 404 }
+      )
+    }
     const promotingHandle = current?.is_draft ? promoting.handle : ""
     const promotingPlatform = current?.is_draft ? promoting.platform : ""
     let promotedNow = false
 
     // This is the moment an influencer is actually added to the brand, so it is
     // the moment the plan limit applies: a draft being promoted (a blank draft
-    // never consumed a slot), or a creator with no row here, which the
-    // membership upsert below would create.
-    if (current.is_draft ? promotingHandle && promotingPlatform : !before) {
+    // never consumed a slot).
+    if (promotingHandle && promotingPlatform) {
       const limitCheck = await canAddInfluencer(session.user.id, brandId)
       if (!limitCheck.allowed) {
         return NextResponse.json(
@@ -286,6 +292,10 @@ export async function PUT(
           )
         }
 
+        // Before the link: a creator on nobody's list takes the details just
+        // fetched instead of the ones stored when they were last removed.
+        await findOrCreateInfluencer({ ...data, handle: promotingHandle, platform: promotingPlatform })
+
         // Global reuse: link the existing record to this brand, moving the draft
         // row's own membership over rather than creating a second one. The
         // draft's placeholder Influencer is then removed — it never represented
@@ -295,7 +305,7 @@ export async function PUT(
             where: { brand_id: brandId, influencer_id: id },
             data: { influencer_id: existing.id },
           }),
-          prisma.influencer.deleteMany({ where: { id, is_draft: true } }),
+          prisma.influencer.deleteMany({ where: draftRowOnly(id) }),
         ])
         if (before) await recordAdded(brandId, before.id, session.user.id, promotingHandle, promotingPlatform)
 
@@ -452,29 +462,32 @@ export async function PUT(
         select: { handle: true, platform: true, email: true, profile_image_url: true },
       })
 
-    // upsert, not update: an influencer REUSED from the global table can exist
-    // globally while this brand has no membership row for it yet. `update` threw
-    // P2025 there, which this route reported as 404 "Not found" — telling the
-    // user an influencer they can see does not exist, purely because it was
-    // first added by another brand. Creating the missing membership is what the
-    // create route already does for the same situation (brandInfluencer.upsert).
+    // A known membership is updated by id, never upserted: if it was removed
+    // while this save was running, that is a 404 (P2025), not a re-add. The
+    // upsert is for a draft being promoted that has lost its membership row.
     //
     // `update: bi` keeps every existing membership's stage, status and history
     // exactly as before — only a brand that genuinely had no row gets a new one,
     // with the same defaults the create route uses.
     const runBrandInfluencerUpdate = (client: WriteClient) =>
-      client.brandInfluencer.upsert({
-        where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
-        create: {
-          brand_id: brandId,
-          influencer_id: id,
-          contact_status: "not_contacted",
-          stage: 1,
-          ...bi,
-        },
-        update: bi,
-        select: { approval_status: true, transferred_date: true },
-      })
+      before
+        ? client.brandInfluencer.update({
+            where: { id: before.id },
+            data: bi,
+            select: { approval_status: true, transferred_date: true },
+          })
+        : client.brandInfluencer.upsert({
+            where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
+            create: {
+              brand_id: brandId,
+              influencer_id: id,
+              contact_status: "not_contacted",
+              stage: 1,
+              ...bi,
+            },
+            update: bi,
+            select: { approval_status: true, transferred_date: true },
+          })
 
     if (Object.keys(inf).length > 0 || Object.keys(bi).length > 0) {
       if (needsUtf8mb4) {
@@ -501,9 +514,8 @@ export async function PUT(
       })
     }
 
-    // A promoted draft, or a membership the upsert above just created. Runs before
-    // the custom values: if those fail, a retry no longer looks like an add.
-    if (promotedNow || (!before && !current.is_draft)) {
+    // A promoted draft. Runs before the custom values: if those fail, a retry no longer looks like an add.
+    if (promotedNow) {
       const link =
         before ??
         (await prisma.brandInfluencer.findUnique({
@@ -701,25 +713,6 @@ export async function DELETE(
       return NextResponse.json({ error: "Not found" }, { status: 404 })
     }
 
-    // ── Delete for real, not just the link ──────────────────────────────────
-    // This used to delete ONLY the BrandInfluencer row. Two things were left
-    // behind by that:
-    //
-    //   1. Every record owned by that membership — attribution, partner,
-    //      custom values, outreach logs, content posts, detected posts,
-    //      detection settings — kept pointing at a row that no longer existed.
-    //      The schema declares onDelete: Cascade for these, but the tables are
-    //      MyISAM, where MySQL accepts a foreign key and then ignores it, so
-    //      nothing actually cascades and the children were orphaned. The
-    //      cascade is done here explicitly, in dependency order.
-    //
-    //   2. The Influencer row itself, which is GLOBAL — /api/influencers/create
-    //      reuses it by handle+platform. Re-adding the same handle afterwards
-    //      therefore resurrected the old bio, avatar, email and stats instead
-    //      of storing what was just fetched.
-    //
-    // The global row is only removed when THIS was its last membership. While
-    // another brand still links it, it is that brand's data and must survive.
     const link = await prisma.brandInfluencer.findUnique({
       where: { brand_id_influencer_id: { brand_id: brandId, influencer_id: id } },
       select: { id: true, influencer: { select: { handle: true, platform: true } } },
@@ -728,43 +721,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Not found" }, { status: 404 })
     }
 
-    const otherBrandLinks = await prisma.brandInfluencer.count({
-      where: { influencer_id: id, id: { not: link.id } },
-    })
-
-    // One transaction, sequential array form — the form this codebase uses
-    // everywhere except withUtf8mb4 (see lib/prisma.ts), and the one that holds
-    // a single pooled connection rather than one per statement. A partial
-    // delete therefore cannot leave a membership without its children, or
-    // children without their membership.
-    await prisma.$transaction([
-      prisma.brandPartner.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.attribution.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.brandInfluencerCustomValue.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.outreachLog.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.contentPost.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.detectedPost.deleteMany({ where: { brand_influencer_id: link.id } }),
-      prisma.postDetectionSetting.deleteMany({ where: { brand_influencer_id: link.id } }),
-      // Order history and monitoring runs are onDelete: SetNull in the schema:
-      // they are the brand's own records and outlive the influencer, they just
-      // lose the link. Deleting them would destroy financial and audit data.
-      prisma.goAffProOrder.updateMany({
-        where: { brand_influencer_id: link.id },
-        data: { brand_influencer_id: null },
-      }),
-      prisma.shopifyOrder.updateMany({
-        where: { brand_influencer_id: link.id },
-        data: { brand_influencer_id: null },
-      }),
-      prisma.monitoringRun.updateMany({
-        where: { brand_influencer_id: link.id },
-        data: { brand_influencer_id: null },
-      }),
-      prisma.brandInfluencer.delete({ where: { id: link.id } }),
-      ...(otherBrandLinks === 0
-        ? [prisma.influencer.delete({ where: { id } })]
-        : []),
-    ])
+    await prisma.$transaction(membershipRemoval(prisma, { id: link.id, influencer_id: id }))
 
     logActivity({
       brandId,
@@ -779,12 +736,7 @@ export async function DELETE(
 
     // The id is returned so the client can drop exactly this row from its own
     // state and from the shared cache entry, rather than inferring it.
-    return NextResponse.json({
-      success: true,
-      id,
-      /** False when another brand still links this influencer, so the global row stays. */
-      influencerDeleted: otherBrandLinks === 0,
-    })
+    return NextResponse.json({ success: true, id })
   } catch (err: any) {
     if (err.code === "P2025") {
       return NextResponse.json({ error: "Not found" }, { status: 404 })
