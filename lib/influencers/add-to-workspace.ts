@@ -16,7 +16,7 @@ import type { Influencer, Prisma } from "@prisma/client"
 import { prisma, withUtf8mb4 } from "@/lib/prisma"
 import { logActivity } from "@/lib/activity-log"
 import { persistAvatarUrl } from "@/lib/avatar-storage.mjs"
-import { statsFresh } from "@/lib/discovery-activity.mjs"
+import { statsFresh } from "@/lib/discovery-config.mjs"
 import { normalizeInfluencerIdentity } from "@/lib/influencer-draft"
 import { num, sharedRowUpdate, text } from "@/lib/influencers/shared-record"
 
